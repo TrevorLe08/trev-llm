@@ -18,8 +18,8 @@ import { cn } from '@/lib/utils';
 // The strip over the chat box, as Antigravity has its folder and branch there; the app has no top bar, so the chat
 // keeps the height. The provider (a dot on it when online; its model list reloads from the model picker), a llama.cpp
 // model's loading, then what the page adds (`children`: an agent run's folder and buttons).
-// lockedProviderId: the chat's provider, which cannot change mid-chat. projectId: a Trev whose "local only" rules out
-// cloud providers.
+// lockedProviderId: the chat's provider, which limits switching to providers of the same privacy class (cloud <-> cloud,
+// local <-> local). projectId: a Trev whose "local only" rules out cloud providers.
 export default function ChatStrip({ lockedProviderId, projectId, children }: { lockedProviderId?: string | null; projectId?: string | null; children?: React.ReactNode }) {
   // only the fields shown here: the stream itself changes every frame and must not re-render the strip
   const s = useStore(useShallow((st) => ({ providerId: st.providerId, model: st.model, busy: !!st.streaming })));
@@ -31,6 +31,8 @@ export default function ChatStrip({ lockedProviderId, projectId, children }: { l
   const progress = useLlamaProgress(isLlama);
   const [loadCfg, setLoadCfg] = useState<LoadTarget | null>(null);
   const locked = providers.find((p) => p.id === lockedProviderId); // a deleted provider does not lock the chat
+  const lockedLocal = locked ? isLocal(locked) : null;
+  const canSwitch = !locked || providers.some((p) => p.id !== locked.id && isLocal(p) === lockedLocal);
   const online = useOnline();
   const checked = useQuery(networkQuery).isSuccess; // shown only once the server has really checked
   const cutOff = !online && !!provider && !isLocal(provider); // the chosen provider needs internet that isn't there
@@ -40,29 +42,49 @@ export default function ChatStrip({ lockedProviderId, projectId, children }: { l
   return (
     // as tall as the provider's name: the strip takes little room above the box
     <div className="flex min-w-0 flex-wrap items-center gap-0.5 px-1.5 pt-0.5 text-xs">
-      <Select value={s.providerId} onValueChange={(v) => void setProvider(v)} disabled={s.busy || !!locked}>
+      <Select value={s.providerId} onValueChange={(v) => void setProvider(v)} disabled={s.busy}>
         <SelectTrigger
           aria-label="Provider"
-          title={`${locked ? `This chat uses ${locked.name}. Start a new chat to switch providers.` : 'The provider of the models'}${checked && online ? ' · online' : ''}`}
+          title={`${
+            locked
+              ? lockedLocal
+                ? 'Local chat: you can switch between local providers. Start a new chat for cloud providers.'
+                : 'Cloud chat: you can switch between cloud providers. Start a new chat for local providers.'
+              : 'The provider of the models'
+          }${checked && online ? ' · online' : ''}`}
           className="h-7 w-auto max-w-56 gap-1.5 rounded-full border-0 bg-transparent px-2.5 text-sm font-medium shadow-none hover:bg-foreground/5 dark:bg-transparent dark:hover:bg-foreground/5"
         >
-          {locked && <Lock className="size-3.5" />}
+          {locked && !canSwitch && <Lock className="size-3.5" />}
           <SelectValue />
           {checked && online && <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />}
         </SelectTrigger>
         <SelectContent>
-          {providers.map((p) => (
-            <SelectItem
-              key={p.id}
-              value={p.id}
-              disabled={(!online || !!cloudBlock) && !isLocal(p)}
-              title={isLocal(p) ? 'Local: runs on this computer, nothing leaves it' : cloudBlock ? `${cloudBlock}: cloud providers can't be used` : 'Cloud: messages and files are sent over the internet'}
-            >
-              <ProviderIcon provider={p} className="size-4" />
-              {!online && !isLocal(p) && <WifiOff className="size-3.5 text-destructive" />}
-              {p.name}
-            </SelectItem>
-          ))}
+          {providers.map((p) => {
+            const wrongClass = lockedLocal !== null && isLocal(p) !== lockedLocal;
+            return (
+              <SelectItem
+                key={p.id}
+                value={p.id}
+                disabled={wrongClass || ((!online || !!cloudBlock) && !isLocal(p))}
+                title={
+                  wrongClass
+                    ? lockedLocal
+                      ? 'This chat uses local providers. Start a new chat to use a cloud provider.'
+                      : 'This chat uses cloud providers. Start a new chat to use a local provider.'
+                    : isLocal(p)
+                      ? 'Local: runs on this computer, nothing leaves it'
+                      : cloudBlock
+                        ? `${cloudBlock}: cloud providers can't be used`
+                        : 'Cloud: messages and files are sent over the internet'
+                }
+              >
+                <ProviderIcon provider={p} className="size-4" />
+                {wrongClass && <Lock className="size-3.5 text-muted-foreground" />}
+                {!online && !isLocal(p) && <WifiOff className="size-3.5 text-destructive" />}
+                {p.name}
+              </SelectItem>
+            );
+          })}
         </SelectContent>
       </Select>
       {!online && (

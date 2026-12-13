@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight, Circle, CircleCheck, CirclePause, ListChecks } from 'lucide-react';
+import { ChevronRight, Circle, CircleCheck, CirclePause, CircleX, ListChecks } from 'lucide-react';
 import type { TodoStep } from '@/lib/tool-label.ts';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { cn } from '@/lib/utils';
@@ -12,6 +12,8 @@ export default function TodoBlock({ items, live, busy = '' }: { items: TodoStep[
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const open = userOpen ?? live;
   const done = items.filter((i) => i.status === 'completed').length;
+  const cancelled = items.filter((i) => i.status === 'cancelled').length;
+  const resolved = done + cancelled === items.length;
   const under = !(live && busy) ? -1 : items.findIndex((i) => i.status === (items.some((x) => x.status === 'in_progress') ? 'in_progress' : 'waiting'));
   return (
     <section aria-label="The agent's checklist" className="w-full text-sm">
@@ -21,9 +23,9 @@ export default function TodoBlock({ items, live, busy = '' }: { items: TodoStep[
         onClick={() => setUserOpen(!open)}
         aria-expanded={open}
       >
-        {done === items.length ? <CircleCheck className="size-4 shrink-0" /> : <ListChecks className="size-4 shrink-0" />}
+        {resolved && done > 0 ? <CircleCheck className="size-4 shrink-0" /> : resolved && cancelled > 0 ? <CircleX className="size-4 shrink-0" /> : <ListChecks className="size-4 shrink-0" />}
         <span className="tabular-nums">
-          {done}/{items.length} steps
+          {done}/{items.length} steps{cancelled ? ` · ${cancelled} cancelled` : ''}
         </span>
         <ChevronRight className={cn('size-4 shrink-0 transition-transform', open && 'rotate-90')} />
       </button>
@@ -31,11 +33,14 @@ export default function TodoBlock({ items, live, busy = '' }: { items: TodoStep[
         <ul className="mt-1 space-y-1.5 rounded-xl border bg-card px-4 py-3">
           {items.map((i, n) => {
             const now = i.status === 'in_progress';
-            const sub = [i.status === 'waiting' && (i.note || 'Waiting'), n === under && busy].filter(Boolean).join(' · ');
+            const isCancelled = i.status === 'cancelled';
+            const sub = [i.status === 'waiting' && (i.note || 'Waiting'), isCancelled && (i.note || 'Cancelled'), n === under && busy].filter(Boolean).join(' · ');
             return (
-              <li key={n} className={cn('flex gap-2', i.status === 'completed' && 'text-muted-foreground', now && 'font-medium')}>
+              <li key={n} className={cn('flex gap-2', (i.status === 'completed' || isCancelled) && 'text-muted-foreground', now && 'font-medium')}>
                 {i.status === 'completed' ? (
                   <CircleCheck className="mt-0.5 size-4 shrink-0" />
+                ) : isCancelled ? (
+                  <CircleX className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Cancelled" />
                 ) : i.status === 'waiting' ? (
                   <CirclePause className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-label="Paused, waiting" />
                 ) : now && live ? (
@@ -44,7 +49,7 @@ export default function TodoBlock({ items, live, busy = '' }: { items: TodoStep[
                   <Circle className={cn('mt-0.5 size-4 shrink-0', !now && 'text-muted-foreground')} />
                 )}
                 <span className="min-w-0">
-                  {i.text}
+                  <span className={cn(isCancelled && 'line-through')}>{i.text}</span>
                   {sub && <span className="block text-xs font-normal text-muted-foreground">{sub}</span>}
                 </span>
               </li>

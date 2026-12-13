@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import type { ConversationRow, ProviderRow } from '../core/db.ts';
 import { apiOf, asSaved, choiceProvider, cleanWav, fadePcm, geminiModels, geminiSpeak, ModelChoice, pcmWav, resolveChoice } from '../models/endpoint.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
@@ -133,7 +134,7 @@ export function voiceOf(model: string, voice?: string) {
 // Voices for `count` speakers taking turns female and male, in the podcast's language where the model's voices have one.
 export function defaultVoices(model: string, count: number, language?: string) {
   const all = voicesFor(model);
-  const lang = /viet|tiếng việt|^vi/i.test(language ?? '') ? 'vi' : language ? 'en' : 'vi';
+  const lang = /viet|tiếng việt|^vi/i.test(language ?? '') ? 'vi' : 'en';
   // a voice of another language reads it with the wrong accent: two Vietnamese voices are rather used again
   const pool = all.some((x) => x.lang === lang) ? all.filter((x) => x.lang === lang) : all;
   const by = (g: Voice['gender']) => pool.filter((x) => x.gender === g);
@@ -319,6 +320,47 @@ export function speechMarks(b: Uint8Array): SpeechMarks | null {
     i = j + 1;
   }
   return { start: Math.round(first * winMs), end: Math.round((last + 1) * winMs), pauses };
+}
+
+// Cleans raw code symbols/operators only for TTS while keeping real English identifiers & terms intact for subtitles.
+const VI_CHARS = /[ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ]/i;
+export function speechText(text: string, language?: string): string {
+  const vi = /viet|tiếng việt|^vi/i.test(language ?? '') || VI_CHARS.test(text);
+  return text
+    .replace(/\bC\+\+/g, vi ? 'C cộng cộng' : 'C plus plus')
+    .replace(/\bC#/g, 'C sharp')
+    .replace(/\bO\(([^()]{1,24})\)/g, (_, inner: string) => (vi ? `O ${inner}` : `big O of ${inner}`))
+    .replace(/\s*->\s*/g, vi ? ' trỏ tới ' : ' arrow ')
+    .replace(/\s*!=\s*/g, vi ? ' khác ' : ' not equal to ')
+    .replace(/\s*==\s*/g, vi ? ' bằng ' : ' equals ')
+    .replace(/\s*&&\s*/g, vi ? ' và ' : ' and ')
+    .replace(/\s*\|\|\s*/g, vi ? ' hoặc ' : ' or ')
+    .replace(/\s*<=\s*/g, vi ? ' nhỏ hơn hoặc bằng ' : ' less than or equal to ')
+    .replace(/\s*>=\s*/g, vi ? ' lớn hơn hoặc bằng ' : ' greater than or equal to ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+// Extracts voice/pause timing marks for any narration clip: directly for WAV, or via ffmpeg PCM decode for MP3.
+export async function speechMarksAny(b: Uint8Array, mime: Sound['mime']): Promise<SpeechMarks | null> {
+  if (mime === 'audio/wav') return speechMarks(b);
+  const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+  const wav = await new Promise<Buffer | null>((resolve) => {
+    const child = execFile(
+      ffmpeg,
+      ['-v', 'error', '-i', 'pipe:0', '-ac', '1', '-ar', '16000', '-f', 'wav', 'pipe:1'],
+      { windowsHide: true, encoding: 'buffer', maxBuffer: 25 * 1024 * 1024, timeout: 10_000 },
+      (err, out) => resolve(err ? null : out),
+    );
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(Buffer.from(b));
+  });
+  if (!wav) return null;
+  try {
+    return speechMarks(wav);
+  } catch {
+    return null;
+  }
 }
 
 // Several sounds of one kind as one file: MP3 frames one after another (tags left out), WAV samples under one header.

@@ -10,7 +10,7 @@ const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { ALL, listSettings, saveSettings, settingsFor } = await import('../../src/models/model-settings.ts');
 const { db } = await import('../../src/core/db.ts');
-const { capEffort, effortParams, oneLower } = await import('../../src/models/providers.ts');
+const { capEffort, effectiveEffort, effortParams, oneLower } = await import('../../src/models/providers.ts');
 after(() => {
   db.close();
   rmSync(dataDir, { recursive: true, force: true });
@@ -39,6 +39,13 @@ test('effortParams fits the chat-box reasoning to each model', () => {
   assert.deepEqual(effortParams(m(['none']), 'low', 'llamacpp'), {});
   assert.deepEqual(effortParams(m(), 'none', 'openai'), {}); // no reasoning control
   assert.deepEqual(effortParams(m(['none', 'low']), undefined, 'openai'), {});
+  // Gateway / custom models lacking reasoning metadata still receive explicit effort when likely or custom/unknown.
+  assert.deepEqual(effortParams(undefined, 'high', 'openai'), { reasoning_effort: 'high' });
+  assert.deepEqual(effortParams({ id: 'custom-m', loaded: [], custom: true }, 'high', 'openai'), { reasoning_effort: 'high' });
+  assert.deepEqual(effortParams({ id: 'river/gemini-4-hydrogen', loaded: [] }, 'high', 'openai'), { reasoning_effort: 'high' });
+  assert.deepEqual(effortParams({ id: 'gpt-4o-mini', loaded: [] }, 'high', 'openai'), {});
+  assert.equal(effectiveEffort(undefined, 'high', 'openai'), 'high');
+  assert.equal(effectiveEffort({ id: 'gpt-4o-mini', loaded: [] }, 'high', 'openai'), undefined);
 });
 
 test('capEffort never sends a level the model does not list', () => {

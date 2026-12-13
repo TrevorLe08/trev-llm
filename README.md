@@ -80,164 +80,25 @@ It is a web app served from your own computer (a Node.js server and a React page
 | 🧠 **Studio** | Study guide (with summary, key points, FAQ and tables), flashcards, quiz (with an Extend mode that writes new problems), mind map, infographic (11 styles, Concise to Detailed), slides (10 looks, Presenter or Detailed, full-screen Present, revise one slide), podcast, and a compare table and research report across sources |
 | 🎬 **Videos** | Narrated explainer videos as MP4: slides in 10 looks with drawn pictures, one narrator, from Brief (~1 min) to Long (~9 min), each slide fading into the next; encoded on your computer by ffmpeg in seconds |
 | 🎧 **Podcasts** | Six formats (deep dive, brief, critique, debate, talk show, lesson) by 1 to 4 voices, short to long, read aloud with free Edge voices or Gemini and OpenAI voices, with a waveform player and the script beside it |
-| 🤖 **Agent** | Multi-step work in local multi-folder projects (read and edit files, run commands and dev servers in the background, read and browse the web, review every change as a diff, undo a run, a step or one file, work in a git worktree and commit, push or open a PR), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels, a live browser view, notebook citations you can click, subagents on the run's model or one you name, and **Ultracode** with parallel worker subagents |
+| 🤖 **Agent** | Multi-step work in local multi-folder projects (read and edit files, run commands and dev servers in the background, use a built-in interactive terminal tab, smoke-test desktop apps, read and browse the web, review every change as a diff, undo a run, a step or one file, work in a git worktree and commit, push or open a PR), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels, a live browser view, notebook citations you can click, subagents on the run's model or one you name, and **Ultracode** with parallel worker subagents |
 | 🗂️ **Trevs** | Projects with their own instructions and source files, where the AI creates Word, Excel, PowerPoint, PDF, HTML slides and small web apps that keep versions, open beside the chat and are edited in place (rich text, cells, slides) or with the AI |
 | 🧩 **Interactive answers** | Charts, calculators, checklists, timelines, comparisons, forms and level-based flashcard and quiz sets drawn right in the chat |
 | 🖼️ **Pictures** | The AI draws and edits pictures in chats, Trevs and agent runs |
 | 🔌 **Any model** | OpenAI-compatible, Anthropic-compatible (Messages API with prompt caching) and Google SDK (Gemini) providers; llama.cpp run by the app; Auto picks a model per message |
 | 📝 **Notes** | A rich note editor in notebooks: slash menu, Markdown shortcuts, a selection toolbar, citation pills that open the passage, a Markdown source view and autosave |
 | 🔒 **Privacy** | Every provider is labelled Local, Cloud or Paid, Local only mode refuses the cloud, an optional app lock, and a line under the chat box that says where each message goes |
-| 💸 **Usage and guardrails** | Every model call with its tokens and cost, charted over time and split by model, provider, use or chat mode; prices you type right in the Models table; paid API keys get a daily token limit, agent limits, a large-prompt check and a loop guard |
+| 💸 **Usage and guardrails** | Every model call with its tokens, prompt-cache hit rate, estimated savings and cost, charted over time and split by model, provider, use or chat mode; a live cache warmth indicator on runs and subagents; prices you type right in the Models table; paid API keys get a daily token limit, agent limits, a large-prompt check and a loop guard |
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; an optional animated banana cat mascot pet on the chat bar; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
-## What's new in 1.6.2
+## What's new in 1.7.0
 
-- **Background subagents:** subagents now work in the background while the agent continues other work, and their reports arrive as messages before its next step. When nothing else is left, the agent waits cleanly (**Waiting for subagents…**) until one reports — or wakes right away if you send a message with **Ctrl + Enter**. **Stop this subagent** shows **Stopping…**, aborts pending approvals immediately, and lets the run keep going; background updates stay on their original round.
-- **Mascot pet on the chat bar:** Trev the banana cat sits animated (8 fps) on top of the chat box with six states (idle, blink, thinking, working, happy, sleepy), reacting as you type, as the AI thinks, works or finishes, when idle, or when clicked; pauses in **Lite mode** and reduced motion, and toggles on or off from the **`+` menu** or **Settings → Appearance**.
-
-## What's new in 1.6.1
-
-- **Type while the agent works:** **Enter** queues a message (up to 5) that goes out once the run ends, with → to send it now, ✏ to edit and 🗑 to remove; **Ctrl + Enter** tells the agent at once, and your message shows right away until it reads it before its next step.
-- **Several subagent models:** set more than one under **Models → Agent → Subagents** (**Add as another one**) and the agent picks one per job, a cheaper one for reading, a stronger one for hard changes.
-- **Subagents you can follow:** the agent can give a subagent that reported a follow-up (it keeps all it read), close the ones it no longer needs, and you can stop one subagent without stopping the run. Each shows its own tokens, cost and how full its context is; long jobs fold.
-- **Honest costs, live:** a run's cost prices each request at its own model (subagents at the subagent's, not the run model's), and the **Cost** tab and the Info panel count up while it works. Studio counts its pictures and videos too.
-- **Notifications:** a system notification and a short tone when an agent run finishes, asks you something or waits for your OK while you are elsewhere, in the browser and the desktop app; turn either off in **Settings → Appearance**.
-- **Fewer stops:** a daily token limit raised mid-run is honored at once; after "carry on" the subagents keep their tools; Gemini voices wait out a per-minute rate limit and retry.
-- **Tidier screens:** the steps line says "Asked 3 subagents" instead of "Searched once", the strip over the chat box keeps two subagent tabs and puts the rest under **+N**, both side panels match over a background video, text in artifacts no longer gets a shadow, and Skills and MCP sit on a card.
-- Fixes across chat, notebooks, Studio, the agent's browser, document search and Trevs.
-
-## What's new in 1.6.0
-
-- **Ten slide looks:** Whiteboard, Warm, Fresh, Pastel, Earthy, Bold, Swiss, Neon, Blueprint and Chalk, in Studio slides, videos, the downloaded .pptx and the AI's PowerPoint files. Decks made with an old look open in the one closest to it.
-- **New slide layouts:** besides cards, steps, quotes, big numbers, columns and tables, a slide can be an agenda, timeline, roadmap, cycle, stack, hub, tree, 2×2 matrix, bar chart, parts of a whole, bento, icon grid, before/after, Venn, quiz, one big figure, a full-bleed picture or a row of pictures. Code can have notes beside it that mark its lines; table cells show ✓ and ✗ marks. The AI picks the layout that fits each slide.
-- **A real .pptx:** the downloaded deck draws the same looks and layouts with PowerPoint shapes you can edit (lines, arrows, rounded cards), with the slides' pictures.
-- **Infographics in the same ten looks**, picked in Studio or by the AI and changed afterwards from the toolbar; older posters open in the closest one.
-- **Smoother videos:** no click at the end of each spoken part, subtitles that follow the voice, and pictures that fill their place.
-- **Subagents only when you ask:** an agent run uses subagents when your message asks for them (or names the **Subagent model**, "let DeepSeek code the client"), and any run with subagents may give one files to change, with the same locks and approval cards as Ultracode. **Models → Agent** has a picker each for **Planning** and **Subagents**.
-- **A wider Trev artifact:** it takes 60% of the window and can be dragged wider or narrower; double-click puts it back.
-- The chat box no longer shows the paid-API protection and daily quota banners.
-
-## What's new in 1.5.1
-
-- **Videos:** a new **Video** role (**Models → Video**) makes short clips with Gemini Omni (Google key) or a 9Router/xAI video model, 3 to 15 seconds, 360p to 4K, landscape or portrait, also from a picture. Ask in a chat, a Trev or an agent run; clips play under the answer, in the Trev's **Files** or in the folder. **⋯ → Test** makes a short one that is not kept.
-- **Picture sizes:** Google pictures can be 1K, 2K, 4K or 8K (1K unless you ask), from the Test dropdown or in the chat.
-- **Prices for pictures and videos:** a picture's own tokens are counted and priced apart (Nano Banana: about $30 per 1M); videos are priced per second for each resolution, with Google's Omni rates built in. **Usage** lists them under **Pictures** and **Videos**.
-- **Cheaper agent runs:** every subagent runs on the **Subagent model** of **Models → Agent**, in Ultracode too, and changes files only when the agent asks it to, in a folder of its own. So a paid model can plan and check while a free one does the reading and the edits. A subagent's page shows the run's model as **Parent**, with its logo.
-- **Every chat knows the app:** chats, Trevs and notebooks are told, like agent runs, that they run in Trev LLM and what its places are, and read its Help when you ask about Trev LLM by name. While you code, "this app" stays your own project.
-- **Chat model list:** Nano Banana, Gemini Omni and Genie no longer show among chat models.
-- **`pnpm dev`** keeps its own data in `server/data` unless **DATA_DIR** is set, so it does not open the installed app's data and its paid keys.
-
-## What's new in 1.5.0
-
-- **Trev files that keep versions:** a file the AI wrote gets a new version when it changes (up to 50), instead of a copy. It opens beside the chat (full screen with Ctrl + Shift + \\), where you go back through versions, restore one, **Undo** the last change and **Download** it as Word, PDF or Markdown.
-- **Edit in place:** documents open in the rich note editor (tables you can sort, checklists, **/Image** pictures that go into Word and PDF), spreadsheets as cells with formulas computed, slides as slides to reorder, copy or remove. Saving keeps what you did not touch as it was written.
-- **Edit with AI:** select part of a file and say what to change; the AI rewrites only that section (or one exact piece of HTML or code), and you watch its draft grow as it writes.
-- **Templates:** **Add** in a Trev starts a document, Markdown slides, rich HTML slides, a spreadsheet or a dashboard.
-- **Rich HTML slides (.deck.html):** click any element to select it, drag or nudge it with the arrow keys, and set its position, size, font, alignment, colours and opacity in a properties panel. **Present** (F) and speaker notes (N).
-- **Pages as small apps:** an .html (or .jsx / .tsx) file runs in a sandbox with no network, with Chart.js, D3, Tailwind and React served by the app. A page can keep its own data, ask the AI (after asking you), and read an MCP tool, so a dashboard shows live numbers. **Fix with AI** sends a page's script errors to the chat.
-- **Agent in a git worktree:** **Run settings → Worktree** runs each task on a branch of its own, in a worktree beside your checkout, which stays as it is. A **Git** tab shows the changes and lets you commit (with a drafted message), push, open a pull request, or squash into the base branch.
-- **Agent browser on the web:** the agent can open and use pages of the web, each site asked for first (also under **Ask only for commands**). Pages are read as an outline with every clickable thing numbered where it is, `browser_find` finds words on a page, and a sign-in popup becomes a tab the agent goes on in. Local only mode keeps it on this computer.
-- **The app's own Chromium:** slides, videos, screenshots and the agent's browser run in a Chromium kept in the data folder, never your installed Edge or Chrome. It is downloaded (about 200 MB) only when you agree, the first time a feature needs it, or from **Settings → Storage**.
-- **Agent, also:**
-  - It must pass the project's own checks (tests, build, typecheck, lint) before it says it is done, or its answer ends with **Not checked: …**.
-  - **Go back to here** on a step puts the folder back as that step left it; the Files tab can undo one run alone, and its filter searches inside files.
-  - **Task templates** in the message box's **+** menu, and **Export report (Markdown)** in the Cost tab.
-  - **/verify** runs what changed the way it really runs and ends with PASS, FAIL or BLOCKED.
-  - The **Plan first** switch is gone: **/plan** holds every change until you have seen the plan. The agent no longer asks "shall I start?".
-  - Text you type with **Deny** reaches the model as the call's answer; `browser_inspect` reads a page's console and failed requests.
-  - Commands and skill scripts no longer see environment variables named like keys, tokens or passwords.
-- **MCP:** servers connect when the app starts, so the first chat no longer waits for them; a big server's tools are sent as names first, with their arguments read only when used.
-- **Interactive answers** are drawn more often again, with practice problems after something you study.
-- **Search** of chats and usage matches letters with or without accents.
-- **Your own shortcuts:** in **Help → Keyboard shortcuts**, click the keys of a **Getting around** shortcut (search, new chat, Chat, Agent, sidebar) and press new ones; ↺ puts back the default.
-- **`pnpm dev`** opens the page once the API listens, so a page left open no longer fills the console with proxy errors at start.
-
-## What's new in 1.4.0
-
-- **Check citations:** a button under a notebook answer has the model in the top bar read each sentence that cites **[n]** with the passages it cites, and lists the sentences they do not back, with why. The answer itself is left as it is.
-- **Review the slides first:** slides and videos can stop once their text is written. Read and change the slides (and a video's narration) in Studio, then **Make it** draws the pictures and records the voice only for what you kept.
-- **/guide** in a notebook chat: work through one exercise or question yourself, step by step, with hints from the sources.
-- **Note history:** a note's older texts, kept before the agent changes it, are listed under **History** and can be restored.
-- **Agent:**
-  - **/debug** finds a bug from what the program does: a few guesses, log lines that test them, a run, and a fix only the logs prove, then the log lines removed.
-  - A command still running after 2 minutes goes on in the background instead of being stopped, and the agent reads its output later.
-  - Read-only Git commands (`git status`, `diff`, `log`, `show`, `blame`…) no longer ask for approval, unless the repository's config could run a program.
-  - The risky-command check counts uncommitted changes and Git history as data, and knows a project's tests, builds and dev servers are normal work.
-  - `browser_snapshot` reads a long page past its first 4,000 characters (`from`).
-  - The agent finds sources for a notebook and adds web pages without a working folder.
-  - Its prompt was tuned in a test with a real model: a question gets an answer and a fix only when asked, your uncommitted work and running programs are left alone, and a run counts as checked only after a build, run or test that passed.
-- **Settings** and the **Manage** menu show the app's version.
-- **OCR** reads pages in grey, so coloured text is no longer dropped.
-
-<p>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/cite-check-dark.png">
-  <img alt="Check citations under a notebook answer" src="client/public/help-img/cite-check-light.png" width="340">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/outline-review-dark.png">
-  <img alt="Reviewing the slides before the pictures are made" src="client/public/help-img/outline-review-light.png" width="460">
-</picture>
-</p>
-
-## What's new in 1.3.0
-
-1.3.0 also carries everything planned for 1.2.4, which was not released on its own (listed after the new items).
-
-- **Find sources on the web:** a search box at the top of a notebook's **Sources** looks for **Web**, **News** or **Academic** sources. **Search** finds about ten in under a minute; **Deep research** plans, reads the pages and writes a report. Both run in the background, then **Discover sources** lets you tick what to import (a PDF as a file, a page as its text). **Add sources** suggests searches from your sources' names, and a notebook chat can find sources when you ask ("find more sources on…").
-- **Academic search:** Semantic Scholar, arXiv, OpenAlex, Crossref and PubMed, merged so each paper shows once, with open PDFs found through Unpaywall. Papers are only read from their publisher or an open archive.
-- **Web search engines:** **Manage → Tools → Web search** sets the engines that the Agent's `web_search` and a notebook's search try, for Web, News and Academic. They go in your order, the next one taking over when one is out of credit, refused, failing or at its daily limit. Add the search tool of an MCP server (Tavily, Exa, Brave…) as an engine.
-- **Compare table** (Studio): one row per source, one column per question, every answer resting on a checked passage. A column's answers can be sorted into agree / may conflict / different conditions / only one source. Export to CSV or Markdown, or save as a note.
-- **Research report** (Studio): an outline suggested from the sources for you to edit, then each section written from its passages with checked quotes. It is laid out as a document with contents, tables and figures, at **Standard**, **Detailed** or **Interactive** depth (charts, plus a mind map, quiz or flashcards where they help), and saved as a note.
-- **Studio:** tiles grouped as Study, Present and Analyse; a type filter on what was made; Studio cards in chats and reports fold away.
-- **MCP:** a curated catalog of over a hundred servers in groups (Search, Research & study, Browser, Apps, Design & web, On this computer…), with a logo each. A multi-choice group filter, a search of the official **MCP Registry**, and an add form that takes the command as one line.
-- **Skills:** a grid split into On and Off, a **Create** menu (with the Agent, a form you fill in, a .zip or a folder) and a **⋯** menu per skill: Use now, Edit with the Agent, Edit manually, Download, Replace with a .zip, Available in, Turn off, Delete. The Agent edits one file of a skill at a time (`skill_write`).
-- **Built-in skills:** **trev-search-lite** comes installed; **trev-brainstorming**, **trev-perspective** and **trev-prompt** wait under **Suggested** with a **+**.
-- **Agent:** the browser view has an in-page Stop and shows the pointer; notebook tools add a source by its URL and no longer overwrite a note unless asked.
-
-### Also in 1.3.0 (planned for 1.2.4)
-
-- **Providers:** **Settings → Providers** is now a catalog in three groups (Cloud, Local, API Key Providers) with **All / Cloud / Local / Paid** tabs; click a card to connect it, or add any **OpenAI**, **Anthropic** or **Google Compatible** server. Each provider has its own page with **Connection**, **Models** and **Guardrails** tabs, and **Test All** checks every connection at once.
-- **Guardrails for paid API keys:** a provider marked **Paid** is never picked by **Auto** or used for titles and summaries (**Manual pick only**), stops at a **daily token limit** (500,000 by default, with **Allow once**), gives agent runs their own step and token limits, asks before a prompt over 80,000 tokens, and halts a loop of fast requests or repeated errors. **Unrestricted** turns them off; **Reset defaults** brings them back.
-- **Tools page:** **Manage → Tools** holds **Skills** and **MCP** in one place (`/tools/skills`, `/tools/mcp`).
-- **Skills:** each skill has an **Availability** (Chat & Agent, Chat only or Agent only) and a **Manual only** switch that keeps it out of the prompt until you type `/name`; both can be set in the skill's page or in its front matter (`scope`, `manual`).
-- **Context panel:** the breakdown is grouped into **System & built-in**, **Custom & extensions** (with **Memory files**, skills and each MCP server) and **Conversation**; rows open to show each tool, skill and file with its tokens. The bar marks the auto-compact point (90%), and notebook chats show what Studio spent while the chat was open.
-- **Notes:** a rich editor with a slash menu, Markdown shortcuts, a selection toolbar, citation pills, a Source/Draft toggle and autosave.
-- **Studio:** each item shows what it cost, and its **⋮** menu can stop it while it is being made.
-- **Look:** frosted side panels, and **Lite mode** (Settings → Appearance) that turns off blur and animations on slower computers.
-- **Fixes:** a security and reliability audit of the server and the client (chat streaming, the SSE reader, quizzes, memory leaks), and a test suite that runs isolated with honest assertions.
-
-## What's new in 1.2.3
-
-- **Agent page:** laid out like a new chat, with the message box at the bottom. A **Where it works** card lists your latest projects and **Conversation (No project)**, with **New project**, **Notebooks**, a Trev to read and **Settings** at its foot; a **Study** card holds the study jobs. **Run settings** gathers Plan first, Limits and the new **Progress notes**; Approval is picked in the message box and the project on the strip above it.
-- **Subagents:** they run on the run's own model (one effort level lower for readers, the same for workers) unless you name another in your task, from any provider you may use.
-- **Citations:** agent answers about notebooks cite passages with **[n]** that open the source. What the AI reads itself is cited per PDF page, or per part of other sources. A citation that barely matches the passage it points to shows as an amber **[n]?**, with a closer passage suggested.
-- **Models:** two views, **Chat models** and **Roles** (a card per job: Embedding, Reranker, Image, Voice, Title, Decision, Agent Plan and Subagent). Every role uses the same table as chat models with a **⋯** menu, prices are typed in a popover from the **Price** column (per picture for image models), and the context column shows the model's whole limit.
-- **Usage:** compact totals with sparklines, a stacked area chart split by token type, model, provider or use, tokens / requests / cost for every chart, chat replies grouped by mode (Agent, Notebook, Trev, Ordinary), and models grouped across providers.
-- **Skills:** drop a `.zip` or a skill folder onto the Skills page to install it; notebooks take dropped folders too.
-- **MCP:** HTTP servers that need a sign-in, such as Notion's `https://mcp.notion.com/mcp`, show **Sign in** on their card and the app keeps the sign-in. Each server's tools can be switched on or off one by one (or **All on** / **All off**); tools that are off are not sent to the AI, so a big server no longer fills the context.
-- **Desktop:** the bundled server shows as `trev-llm-server.exe` in Task Manager, and the app's icon is on its file pickers.
-
-## What's new in 1.2.2
-
-- **Decision model:** a new **Models → Decision** tab for a System One model such as Jev, from 9Router, TypeSafe, OpenRouter, Ollama, Vercel or Google's own decision API. With one, **Auto** picks the model and, with **Auto** effort, the reasoning level for each message; notebooks search again when the passages found miss the question; the agent asks once more before a command it rates risky; and the chat box asks before a key or password goes to a cloud model.
-- **Agent:** **command_wait** lets a run wait for a long command (a build, a test run) and go on by itself when it ends; screenshots can zoom into a part; helpers keep what they read.
-- **Look:** a looping video as the background; text, fields and Ultracode stay readable over a bright picture; changing the picture or video takes effect at once, and big pictures fit. Side panel tabs that do not fit go into its menu.
-
-## What's new in 1.2.1
-
-- **Trevs:** a redesigned Trev page (Local only, sources and Instructions as pills at the top, chats and one file tree side by side, **Run as agent**) and a side panel in Trev chats laid out like the agent's, with Files that open right in the panel, Info and Instructions edited in place; the bar above Trev chats is gone.
-- **Leaner context:** chats list each skill by the start of its description under a short prompt (agent runs still get them whole), and the context meter shows the tools' share in a **Tools** row.
-- **Progress:** while the model writes a long tool call, the chat shows which file it is writing and how far it has got, instead of looking stuck.
-- **Fewer agent tools on every step:** `app_overview` and `app_help` come only when a task is about the app (or the run has no folder), `skill_create` only when it mentions skills; `nb_read` now also reads a chat, a long source's map and a Studio item (in place of `nb_chat`, `nb_outline` and `nb_studio_read`); `browser_open` resizes the open page (in place of `browser_resize`) and `browser_batch` scrolls (in place of `browser_scroll`); picture tools are left out for models that cannot see; `app_set_icon` and `old_result` are gone.
-
-## What's new in 1.2.0
-
-- **Studio:** narrated videos (MP4), 5 more slide looks and 4 more poster styles, the style changed after making, Presenter or Detailed slides, full-screen Present, Revise one slide with Undo, Brief videos, slides fading into each other, infographic detail levels, and Quizzes with multi-select, fill-in-the-blank (cloze), matching and retry of wrong/skipped questions.
-- **Notebooks:** **/tutor**, a Socratic tutor on your sources; notebook chats never use MCP or skills you did not call.
-- **Agent:** multi-folder local Agent Projects (create and edit via dialog), a redesigned run panel, a live browser view you can use, effort up to Max and **Ultracode** with scoped parallel **worker subagents** (file edits & commands under approval gating), global Plan/Subagent model config under **Models → Agent**, skill chips and `skill_create`.
-- **Models UI:** unified searchable model dropdown (with icons, starred models first, and custom entry) across both Chat and all Models tabs.
+- **Interactive terminal & desktop app smoke test (Agent):** added a built-in PTY **Terminal** tab right in the Agent panel (multi-tab shell in the project folder, **Copy output**, **+ New terminal**), plus `app_smoke_run` to briefly launch desktop apps or games, capture stdout/stderr and optional screenshots, verify startup without crashing, and close cleanly (with approval gating).
+- **Cloud agent harness & prefix-cache engine:** keeps full reasoning effort on cloud models (including 9Router `thinking_levels` and custom gateway `reasoning_effort`, with `loweredEffort` warnings), scales cloud read/output/context budgets, finishes directly with plain text on cloud, preserves prefix-stable tool/history snapshots across steps, and omits notebook tools on folder runs when **My notebooks** is off.
+- **Prompt-cache telemetry & warmth indicator (main + subagents):** shows cached input %, estimated money saved, and a provider-honest warmth badge (an exact 5:00 countdown on Anthropic; estimated *Warm / Cooling / Likely cold* on implicit cloud gateways such as OpenAI, Gemini and 9Router; hidden on llama.cpp) across replies, the **Info** panel, and Agent's **Cost** & **Subagents** tabs.
+- **Studio slides & narrated videos:** fixed clipped/double `.hl` slide borders and Quiz / VS / Callout layouts; updated spoken scripts to stop Vietnamese phonetic transliteration of technical terms, added TTS symbol normalization and an MP3 timing fallback; improved caption splitting (`splitBalanced`), pause snapping, `requestAnimationFrame` sync and subtitle placement above the footer.
+- **Cloud↔Cloud switching & subagent UX:** switch between providers of the same tier mid-chat (Cloud ↔ Cloud, e.g. paid API to a cheaper/free cloud gateway) while still blocking Local ↔ Cloud mixing; redesigned subagent model picker with provider-prefixed IDs to prevent same-name collisions; close or remove finished terminals and old/failed subagents; batch `todo_write` updates with reason-backed cancellation; quiet `sub_agent_wait`.
+- **Privacy, UI & bug fixes:** added **Don't ask again** when sending files to cloud providers (toggleable in **Settings → Privacy**); smaller banana-cat cursor and unified loading animations (`SquareDots` / `PulsatingDots`); fixed MCP tool `icon` column and modal overflow; slash command menu opens only at the start of input; cleaner notification bodies and removed forced Vietnamese defaults.
 
 ## Built with
 

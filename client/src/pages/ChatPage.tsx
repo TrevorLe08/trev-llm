@@ -101,6 +101,12 @@ export function ChatPage() {
   useEffect(() => {
     if (helperId) setOpened((ids) => (ids.includes(helperId) ? ids : [...ids, helperId]));
   }, [helperId]);
+  useEffect(() => {
+    if (!data) return;
+    const keys = new Set(helpers.map((h) => h.key));
+    setOpened((ids) => (ids.every((id) => keys.has(id)) ? ids : ids.filter((id) => keys.has(id))));
+    if (helperId && !keys.has(helperId)) setParams((p) => (p.delete('helper'), p), { replace: true });
+  }, [data, helperId, helpers, setParams]);
   const tabs = helpers.filter((c) => opened.includes(c.key)); // another run's ids match none
   // a few tabs beside the Agent's: the one shown and the latest opened; the others wait in "+N" (they crowded the strip)
   const recent = [...opened].reverse().filter((k) => k !== helperId);
@@ -308,7 +314,7 @@ export function ChatPage() {
         <div className={helper || (paneFull && !narrow) ? 'hidden' : 'contents'}>
           <ChatView conversationId={conversationId} strip={agentBar || undefined} />
         </div>
-        {helper && !(paneFull && !narrow) && <HelperChat key={helper.key} helper={helper} parent={parentModel} onBack={() => openHelper(null)} />}
+        {helper && !(paneFull && !narrow) && <HelperChat key={helper.key} helper={helper} parent={parentModel} conversationId={conversationId} onBack={() => openHelper(null)} />}
         {!inNotebook && !narrow && showParams && !paneFull && trevFixedSplit && (() => {
           const room = winWidth - (sidebarOpen ? sidebarWidth : 0);
           const max = Math.max(ARTIFACT_MIN, room - TREV_CHAT_WIDTH);

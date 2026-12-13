@@ -31,6 +31,7 @@ import { markInterruptedRuns } from './chat/generate.ts';
 import { closeAllMcp, warmMcp } from './tools/mcp.ts';
 import { seedBuiltinSkills } from './tools/skills.ts';
 import { closeAllBrowsers } from './agent/browser.ts';
+import { closeAllTerminals } from './agent/terminal.ts';
 import { sweepWorktrees } from './agent/worktree.ts';
 
 const PORT = Number(process.env.API_PORT ?? 7332); // not PORT: dev tools set that for the Vite side
@@ -110,6 +111,7 @@ async function shutdown() {
   if (stopping) process.exit(1);
   stopping = true;
   await Promise.race([Promise.allSettled([closeAllMcp(), closeAllBrowsers()]), new Promise((r) => setTimeout(r, 3000).unref())]);
+  closeAllTerminals();
   process.exit(0);
 }
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => void shutdown());

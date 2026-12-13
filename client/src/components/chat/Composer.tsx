@@ -22,7 +22,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { chatPath } from '@/lib/paths.ts';
-import { slashAt, takeSlash } from '@/lib/slash';
+import { findCommand, slashAt, takeSlash } from '@/lib/slash';
 import { parseApproval } from '@/lib/approval.ts';
 import ApprovalPicker from '@/components/chat/ApprovalPicker.tsx';
 import { CHAT_ACCEPT, FileChip, rejectReason } from '@/components/chat/FileChip.tsx';
@@ -68,6 +68,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const streaming = useStore((s) => !!s.streaming);
   // an agent run working here takes messages without being stopped: they go in before its next step
   const runBusy = useStore((s) => chat?.agent_dir != null && !!conversationId && s.streaming?.conversationId === conversationId);
+  const subWaiting = useStore((s) => chat?.agent_dir != null && !!conversationId && s.streaming?.conversationId === conversationId && s.streaming?.phase?.key === 'sub_wait');
   const [text, setText] = useState('');
   const [userTyping, setUserTyping] = useState(false);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -84,8 +85,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const [below, setBelow] = useState(false); // the slash menu opens under the box when the box sits too high for it above
   const [more, setMore] = useState(false); // the + menu: attach and the switches (its + turns into an X while open)
 
-  // Slash menu: a "/word" being typed anywhere (start of the text or after a space) lists skills; at the very start
-  // it also lists commands. The server inlines each named skill's SKILL.md; commands run here.
+  // Slash menu: a "/word" being typed anywhere (start of the text or after whitespace) lists commands and skills.
+  // The server inlines each named skill's SKILL.md; commands run here.
   const { data: skills = null, refetch: refetchSkills } = useQuery(skillsQuery);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
@@ -97,7 +98,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const isAgent = agentDir !== undefined || agentProjectId !== undefined || chat?.agent_dir != null;
   const eligibleSkills = skills ? skills.filter((s) => skillAllowedIn(s, isAgent)) : null;
   const available = COMMANDS.filter((c) => (!c.notebook || inNotebook) && (!c.agent || isAgent));
-  const commands = menuOpen && at?.start === 0 ? ranked(available, q) : [];
+  const commands = menuOpen && at ? ranked(available, q) : [];
   const skillMatches = menuOpen && at ? ranked(eligibleSkills ?? [], q) : [];
   const options: Option[] = [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const, manual: s.manual }))];
   // Skills and a command picked from the menu leave the text for a chip above it; skills go out as "/name" ahead of
@@ -107,8 +108,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   // Same rule as the server's expandSkillCommand: "/name" of an enabled skill as a word of its own.
   const named = new Set([...chosen, ...[...text.matchAll(/(?<=^|\s)\/(\S+)/g)].map((m) => m[1])]);
   const picked = eligibleSkills?.filter((s) => named.has(s.name)) ?? [];
-  const typed = available.find((c) => new RegExp(`^/${c.name}(\\s|$)`).test(text.trimStart()));
-  const command = cmd ? available.find((c) => c.name === cmd) : typed;
+  const typedMatch = !cmd ? findCommand(text, available) : null;
+  const command = cmd ? available.find((c) => c.name === cmd) : typedMatch?.command;
   const CommandIcon = commandIcon(command?.name ?? '');
   useEffect(() => {
     if (menuOpen) void refetchSkills(); // pick up skills added in another tab
@@ -240,31 +241,34 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const { dragging, dropProps } = useFileDrop((list) => void upload(list), !!inProject);
 
   const skillsAhead = chosen.map((n) => `/${n} `).join('');
-  // while the run works: Enter queues the message for after it, Ctrl+Enter (`now`) tells the run at once
+  // while the run works: Enter queues the message for after it, Ctrl+Enter (`now`) tells the run at once (or immediately while waiting on subagents)
   const submit = async (now = false) => {
-    if (runBusy && text.trim() && !files.length) {
+    if (subWaiting && files.length) return showError('Wait for running subagents to finish before sending file attachments.');
+    if (runBusy && (text.trim() || chosen.length) && !files.length) {
       if (!(await confirmSecretSend(provider, text))) return;
-      const body = skillsAhead + text.trim();
-      if (now) void say(body);
+      const body = skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text.trim()}` : text.trim());
+      if (now || subWaiting) void say(body);
       else if (!queueMessage(conversationId!, body)) return showError(`${MAX_QUEUED} messages already wait for the run: send one now (→) or remove one first. Ctrl+Enter tells the agent at once.`);
       clearTyping();
       setText('');
+      setQuote('');
       setChosen([]);
       return;
     }
     if (streaming || uploading || (!text.trim() && !files.length && !chosen.length && !cmd)) return;
     if (!useStore.getState().model) return showError('No model selected');
     if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
-    const rest = command && (cmd ? text.trim() : text.trimStart().slice(command.name.length + 1).trim());
+    const rest = command ? (cmd ? text.trim() : (typedMatch?.rest ?? '')) : '';
     if (command?.name === 'compact') {
       if (!conversationId) return showError('Nothing to compact yet: start a chat first.');
-      void compact(conversationId, rest!);
+      void compact(conversationId, rest);
       setText('');
       setCmd(null);
       return;
     }
+    const bodyRest = [skillsAhead.trim(), quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${rest}`.trim() : rest].filter(Boolean).join(' ').trim();
     // /tutor and /guide go out as a message of its own: the server reads it as the start of a tutoring session (chat/tutor.ts)
-    const body = command ? `/${command.name} ${rest}`.trim() : text;
+    const body = command ? `/${command.name}${bodyRest ? ` ${bodyRest}` : ''}` : text;
     setCmd(null);
     // a project's files go along once its first chat starts; attached files every time they are new
     if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId, conversationId ? undefined : notebookId))) return;
@@ -450,7 +454,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           aria-controls={menuOpen ? 'skill-menu' : undefined}
           aria-activedescendant={menuOpen && options.length ? `slash-opt-${active}` : undefined}
           value={text}
-          placeholder={runBusy ? 'Enter: queue it for after the run · Ctrl+Enter: tell the agent now…' : quote ? 'Reply…' : (placeholder ?? 'Message…  / for commands and skills')}
+          placeholder={runBusy && !subWaiting ? 'Enter: queue it for after the run · Ctrl+Enter: tell the agent now…' : quote ? 'Reply…' : (placeholder ?? 'Message…  / for commands and skills')}
           aria-label="Message"
           title="Enter to send, Shift+Enter for a new line, / for commands and skills; drop or paste files"
           className="field-sizing-content block max-h-60 min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] outline-none placeholder:text-muted-foreground/80"
@@ -579,7 +583,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           <span className="min-w-0 flex-1" />
           {isAgent && <ApprovalPicker value={approval} onChange={changeApproval} />}
           <EffortPicker agent={isAgent} />
-          {streaming ? (
+          {streaming && !subWaiting ? (
             <>
               {runBusy && text.trim() && (
                 <Button size="icon" className="shrink-0 rounded-full shadow-sm shadow-primary/30" onClick={() => void submit()} aria-label="Queue it for after the run" title="Queue it for after the run (Enter) · Ctrl+Enter tells the agent now">

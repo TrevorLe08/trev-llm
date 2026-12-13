@@ -18,7 +18,7 @@ const firstLine = (s: string) => s.trim().split('\n')[0].slice(0, 160);
 function stepLine(c: ToolCall, n: number) {
   const a = toolAction(c);
   const lines = a.add || a.del ? ` (+${a.add ?? 0} −${a.del ?? 0})` : '';
-  const what = `${a.verb}${a.target ? ` ${a.file || c.name === 'run_command' ? `\`${a.target}\`` : a.target}` : ''}${lines}`;
+  const what = `${a.verb}${a.target ? ` ${a.file || c.name === 'run_command' || c.name === 'app_smoke_run' ? `\`${a.target}\`` : a.target}` : ''}${lines}`;
   const why = c.status === 'error' && c.result ? ` — ${firstLine(c.result)}` : c.status === 'denied' ? ' — denied' : '';
   return `${n}. ${MARK[c.status]} ${what}${why}`;
 }

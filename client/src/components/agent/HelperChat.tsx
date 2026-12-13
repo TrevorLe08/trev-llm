@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Bot, Lock, Square } from 'lucide-react';
+import { Bot, Lock, Square, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { showError } from '@/state/store.ts';
-import { useStore } from '@/state/store.ts';
-import { useModels } from '@/state/models.ts';
+import { conversationQuery, queryClient } from '@/api/queries.ts';
+import { showError, useStore } from '@/state/store.ts';
+import { useCurrentProvider, useModels } from '@/state/models.ts';
+import { cacheHitRate, fmtPct } from '@/lib/cost.ts';
+import { agentSettings } from '@/lib/approval.ts';
 import { argsOf } from '@/lib/tool-label.ts';
 import { cn, fmtDuration } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import Markdown from '@/components/chat/Markdown.tsx';
 import StepsGroup from '@/components/chat/StepsGroup.tsx';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
+import CacheWarmthBadge from '@/components/chat/CacheWarmthBadge.tsx';
 import ModelIcon from '@/components/models/ModelIcon.tsx';
 import type { ConvView, ToolCall } from '@/types.ts';
 import { groupHelpers, helperBusy, helperName, helperUsage, usageText, type Helper } from '@/lib/helpers.ts';
@@ -23,7 +26,9 @@ export function useHelpers(conversationId: string, data?: ConvView) {
   const streaming = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
   const rounds = (data?.messages ?? []).filter((m) => m.role === 'assistant').flatMap((m) => (streaming?.id === m.id ? streaming.rounds : (m.steps ?? [])));
   if (streaming && !data?.messages.some((m) => m.id === streaming.id)) rounds.push(...streaming.rounds);
-  return groupHelpers(rounds.flatMap((r) => r.calls));
+  const rawHidden = agentSettings(data?.conversation.agent_json).hiddenHelpers;
+  const hidden = Array.isArray(rawHidden) ? rawHidden.map(String) : undefined;
+  return groupHelpers(rounds.flatMap((r) => r.calls), hidden);
 }
 
 
@@ -37,10 +42,13 @@ export const HelperIcon = ({ call, className }: { call: ToolCall; className?: st
 
 // A helper's page: its work laid out as a chat between its parent, the agent's model (the job), and the helper (its steps
 // and report). Nothing can be sent here: only the agent talks to a helper.
-export default function HelperChat({ helper, parent, onBack }: { helper: Helper; parent?: string | null; onBack: () => void }) {
+export default function HelperChat({ helper, parent, conversationId, onBack }: { helper: Helper; parent?: string | null; conversationId?: string; onBack: () => void }) {
   const busy = helperBusy(helper);
   const used = helperUsage(helper);
+  const activeProvider = useCurrentProvider();
+  const warmthKind = used?.providerKind ?? activeProvider?.kind;
   const [stopping, setStopping] = useState(false);
+  const [removing, setRemoving] = useState(false);
   useEffect(() => {
     setStopping(false);
   }, [busy, helper.key]);
@@ -52,6 +60,19 @@ export default function HelperChat({ helper, parent, onBack }: { helper: Helper;
       showError(e.message);
     });
   };
+  const removeOne = () => {
+    if (!conversationId || removing || busy) return;
+    setRemoving(true);
+    void api(`/conversations/${conversationId}/helpers/remove`, 'POST', { ids: [helper.key] })
+      .then(() => {
+        void queryClient.invalidateQueries({ queryKey: conversationQuery(conversationId).queryKey });
+        onBack();
+      })
+      .catch((e: Error) => {
+        setRemoving(false);
+        showError(e.message);
+      });
+  };
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -62,13 +83,19 @@ export default function HelperChat({ helper, parent, onBack }: { helper: Helper;
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-3 border-t px-4 py-3 text-xs text-muted-foreground">
-        {used && <span className="tabular-nums">{usageText(used)}</span>}
+        {used && <span className={cn('tabular-nums', used.dropped && 'text-amber-600 dark:text-amber-400')}>{usageText(used)}</span>}
+        {!helper.closed && used && <CacheWarmthBadge providerKind={warmthKind} lastAt={used.at} hasCached={used.cached > 0} />}
         <span className="flex items-center gap-1.5">
           <Lock className="size-3.5 shrink-0" /> Only the agent talks to a subagent: you cannot write here.
         </span>
         {busy && helper.sub?.id && (
           <Button variant="outline" size="sm" className="h-7 text-xs" disabled={stopping} onClick={stopOne} title="Stops only this subagent: it ends with what it has and the agent goes on">
             <Square className="size-3" /> {stopping ? 'Stopping…' : 'Stop this subagent'}
+          </Button>
+        )}
+        {!busy && conversationId && (
+          <Button variant="outline" size="sm" className="h-7 text-xs hover:text-destructive" disabled={removing} onClick={removeOne} title="Delete this subagent from the list">
+            <Trash2 className="size-3" /> Delete
           </Button>
         )}
         <Button variant="outline" size="sm" className="h-7 text-xs" onClick={onBack}>
@@ -122,6 +149,28 @@ function Turn({ call, parent, name }: { call: ToolCall; parent?: string | null; 
               {call.sub?.model && ` · ${call.sub.model}`}
             </span>
             {busy && call.startedAt && <Elapsed start={call.startedAt} />}
+            {busy && call.sub?.usage && call.sub.usage.prompt > 0 && (() => {
+              const liveHit = cacheHitRate(call.sub.usage.prompt, call.sub.usage.cached);
+              return (
+                <span
+                  className={cn(
+                    'tabular-nums',
+                    call.sub.cacheDropped
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : (liveHit ?? 0) >= 0.5
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-muted-foreground',
+                  )}
+                  title={
+                    call.sub.cacheDropped
+                      ? `Prefix cache dropped on latest step (${call.sub.usage.cached.toLocaleString('en')} / ${call.sub.usage.prompt.toLocaleString('en')} cached overall)`
+                      : `${call.sub.usage.cached.toLocaleString('en')} cached of ${call.sub.usage.prompt.toLocaleString('en')} input tokens so far`
+                  }
+                >
+                  · {fmtPct(liveHit ?? 0)} cached{call.sub.cacheDropped ? ' (dropped)' : ''}
+                </span>
+              );
+            })()}
           </div>
           {/* a run from before a helper's steps were kept has only the job and the report */}
           {steps.length > 0 && <StepsGroup rounds={[{ content: '', calls: steps }]} live={busy} perRound={false} />}
@@ -132,7 +181,11 @@ function Turn({ call, parent, name }: { call: ToolCall; parent?: string | null; 
             <div className="text-xs text-muted-foreground tabular-nums">
               {steps.length} step{steps.length === 1 ? '' : 's'}
               {call.ms !== undefined && ` · ${fmtDuration(call.ms)}`}
-              {call.sub?.usage && ` · ${usageText(call.sub.usage)}`}
+              {call.sub?.usage && (
+                <span className={cn(call.sub.cacheDropped && 'text-amber-600 dark:text-amber-400')}>
+                  {` · ${usageText({ ...call.sub.usage, dropped: call.sub.cacheDropped })}`}
+                </span>
+              )}
             </div>
           )}
         </div>

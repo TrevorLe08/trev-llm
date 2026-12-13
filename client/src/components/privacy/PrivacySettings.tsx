@@ -5,7 +5,7 @@ import { Cloud, Lock, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { authQuery, privacyQuery, providersQuery, queryClient } from '@/api/queries.ts';
-import { setShareWithCloud, showError, useStore } from '@/state/store.ts';
+import { setShareWithCloud, setSkipCloudFileConfirm, showError, useStore } from '@/state/store.ts';
 import { lockApp } from '@/state/privacy.ts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +25,7 @@ const Row = ({ id, title, help, children }: { id: string; title: string; help: R
 export function PrivacySettings() {
   const localOnly = useQuery(privacyQuery).data?.localOnly ?? false;
   const shareWithCloud = useStore((s) => s.shareWithCloud);
+  const skipCloudFileConfirm = useStore((s) => s.skipCloudFileConfirm);
   const { data: providers = [] } = useQuery(providersQuery);
 
   const setLocalOnly = async (on: boolean) => {
@@ -52,6 +53,13 @@ export function PrivacySettings() {
             help="Off: your name and bio go to local models only. Tone, emoji and format choices and the system prompt are always sent."
           >
             <Switch id="privacy-share" checked={shareWithCloud} onCheckedChange={setShareWithCloud} />
+          </Row>
+          <Row
+            id="privacy-ask-files"
+            title="Ask before sending files to cloud"
+            help="Shows a confirmation before attached files, images, Trev files, or notebook sources are sent to a cloud provider."
+          >
+            <Switch id="privacy-ask-files" checked={!skipCloudFileConfirm} onCheckedChange={(v) => setSkipCloudFileConfirm(!v)} />
           </Row>
         </div>
       </section>

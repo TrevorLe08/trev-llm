@@ -130,3 +130,96 @@ export function insertUser(conv: ConversationRow, parentId: string | null, conte
   if (!parentId) run('UPDATE conversations SET title = ? WHERE id = ?', defaultTitle(content, files), conv.id);
   return id;
 }
+
+export interface StoredCallLike {
+  id?: string;
+  name?: string;
+  args?: string;
+  status?: string;
+  result?: string;
+  sub?: { id?: string; steps?: StoredCallLike[] };
+}
+
+export function updateAgentHidden(conversationId: string, kind: 'hiddenCommands' | 'hiddenHelpers', addIds: string[]): string[] {
+  const row = get<Pick<ConversationRow, 'id' | 'agent_json'>>('SELECT id, agent_json FROM conversations WHERE id = ?', conversationId);
+  if (!row) return [];
+  let obj: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(row.agent_json || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) obj = parsed as Record<string, unknown>;
+  } catch {
+    obj = {};
+  }
+  const prev = Array.isArray(obj[kind]) ? obj[kind].map(String) : [];
+  const next = [...new Set([...prev, ...addIds.map((x) => x.trim()).filter(Boolean)])];
+  obj[kind] = next;
+  run('UPDATE conversations SET agent_json = ? WHERE id = ?', JSON.stringify(obj), conversationId);
+  return next;
+}
+
+function conversationCalls(conversationId: string, opts?: { excludeReplyId?: string; extraCalls?: StoredCallLike[] }): StoredCallLike[] {
+  const byId = new Map<string, StoredCallLike>();
+  for (const m of allMessages(conversationId)) {
+    if (m.id === opts?.excludeReplyId || m.role !== 'assistant' || !m.steps_json) continue;
+    try {
+      const rounds = JSON.parse(m.steps_json) as { calls?: StoredCallLike[] }[];
+      for (const r of rounds) {
+        if (!Array.isArray(r.calls)) continue;
+        for (const c of r.calls) if (c?.id) byId.set(c.id, c);
+      }
+    } catch {
+      // ignore malformed steps_json
+    }
+  }
+  if (opts?.extraCalls) {
+    for (const c of opts.extraCalls) if (c?.id) byId.set(c.id, c);
+  }
+  return [...byId.values()];
+}
+
+export function collectConversationCommands(
+  conversationId: string,
+  opts?: { bgJobs?: { id: string; code: number | string | null }[]; excludeReplyId?: string; extraCalls?: StoredCallLike[] },
+): { id: string; job?: string; running: boolean; failed: boolean }[] {
+  const calls = conversationCalls(conversationId, opts);
+  const bgMap = new Map((opts?.bgJobs ?? []).map((j) => [j.id, j]));
+  const seenBg = new Set<string>();
+  const out: { id: string; job?: string; running: boolean; failed: boolean }[] = [];
+  const pushCmd = (c: StoredCallLike) => {
+    if (!c.id) return;
+    const job = /background as (bg\d+)/.exec(c.result ?? '')?.[1];
+    if (job) seenBg.add(job);
+    const bg = job ? bgMap.get(job) : undefined;
+    const code = /^exit code: (\S+)/.exec(c.result ?? '')?.[1];
+    const running = bg ? bg.code === null : c.status === 'running' || c.status === 'pending';
+    const failed = bg ? bg.code !== null && bg.code !== 0 : c.status === 'error' || c.status === 'denied' || (code !== undefined && code !== '0');
+    out.push({ id: c.id, ...(job ? { job } : {}), running, failed });
+  };
+  for (const c of calls) {
+    if (c.name === 'run_command') pushCmd(c);
+    if (Array.isArray(c.sub?.steps)) {
+      for (const s of c.sub.steps) if (s.name === 'run_command') pushCmd(s);
+    }
+  }
+  for (const j of opts?.bgJobs ?? []) {
+    if (seenBg.has(j.id)) continue;
+    out.push({ id: j.id, job: j.id, running: j.code === null, failed: j.code !== null && j.code !== 0 });
+  }
+  return out;
+}
+
+export function collectConversationHelpers(
+  conversationId: string,
+  opts?: { excludeReplyId?: string; extraCalls?: StoredCallLike[] },
+): { key: string; running: boolean; failed: boolean }[] {
+  const byKey = new Map<string, StoredCallLike>();
+  for (const c of conversationCalls(conversationId, opts)) {
+    if (c.name !== 'sub_agent' || !c.id) continue;
+    byKey.set(c.sub?.id ?? c.id, c);
+  }
+  return [...byKey].map(([key, c]) => ({
+    key,
+    running: c.status === 'running' || c.status === 'pending',
+    failed: c.status === 'error',
+  }));
+}

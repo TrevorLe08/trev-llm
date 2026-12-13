@@ -90,6 +90,18 @@ function Player({ src, cues }: { src: string; cues: ReturnType<typeof captionCue
     return () => (document.removeEventListener('fullscreenchange', on), clearTimeout(timer.current));
   }, []);
 
+  // Poll video.currentTime every frame while playing so captions switch cleanly instead of lagging ~250ms behind onTimeUpdate.
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    const tick = () => {
+      if (video.current) setT(video.current.currentTime);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing]);
+
   const v = () => video.current!;
   const toggle = () => (v().paused ? void v().play() : v().pause());
   const jump = (s: number) => (v().currentTime = Math.max(0, Math.min(dur, v().currentTime + s)));
@@ -106,7 +118,8 @@ function Player({ src, cues }: { src: string; cues: ReturnType<typeof captionCue
   const keys: Record<string, () => void> = { ' ': toggle, k: toggle, ArrowLeft: () => jump(-10), ArrowRight: () => jump(10), f: fullscreen, c: () => setSubs(!subs) };
 
   const hidden = playing && idle;
-  const caption = subs ? cues.find((c) => t * 1000 >= c.start && t * 1000 < c.end)?.text : undefined;
+  const cueMs = t * 1000 + 80;
+  const caption = subs ? cues.find((c) => cueMs >= c.start && cueMs < c.end)?.text : undefined;
   const pct = `${dur ? (t / dur) * 100 : 0}%`;
   return (
     <div
@@ -131,8 +144,8 @@ function Player({ src, cues }: { src: string; cues: ReturnType<typeof captionCue
       />
       {caption && (
         <p
-          className="absolute inset-x-0 mx-auto w-fit max-w-[85%] rounded-md bg-black/75 px-3 py-1 text-center leading-snug text-white transition-[bottom] select-text"
-          style={{ bottom: hidden ? 24 : 100, fontSize: 'clamp(14px, 2.4cqw, 34px)' }}
+          className="absolute inset-x-0 mx-auto w-fit max-w-[82%] rounded-md bg-black/75 px-3 py-1 text-center leading-snug text-white transition-[bottom] select-text"
+          style={{ bottom: hidden ? '4.4cqw' : 'max(88px, 9.5cqw)', fontSize: 'clamp(13px, 2.05cqw, 28px)' }}
         >
           {caption}
         </p>

@@ -791,3 +791,11 @@ test('the Studio list gives each item the pictures and voices made for it, per m
     [['banana', 2, 2580, 0], ['tts', 1, 0, 400]],
   );
 });
+
+test('speechText expands code symbols for TTS while keeping real identifiers intact', async () => {
+  const { speechText } = await import('../../src/chat/speech.ts');
+  const vi = speechText('Trong C++, pHead->next != nullptr và chạy trong O(1).');
+  assert.equal(vi, 'Trong C cộng cộng, pHead trỏ tới next khác nullptr và chạy trong O 1.');
+  const en = speechText('In C++, pHead->next == nullptr takes O(n log n).', 'English');
+  assert.equal(en, 'In C plus plus, pHead arrow next equals nullptr takes big O of n log n.');
+});

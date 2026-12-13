@@ -61,8 +61,8 @@ export function stepText(content: string) {
 // todoList), so a move like {"advance": true} is resolved already. Older calls: {text, done}, or the name `items`.
 // null: no list in it (a move still running, or one that failed).
 // waiting: paused on something slow (a background command, a subagent), `note` saying what
-export type TodoStep = { text: string; status: 'pending' | 'in_progress' | 'waiting' | 'completed'; note?: string };
-const STEP: TodoStep['status'][] = ['pending', 'in_progress', 'waiting', 'completed'];
+export type TodoStep = { text: string; status: 'pending' | 'in_progress' | 'waiting' | 'completed' | 'cancelled'; note?: string };
+const STEP: TodoStep['status'][] = ['pending', 'in_progress', 'waiting', 'completed', 'cancelled'];
 export function todoOf(c: ToolCall): TodoStep[] | null {
   if (c.name !== 'todo_write' || c.status === 'error' || c.status === 'denied') return null;
   const a = argsOf(c);
@@ -175,10 +175,14 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'edit', verb: 'Created note', target: str(a.name ?? a.title), add: lineCount(str(a.content)) };
     case 'run_command': // background: it was started and left running (server agent/background.ts)
       return { kind: 'run', verb: a.background === true || a.background === 'true' ? 'Started' : 'Ran', target: str(a.command) };
+    case 'app_smoke_run':
+      return { kind: 'run', verb: 'Smoke-tested', target: str(a.command) };
     case 'command_output':
       return { kind: 'other', verb: 'Read the output of', target: str(a.id) || 'the background commands' };
     case 'command_stop':
       return { kind: 'other', verb: 'Stopped', target: str(a.id) };
+    case 'command_remove':
+      return { kind: 'other', verb: 'Removed command', target: str(a.id) || (a.cleanup ? `${str(a.cleanup)} commands` : '') };
     case 'command_wait': // the run waits on it, then goes on by itself (server agent/waits.ts)
       return { kind: 'other', verb: 'Waited for', target: [str(a.id), a.until && `until "${str(a.until)}"`].filter(Boolean).join(' ') };
     // an agent's way to the web (server agent/web.ts)
@@ -222,14 +226,17 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'sub_agent_wait':
       return { kind: 'other', verb: c.status === 'running' ? 'Waiting for subagents' : 'Waited for subagents', target: '' };
     case 'sub_agent_close':
-      return { kind: 'other', verb: 'Closed subagents', target: Array.isArray(a.ids) ? a.ids.map(str).join(', ') : '' };
+      return { kind: 'other', verb: 'Closed subagents', target: Array.isArray(a.ids) ? a.ids.map(str).join(', ') : a.cleanup ? `${str(a.cleanup)} subagents` : '' };
     case 'skill_run':
       return { kind: 'run', verb: `Ran script of skill ${str(a.skill)}`, target: [a.script, ...(Array.isArray(a.args) ? a.args : [])].map(str).join(' ') };
     case 'skill_read':
       return { kind: 'read', verb: `Read skill ${str(a.skill)}`, target: str(a.path) || 'SKILL.md', file: true };
     case 'todo_write': {
       const list = todoOf(c);
-      return { kind: 'plan', verb: 'Updated the plan', target: list ? `${list.filter((i) => i.status === 'completed').length}/${list.length} steps` : '' };
+      if (!list) return { kind: 'plan', verb: 'Updated the plan', target: '' };
+      const done = list.filter((i) => i.status === 'completed').length;
+      const cancelled = list.filter((i) => i.status === 'cancelled').length;
+      return { kind: 'plan', verb: 'Updated the plan', target: `${done}/${list.length} steps${cancelled ? ` (${cancelled} cancelled)` : ''}` };
     }
     case 'studio_create':
       return { kind: 'other', verb: 'Made', target: str(a.kind) };
@@ -279,6 +286,19 @@ export function toolAction(c: ToolCall): ToolAction {
   }
   const m = /^mcp__(.+?)__(.+)$/.exec(c.name);
   return { kind: 'other', verb: m ? `${m[1]} › ${m[2]}` : c.name, target: '' };
+}
+
+/** Concise human-readable summary of a tool call for desktop/browser approval notifications. */
+export function toolNotifyBody(c: ToolCall): string {
+  if (c.name === 'run_command' || c.name === 'app_smoke_run') {
+    const a = argsOf(c);
+    const cmd = str(a.command).trim();
+    const desc = str(a.description).trim();
+    const fallback = c.name === 'app_smoke_run' ? 'Smoke-test program' : a.background === true || a.background === 'true' ? 'Start command' : 'Run command';
+    return desc && cmd ? `${desc}: ${cmd}` : cmd || fallback;
+  }
+  const act = toolAction(c);
+  return [act.verb, act.target].filter(Boolean).join(' ').trim() || c.name;
 }
 
 const some = (n: number, one: string, many = `${one}s`) => (n === 1 ? `a ${one}` : `${n} ${many}`);

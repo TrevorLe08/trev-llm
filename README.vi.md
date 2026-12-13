@@ -79,164 +79,25 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic (11 style, từ gọn tới chi tiết), slide (10 kiểu, Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng từng slide), podcast, cùng bảng so sánh và báo cáo nghiên cứu trên nhiều nguồn |
 | 🎬 **Video** | Video giảng giải có thuyết minh, xuất MP4: slide theo 10 kiểu kèm ảnh minh hoạ, một người đọc, từ Brief (~1 phút) tới Long (~9 phút), các slide chuyển cảnh mờ dần sang nhau; ffmpeg ghép ngay trên máy trong vài giây |
 | 🎧 **Podcast** | Sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, từ ngắn tới dài, đọc bằng giọng Edge miễn phí hoặc giọng Gemini, OpenAI; trình phát có sóng âm và kịch bản bên cạnh |
-| 🤖 **Agent** | Làm việc nhiều bước trong các project cục bộ nhiều thư mục (đọc, sửa file, chạy lệnh và dev server ở nền, đọc và lướt web, xem lại mọi thay đổi dạng diff, Undo cả lượt, một bước hay từng file, làm trong git worktree rồi commit, push hay mở PR), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp, trích dẫn notebook bấm được, subagent chạy bằng model của lượt hoặc model bạn chỉ định, và **Ultracode** dùng worker subagent song song |
+| 🤖 **Agent** | Làm việc nhiều bước trong các project cục bộ nhiều thư mục (đọc, sửa file, chạy lệnh và dev server ở nền, dùng tab Terminal tương tác ngay trong app, chạy thử phần mềm desktop, đọc và lướt web, xem lại mọi thay đổi dạng diff, Undo cả lượt, một bước hay từng file, làm trong git worktree rồi commit, push hay mở PR), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp, trích dẫn notebook bấm được, subagent chạy bằng model của lượt hoặc model bạn chỉ định, và **Ultracode** dùng worker subagent song song |
 | 🗂️ **Trevs** | Project có hướng dẫn và file nguồn riêng, nơi AI tạo file Word, Excel, PowerPoint, PDF, slide HTML và web app nhỏ; file có phiên bản, mở cạnh chat và sửa được ngay tại chỗ (văn bản, ô, slide) hoặc nhờ AI |
 | 🧩 **Giao diện thông minh** | Biểu đồ, máy tính, checklist, mốc thời gian, so sánh, form, bộ flashcard và quiz theo cấp độ, vẽ ngay trong chat |
 | 🖼️ **Tạo ảnh** | AI vẽ và sửa ảnh trong chat, Trev và Agent |
 | 🔌 **Mọi loại model** | Provider OpenAI-compatible, Anthropic-compatible (Messages API, có prompt caching) và Google SDK (Gemini); llama.cpp do app tự bật; Auto chọn model cho từng tin nhắn |
 | 📝 **Ghi chú** | Trình soạn ghi chú trong notebook: menu `/`, phím tắt Markdown, thanh công cụ khi bôi đen, trích dẫn dạng nhãn bấm mở đoạn nguồn, chế độ xem Markdown gốc và tự lưu |
 | 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local, Cloud hay Paid, chế độ Local only chặn cloud, khóa app tùy chọn, và dòng dưới ô chat cho biết tin nhắn đi đâu |
-| 💸 **Chi phí và giới hạn** | Mọi lần gọi model kèm token và tiền, biểu đồ theo thời gian, tách theo model, provider, việc hay chế độ chat; giá gõ thẳng trong bảng Models; API key trả phí có hạn mức token mỗi ngày, giới hạn cho agent, hỏi trước prompt lớn và chặn vòng lặp |
+| 💸 **Chi phí và giới hạn** | Mọi lần gọi model kèm token, tỉ lệ prompt-cache hit, tiền tiết kiệm ước tính và chi phí, biểu đồ theo thời gian, tách theo model, provider, việc hay chế độ chat; chỉ báo độ ấm cache trực tiếp trên lượt chạy và subagent; giá gõ thẳng trong bảng Models; API key trả phí có hạn mức token mỗi ngày, giới hạn cho agent, hỏi trước prompt lớn và chặn vòng lặp |
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; kèm bé mèo chuối động tuỳ chọn ngồi trên thanh chat; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới ở 1.6.2
+## Có gì mới ở 1.7.0
 
-- **Subagent chạy nền:** subagent làm việc ngầm trong khi agent tiếp tục các việc độc lập khác, rồi gửi báo cáo về như tin nhắn trước bước kế tiếp. Khi không còn việc gì khác để làm, agent tự tạm chờ gọn gàng (**Waiting for subagents…**) tới khi có báo cáo — hoặc tỉnh dậy ngay nếu bạn nhắn xen bằng **Ctrl + Enter**. Bấm **Stop this subagent** hiện **Stopping…**, huỷ ngay cả các bước đang chờ duyệt mà lượt chạy chính vẫn tiếp tục; cập nhật của subagent chạy nền được vá đúng vào vòng gọi ban đầu.
-- **Mascot pet trên thanh chat:** bé mèo chuối Trev ngồi động (8 fps) trên mép thanh chat với sáu trạng thái (idle, blink, thinking, working, happy, sleepy), phản ứng khi bạn gõ, khi AI nghĩ/làm/xong, lúc rảnh hoặc khi bấm vào để cưng; tự dừng ở **Lite mode** và chế độ giảm chuyển động, bật tắt ở **Menu `+`** hoặc **Settings → Appearance**.
-
-## Có gì mới ở 1.6.1
-
-- **Gõ khi agent đang làm:** **Enter** đưa tin vào hàng chờ (tối đa 5), gửi khi lượt chạy xong, với → để gửi ngay, ✏ để sửa, 🗑 để xoá; **Ctrl + Enter** nói ngay với agent, tin hiện lên liền cho tới khi agent đọc nó trước bước kế tiếp.
-- **Nhiều model subagent:** đặt nhiều model ở **Models → Agent → Subagents** (**Add as another one**), agent tự chọn một cho mỗi việc, model rẻ để đọc, model mạnh cho việc sửa khó.
-- **Theo dõi được subagent:** agent giao thêm việc được cho subagent đã báo cáo (nó vẫn nhớ những gì đã đọc), đóng những subagent không cần nữa, và bạn dừng được một subagent mà lượt chạy vẫn tiếp tục. Mỗi subagent hiện token, tiền và context đầy bao nhiêu; việc giao dài được thu gọn.
-- **Tính tiền đúng, cập nhật liền:** mỗi request tính theo giá model của chính nó (subagent theo giá subagent, không theo model chính), tab **Cost** và panel Info tăng dần trong lúc chạy. Studio tính cả tiền ảnh và video.
-- **Thông báo:** thông báo hệ thống kèm tiếng báo ngắn khi lượt agent xong, hỏi bạn hoặc chờ bạn duyệt trong lúc bạn ở chỗ khác, cả trên trình duyệt và app desktop; tắt ở **Settings → Appearance**.
-- **Ít bị dừng hơn:** nâng hạn mức token trong ngày giữa chừng thì có hiệu lực ngay; sau "chạy tiếp" subagent vẫn giữ tool; giọng Gemini chờ hết giới hạn mỗi phút rồi thử lại.
-- **Giao diện gọn hơn:** dòng các bước ghi "Asked 3 subagents" thay vì "Searched once", dải trên ô chat giữ hai tab subagent và gom phần còn lại vào **+N**, hai panel bên đồng màu khi có video nền, chữ trong artifact hết bị đổ bóng, Skills và MCP nằm trên một thẻ.
-- Sửa lỗi ở chat, notebook, Studio, trình duyệt của agent, tìm trong tài liệu và Trev.
-
-## Có gì mới ở 1.6.0
-
-- **Mười phong cách slide:** Whiteboard, Warm, Fresh, Pastel, Earthy, Bold, Swiss, Neon, Blueprint và Chalk, dùng cho slide và video của Studio, file .pptx tải về và file PowerPoint do AI làm. Deck làm bằng phong cách cũ mở bằng phong cách gần nhất.
-- **Bố cục slide mới:** ngoài thẻ, các bước, trích dẫn, số lớn, các cột và bảng, một slide có thể là mục lục, dòng thời gian, lộ trình, vòng lặp, các tầng, sơ đồ tỏa tia, cây, ma trận 2×2, biểu đồ cột, các phần của một tổng thể, bento, lưới icon, trước/sau, Venn, quiz, một con số lớn, ảnh tràn slide hoặc một hàng ảnh. Code có thể kèm ghi chú bên cạnh, tô sáng đúng dòng; ô bảng hiện dấu ✓ và ✗. AI chọn bố cục hợp với từng slide.
-- **File .pptx thật sự:** deck tải về vẽ đúng các phong cách và bố cục đó bằng shape của PowerPoint, sửa được (đường, mũi tên, thẻ bo góc), kèm ảnh của slide.
-- **Infographic dùng cùng mười phong cách**, chọn trong Studio hoặc để AI chọn, đổi được sau khi tạo trên thanh công cụ; poster cũ mở bằng phong cách gần nhất.
-- **Video mượt hơn:** hết tiếng click ở cuối mỗi đoạn đọc, phụ đề chạy theo giọng đọc, ảnh lấp đầy chỗ của nó.
-- **Subagent chỉ khi bạn nhờ:** agent dùng subagent khi tin nhắn nhờ dùng (hoặc gọi tên **Subagent model**, "để DeepSeek code phần client"), và mọi lượt có subagent đều giao được việc sửa file cho chúng, với cùng khoá và thẻ duyệt như Ultracode. **Models → Agent** có bộ chọn riêng cho **Planning** và **Subagents**.
-- **Artifact của Trev rộng hơn:** chiếm 60% cửa sổ và kéo rộng hẹp được; bấm đúp để trả lại như cũ.
-- Ô chat không còn hiện banner bảo vệ API trả phí và hạn mức trong ngày.
-
-## Có gì mới ở 1.5.1
-
-- **Video:** vai trò **Video** mới (**Models → Video**) tạo clip ngắn bằng Gemini Omni (key Google) hoặc model video của 9Router/xAI, dài 3 đến 15 giây, 360p đến 4K, ngang hoặc dọc, có thể làm từ một ảnh. Nhờ trong chat, Trev hoặc agent; clip phát ngay dưới câu trả lời, trong **Files** của Trev hoặc trong folder. **⋯ → Test** làm thử một clip ngắn, không lưu.
-- **Độ phân giải ảnh:** ảnh của Google có thể là 1K, 2K, 4K hoặc 8K (mặc định 1K), chọn ở ô Test hoặc nói trong chat.
-- **Giá ảnh và video:** token của riêng ảnh được đếm và tính giá riêng (Nano Banana: khoảng $30 cho 1 triệu); video tính giá theo giây cho từng độ phân giải, có sẵn giá Omni của Google. **Usage** liệt kê ở mục **Pictures** và **Videos**.
-- **Chạy agent rẻ hơn:** mọi subagent chạy bằng **Subagent model** ở **Models → Agent**, kể cả ở Ultracode, và chỉ sửa file khi agent giao việc sửa, trong thư mục riêng của nó. Nhờ vậy model trả phí lên kế hoạch và kiểm tra, còn model miễn phí đọc và sửa. Trang của subagent hiện model của lượt chạy là **Parent**, kèm logo.
-- **Mọi chat đều biết app:** chat, Trev và notebook được cho biết, như agent, rằng chúng chạy trong Trev LLM và app có những phần nào, và đọc Help khi bạn hỏi về Trev LLM có gọi tên. Lúc bạn code, "app này" vẫn là dự án của bạn.
-- **Danh sách model chat:** Nano Banana, Gemini Omni và Genie không còn hiện trong model chat.
-- **`pnpm dev`** dùng dữ liệu riêng ở `server/data` trừ khi đặt **DATA_DIR**, nên không mở dữ liệu và key trả phí của app đã cài.
-
-## Có gì mới ở 1.5.0
-
-- **File Trev có phiên bản:** file do AI viết, khi đổi sẽ thành phiên bản mới (tối đa 50) thay vì bản sao. File mở cạnh khung chat (toàn màn hình bằng Ctrl + Shift + \\), ở đó bạn xem lại các phiên bản, khôi phục một bản, **Undo** lần sửa gần nhất và **Download** thành Word, PDF hoặc Markdown.
-- **Sửa tại chỗ:** văn bản mở trong trình soạn ghi chú (bảng sắp xếp được, checklist, ảnh chèn bằng **/Image** vào được Word và PDF), bảng tính mở thành ô có tính công thức, slide mở thành từng slide để đổi thứ tự, nhân bản hay xoá. Khi lưu, phần bạn không đụng tới giữ nguyên như đã viết.
-- **Edit with AI:** bôi đen một phần file rồi nói cần đổi gì; AI chỉ viết lại mục đó (hoặc đúng một đoạn HTML hay code), và bạn thấy bản nháp lớn dần khi AI viết.
-- **Mẫu:** **Add** trong Trev tạo văn bản, slide Markdown, slide HTML đẹp, bảng tính hoặc dashboard.
-- **Slide HTML đẹp (.deck.html):** bấm thành phần nào cũng chọn được, kéo hoặc dời bằng phím mũi tên, chỉnh vị trí, kích thước, chữ, căn lề, màu và độ trong ở panel thuộc tính. **Present** (F) và ghi chú người nói (N).
-- **Trang như app nhỏ:** file .html (hoặc .jsx / .tsx) chạy trong hộp cát không có mạng, Chart.js, D3, Tailwind và React do app cung cấp. Trang có thể giữ dữ liệu riêng, hỏi AI (sau khi hỏi bạn) và đọc một tool MCP, nên dashboard hiện số liệu thật. **Fix with AI** gửi lỗi script của trang vào chat.
-- **Agent trong git worktree:** **Run settings → Worktree** cho mỗi task chạy trên nhánh riêng, trong một worktree cạnh bản checkout của bạn (bản này giữ nguyên). Tab **Git** hiện các thay đổi và cho commit (có message soạn sẵn), push, mở pull request, hoặc squash vào nhánh gốc.
-- **Trình duyệt của agent ra web:** agent mở và dùng được trang web, mỗi trang đều hỏi trước (kể cả ở **Ask only for commands**). Trang được đọc như một dàn ý, mỗi thứ bấm được đánh số ngay tại chỗ, `browser_find` tìm chữ trên trang, và popup đăng nhập thành một tab để agent làm tiếp. Chế độ Local only giữ nó trong máy này.
-- **Chromium riêng của app:** slide, video, ảnh chụp trang và trình duyệt của agent chạy bằng Chromium để trong thư mục dữ liệu, không bao giờ dùng Edge hay Chrome đã cài. Chỉ tải (khoảng 200 MB) khi bạn đồng ý, lần đầu một tính năng cần tới, hoặc ở **Settings → Storage**.
-- **Agent, thêm nữa:**
-  - Phải qua được bước kiểm tra của chính project (test, build, typecheck, lint) mới được báo xong, không thì câu trả lời kết bằng **Not checked: …**.
-  - **Go back to here** ở một bước đưa folder về như lúc bước đó xong; tab Files undo được riêng một lượt, và ô lọc tìm cả chữ trong file.
-  - **Mẫu task** trong menu **+** của ô nhập, và **Export report (Markdown)** ở tab Cost.
-  - **/verify** chạy phần đã đổi đúng như khi dùng thật và kết bằng PASS, FAIL hoặc BLOCKED.
-  - Bỏ công tắc **Plan first**: **/plan** giữ mọi thay đổi lại cho tới khi bạn đã xem kế hoạch. Agent không còn hỏi "bắt đầu nhé?".
-  - Chữ bạn gõ kèm **Deny** tới model như câu trả lời của lời gọi đó; `browser_inspect` đọc console và các request lỗi của trang.
-  - Lệnh và script của skill không còn thấy biến môi trường có tên kiểu key, token hay password.
-- **MCP:** server kết nối ngay khi app khởi động, nên chat đầu tiên không phải chờ; server nhiều tool thì gửi tên trước, chỉ đọc tham số khi dùng tới.
-- **Giao diện thông minh** lại được vẽ thường hơn, kèm bài luyện tập sau phần bạn đang học.
-- **Tìm kiếm** chat và usage khớp chữ có dấu hay không dấu.
-- **Phím tắt của riêng bạn:** ở **Help → Keyboard shortcuts**, bấm vào phím của một phím tắt trong **Đi lại trong app** (tìm kiếm, chat mới, Chat, Agent, thanh bên) rồi nhấn tổ hợp mới; ↺ đưa về phím mặc định.
-- **`pnpm dev`** chỉ mở trang khi API đã chạy, nên trang để mở sẵn không còn làm console đầy lỗi proxy lúc khởi động.
-
-## Có gì mới ở 1.4.0
-
-- **Check citations:** nút dưới câu trả lời trong notebook nhờ model đang chọn ở thanh trên đọc từng câu có trích **[n]** cùng các đoạn nguồn nó trích, rồi liệt kê những câu mà nguồn không chứng minh được, kèm lý do. Câu trả lời giữ nguyên.
-- **Review the slides first:** slide và video có thể dừng lại khi vừa viết xong chữ. Đọc và sửa slide (và lời đọc của video) trong Studio, rồi **Make it** mới vẽ ảnh và thu giọng cho phần bạn giữ lại.
-- **/guide** trong chat notebook: tự làm một bài tập hay câu hỏi từng bước, có gợi ý lấy từ nguồn.
-- **Lịch sử ghi chú:** các bản cũ của một ghi chú, lưu lại trước khi agent sửa, nằm trong **History** và khôi phục được.
-- **Agent:**
-  - **/debug** tìm lỗi từ cách chương trình chạy thật: vài giả thuyết, dòng log để kiểm từng cái, chạy lại, chỉ sửa điều mà log chứng minh, rồi gỡ dòng log.
-  - Lệnh chạy quá 2 phút chuyển sang chạy nền thay vì bị dừng, agent đọc output sau.
-  - Lệnh Git chỉ đọc (`git status`, `diff`, `log`, `show`, `blame`…) không còn phải duyệt, trừ khi config của repo có thể chạy chương trình.
-  - Bước kiểm lệnh nguy hiểm coi thay đổi chưa commit và lịch sử Git là dữ liệu, và hiểu test, build, dev server của project là việc bình thường.
-  - `browser_snapshot` đọc được trang dài quá 4.000 ký tự đầu (`from`).
-  - Agent tìm nguồn cho notebook và thêm trang web mà không cần folder làm việc.
-  - Prompt được chỉnh qua một lượt thử với model thật: câu hỏi thì trả lời, chỉ sửa khi được nhờ, không đụng vào phần chưa commit và chương trình đang chạy của bạn, và chỉ coi là đã kiểm khi một lần build, chạy hay test đã qua.
-- **Settings** và menu **Manage** hiện phiên bản app.
-- **OCR** đọc trang ở dạng xám, chữ màu không còn bị bỏ sót.
-
-<p>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/cite-check-dark.png">
-  <img alt="Check citations dưới câu trả lời trong notebook" src="client/public/help-img/cite-check-light.png" width="340">
-</picture>
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="client/public/help-img/outline-review-dark.png">
-  <img alt="Duyệt slide trước khi vẽ ảnh" src="client/public/help-img/outline-review-light.png" width="460">
-</picture>
-</p>
-
-## Có gì mới ở 1.3.0
-
-1.3.0 gồm luôn mọi thứ dự định cho 1.2.4, bản không phát hành riêng (liệt kê sau các mục mới).
-
-- **Tìm nguồn trên web:** ô tìm ở đầu cột **Sources** của notebook tìm nguồn **Web**, **News** hoặc **Academic**. **Search** tìm khoảng mười nguồn trong chưa tới một phút; **Deep research** lên kế hoạch, đọc các trang rồi viết báo cáo. Cả hai chạy ở nền, rồi **Discover sources** cho bạn tick nguồn muốn thêm (PDF thêm thành file, trang web thành văn bản). **Add sources** gợi ý từ khóa tìm dựa trên tên các nguồn, và chat notebook cũng tìm nguồn khi bạn nhờ ("tìm thêm nguồn về…").
-- **Tìm bài báo khoa học:** Semantic Scholar, arXiv, OpenAlex, Crossref và PubMed, gộp lại để mỗi bài chỉ hiện một lần, kèm PDF mở tìm qua Unpaywall. Bài chỉ được đọc từ nhà xuất bản hoặc kho mở.
-- **Engine tìm kiếm web:** **Manage → Tools → Web search** chọn các engine mà `web_search` của Agent và ô tìm của notebook dùng, cho Web, News và Academic. Engine được thử theo thứ tự bạn xếp; engine nào hết lượt, bị từ chối, lỗi hoặc chạm giới hạn ngày thì engine sau làm thay. Tool tìm kiếm của server MCP (Tavily, Exa, Brave…) cũng thêm được làm engine.
-- **Compare table** (Studio): mỗi nguồn một hàng, mỗi câu hỏi một cột, câu trả lời nào cũng dựa trên một đoạn nguồn đã đối chiếu. Câu trả lời trong một cột sắp được thành đồng ý / có thể mâu thuẫn / khác điều kiện / chỉ một nguồn. Xuất CSV, Markdown hoặc lưu thành ghi chú.
-- **Research report** (Studio): dàn ý gợi ý từ các nguồn để bạn sửa, rồi mỗi mục được viết từ đoạn nguồn của nó với trích dẫn đã đối chiếu. Báo cáo trình bày như một tài liệu có mục lục, bảng và hình, ở mức **Standard**, **Detailed** hoặc **Interactive** (biểu đồ, kèm sơ đồ tư duy, quiz hay flashcard ở chỗ cần), và lưu thành ghi chú.
-- **Studio:** các ô chia nhóm Study, Present, Analyse; bộ lọc theo loại cho những gì đã tạo; thẻ Studio trong chat và báo cáo thu gọn được.
-- **MCP:** danh mục chọn lọc hơn một trăm server theo nhóm (Search, Research & study, Browser, Apps, Design & web, On this computer…), mỗi server có logo. Bộ lọc nhóm chọn nhiều, tìm trong **MCP Registry** chính thức, và hộp thêm server nhận cả lệnh trên một dòng.
-- **Skill:** lưới chia On và Off, menu **Create** (nhờ Agent, điền form, file .zip hoặc thư mục) và menu **⋯** cho từng skill: Use now, Edit with the Agent, Edit manually, Download, Replace with a .zip, Available in, Turn off, Delete. Agent sửa từng file của skill (`skill_write`).
-- **Skill có sẵn:** **trev-search-lite** được cài sẵn; **trev-brainstorming**, **trev-perspective** và **trev-prompt** nằm ở mục **Suggested**, bấm **+** để thêm.
-- **Agent:** khung trình duyệt có nút Stop ngay trên trang và hiện con trỏ; tool notebook thêm nguồn bằng URL và không còn ghi đè ghi chú nếu bạn không yêu cầu.
-
-### Cũng có trong 1.3.0 (dự định cho 1.2.4)
-
-- **Provider:** **Settings → Providers** giờ là một danh mục chia ba nhóm (Cloud, Local, API Key Providers) với các tab **All / Cloud / Local / Paid**; bấm một thẻ để nối, hoặc thêm bất kỳ server **OpenAI**, **Anthropic** hay **Google Compatible** nào. Mỗi provider có trang riêng với các tab **Connection**, **Models** và **Guardrails**, và **Test All** kiểm tra mọi kết nối một lượt.
-- **Giới hạn cho API key trả phí:** provider đánh dấu **Paid** không bao giờ được **Auto** chọn hay dùng để đặt tiêu đề, tóm tắt (**Manual pick only**), dừng ở **hạn mức token mỗi ngày** (mặc định 500.000, có **Allow once**), cho lượt agent giới hạn bước và token riêng, hỏi trước khi gửi prompt trên 80.000 token, và chặn vòng lặp gọi dồn dập hay lỗi liên tiếp. **Unrestricted** tắt hết; **Reset defaults** bật lại.
-- **Trang Tools:** **Manage → Tools** gom **Skills** và **MCP** vào một chỗ (`/tools/skills`, `/tools/mcp`).
-- **Skill:** mỗi skill có **Availability** (Chat & Agent, Chat only hay Agent only) và công tắc **Manual only** để skill không nằm trong prompt cho tới khi bạn gõ `/tên`; đặt được ở trang của skill hoặc trong front matter (`scope`, `manual`).
-- **Ô Context:** phần chia nhỏ gom thành **System & built-in**, **Custom & extensions** (có **Memory files**, skill và từng server MCP) và **Conversation**; mở từng dòng để xem mỗi tool, skill, file tốn bao nhiêu token. Thanh có vạch auto-compact (90%), và chat notebook hiện phần Studio đã tốn trong lúc chat mở.
-- **Ghi chú:** trình soạn mới với menu `/`, phím tắt Markdown, thanh công cụ khi bôi đen, nhãn trích dẫn, nút chuyển Source/Draft và tự lưu.
-- **Studio:** mỗi mục hiện chi phí, và menu **⋮** dừng được mục đang tạo.
-- **Giao diện:** panel bên mờ kiểu kính, và **Lite mode** (Settings → Appearance) tắt hiệu ứng mờ và chuyển động cho máy yếu.
-- **Sửa lỗi:** rà soát bảo mật và độ ổn định của server và client (stream chat, bộ đọc SSE, quiz, rò bộ nhớ), cùng bộ test chạy tách biệt với kiểm tra trung thực.
-
-## Có gì mới ở 1.2.3
-
-- **Trang Agent:** bày như một chat mới, ô nhập ở dưới cùng. Thẻ **Where it works** liệt kê các project gần nhất và **Conversation (No project)**, chân thẻ có **New project**, **Notebooks**, Trev được đọc và **Settings**; thẻ **Study** chứa các việc học. **Run settings** gom Plan first, Limits và **Progress notes** mới; Approval chọn ngay trong ô nhập, project chọn ở dải phía trên.
-- **Subagent:** chạy bằng chính model của lượt (subagent đọc thấp hơn một mức effort, worker giữ nguyên), trừ khi bạn ghi tên model khác trong việc giao, ở bất kỳ provider nào bạn được dùng.
-- **Trích dẫn:** câu trả lời của agent về notebook trích đoạn bằng **[n]** mở được nguồn. Phần AI tự đọc được trích theo từng trang PDF, hoặc từng đoạn với nguồn khác. Trích dẫn gần như không khớp đoạn nó chỉ tới hiện **[n]?** màu hổ phách, kèm gợi ý đoạn khớp hơn.
-- **Models:** hai chế độ xem, **Chat models** và **Roles** (mỗi việc một thẻ: Embedding, Reranker, Image, Voice, Title, Decision, Agent Plan và Subagent). Mọi vai trò dùng chung kiểu bảng với Chat models và menu **⋯**, giá gõ trong ô bật ra từ cột **Price** (model vẽ có giá theo ảnh), cột context hiện đủ giới hạn của model.
-- **Usage:** ô tổng gọn kèm biểu đồ nhỏ, biểu đồ vùng xếp chồng tách theo loại token, model, provider hoặc việc, chọn token / số lần gọi / tiền cho mọi biểu đồ, câu trả lời chat gom theo chế độ (Agent, Notebook, Trev, chat thường), model gom chung giữa các provider.
-- **Skill:** thả file `.zip` hay thư mục skill vào trang Skills để cài; notebook cũng nhận thư mục thả vào.
-- **MCP:** server HTTP cần đăng nhập, như `https://mcp.notion.com/mcp` của Notion, hiện nút **Sign in** trên thẻ và app giữ phiên đăng nhập. Tool của mỗi server bật/tắt được từng cái (hoặc **All on** / **All off**); tool đã tắt không gửi cho AI nữa, nên server lớn không còn chiếm hết context.
-- **Desktop:** server đi kèm hiện tên `trev-llm-server.exe` trong Task Manager, hộp chọn file có icon của app.
-
-## Có gì mới ở 1.2.2
-
-- **Model quyết định:** tab mới **Models → Decision** cho model System One như Jev, từ 9Router, TypeSafe, OpenRouter, Ollama, Vercel hoặc API quyết định riêng của Google. Khi có nó, **Auto** chọn model và, với effort **Auto**, chọn mức suy luận cho từng tin nhắn; notebook tìm lại khi các đoạn tìm được không trả lời câu hỏi; agent hỏi lại một lần trước lệnh nó cho là rủi ro; và ô chat hỏi trước khi gửi key hay mật khẩu lên model cloud.
-- **Agent:** **command_wait** cho lượt chạy chờ một lệnh dài (build, chạy test) rồi tự chạy tiếp khi lệnh xong; ảnh chụp màn hình phóng to được một phần; helper giữ lại những gì đã đọc.
-- **Giao diện:** video nền chạy lặp; chữ, ô nhập và chữ Ultracode vẫn đọc rõ trên ảnh nền sáng; đổi ảnh hay video có tác dụng ngay, và ảnh lớn lưu được. Tab của panel bên cạnh không đủ chỗ thì vào menu.
-
-## Có gì mới ở 1.2.1
-
-- **Trev:** trang Trev thiết kế lại (Local only, nguồn và Instructions thành nút ở trên cùng, chat và một cây file nằm cạnh nhau, nút **Run as agent**) và panel bên cạnh trong chat Trev bố trí giống agent: Files mở ngay trong panel, Info, và Instructions sửa tại chỗ; bỏ thanh header phía trên chat Trev.
-- **Context gọn hơn:** chat liệt kê mỗi skill bằng phần đầu mô tả kèm prompt ngắn (agent vẫn nhận đầy đủ), và thanh context có thêm dòng **Tools** cho biết phần tool chiếm bao nhiêu.
-- **Tiến độ:** khi model đang viết một lệnh gọi tool dài, chat hiện file đang được viết và đã viết được bao nhiêu ký tự, thay vì trông như bị treo.
-- **Agent mang ít tool hơn ở mỗi bước:** `app_overview` và `app_help` chỉ có khi task nói về app (hoặc lượt chạy không có folder), `skill_create` chỉ có khi task nhắc đến skill; `nb_read` giờ đọc được cả chat, bản đồ của nguồn dài và mục Studio (thay `nb_chat`, `nb_outline`, `nb_studio_read`); `browser_open` đổi cỡ trang đang mở (thay `browser_resize`) và `browser_batch` cuộn trang (thay `browser_scroll`); tool xem ảnh không gửi cho model không xem được ảnh; bỏ `app_set_icon` và `old_result`.
-
-## Có gì mới ở 1.2.0
-
-- **Studio:** video có thuyết minh (MP4), thêm 5 kiểu slide và 4 style poster, đổi style sau khi tạo, slide Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng một slide kèm Undo, video Brief, chuyển cảnh mờ dần giữa các slide, mức chi tiết cho infographic, và Quiz thêm dạng chọn nhiều, điền khuyết, ghép cặp cùng làm lại câu sai/bỏ qua.
-- **Notebooks:** **/tutor**, gia sư kiểu Socrates dựa trên nguồn của bạn; chat notebook không dùng MCP hay skill mà bạn không gọi.
-- **Agent:** project cục bộ chứa nhiều thư mục (tạo/sửa bằng hộp thoại), bảng lượt chạy mới, trình duyệt xem trực tiếp và dùng được, effort tới Max và **Ultracode** kèm **worker subagent** song song (sửa file & chạy lệnh theo phạm vi dưới cơ chế duyệt), cấu hình Plan/Subagent model dùng chung ở **Models → Agent**, chip skill và `skill_create`.
-- **Giao diện Models:** dropdown tìm kiếm model thống nhất (kèm icon, model gắn sao ở đầu và gõ tên model tuỳ ý) dùng chung giữa Chat và tất cả các tab ở trang Models.
+- **Terminal tương tác & chạy thử app desktop (Agent):** thêm tab **Terminal** (PTY) ngay trong panel Agent (mở nhiều tab ngay trong thư mục dự án, **Copy output**, **+ New terminal**), cùng tool `app_smoke_run` mở nhanh phần mềm desktop hoặc game, ghi stdout/stderr và ảnh chụp màn hình tuỳ chọn để kiểm tra app lên ổn không crash rồi đóng gọn (qua bước duyệt lệnh).
+- **Harness cho Agent cloud & giữ ấm prefix cache:** giữ nguyên mức suy luận (effort) trên model cloud (kể cả `thinking_levels` của 9Router và `reasoning_effort` của cổng tuỳ chỉnh, kèm cảnh báo `loweredEffort`), mở rộng ngưỡng đọc/output/context cho cloud, cho phép agent cloud kết thúc thẳng bằng văn bản thuần, giữ prefix prompt/lịch sử ổn định qua từng bước, và tự bỏ tool notebook ở lượt code theo folder khi tắt **My notebooks**.
+- **Hiển thị prompt cache & độ ấm cache (agent chính + subagent):** hiện tỉ lệ input lấy từ cache, số tiền tiết kiệm ước tính và huy hiệu độ ấm trung thực theo từng provider (đếm ngược chính xác 5:00 trên Anthropic; ước lượng *Warm / Cooling / Likely cold* với các cổng cloud ngầm định như OpenAI, Gemini, 9Router; ẩn trên llama.cpp) ở câu trả lời, panel **Info** và các tab **Cost**, **Subagents** của Agent.
+- **Cải tiến Studio slide & video thuyết minh:** sửa lỗi cắt/trùng viền `.hl` và bố cục Quiz / VS / Callout; cập nhật prompt đọc thuyết minh để tránh AI phiên âm tiếng Việt kiểu thô ("pê hít", "ô một"...), thêm bộ chuẩn hoá ký hiệu đọc TTS và fallback căn nhịp MP3; chia phụ đề cân đối hơn (`splitBalanced`), bám dấu câu, đồng bộ `requestAnimationFrame` và nâng thanh phụ đề lên trên chân slide.
+- **Đổi provider cùng nhóm Cloud & cải thiện UX subagent:** cho phép đổi qua lại giữa các provider **Cloud ↔ Cloud** giữa cuộc chat (ví dụ API trả phí sang cổng cloud rẻ/miễn phí) trong khi vẫn chặn trộn **Local ↔ Cloud**; thiết kế lại bộ chọn model subagent với ID gắn tiền tố provider để tránh trùng tên; đóng/xoá terminal và subagent cũ hoặc lỗi; gộp `todo_write` nhiều danh sách kèm lý do khi huỷ; làm gọn thông báo `sub_agent_wait`.
+- **Riêng tư, giao diện & sửa lỗi:** thêm nút **Don't ask again** khi gửi file lên model cloud (bật lại trong **Settings → Privacy**); thu nhỏ con trỏ mèo chuối và thống nhất animation chờ (`SquareDots` / `PulsatingDots`); sửa lỗi thiếu cột `icon` trong tool MCP và tràn hộp thoại; menu lệnh `/` chỉ bật ở đầu ô nhập; tin nhắn thông báo gọn hơn và bỏ mặc định ép trả lời tiếng Việt.
 
 ## Công nghệ
 

@@ -3,7 +3,7 @@ import { api } from '@/api/client.ts';
 import { notebookQuery, privacyQuery, projectQuery, projectsQuery, queryClient } from '@/api/queries.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { useCurrentProvider } from '@/state/models.ts';
-import { showError, useStore } from '@/state/store.ts';
+import { get, setSkipCloudFileConfirm, showError, useStore } from '@/state/store.ts';
 import type { Provider } from '@/types.ts';
 
 // Ends this browser's session and drops everything loaded, so nothing stays readable behind the lock screen.
@@ -57,7 +57,7 @@ export async function confirmSecretSend(provider: Provider | undefined, text: st
 // Asked before files first go to a cloud model: attached ones, or a project's files when a chat in it starts.
 // Resolves false when the user cancels.
 export async function confirmCloudSend(provider: Provider | undefined, files: number, projectId?: string, notebookId?: string) {
-  if (provider?.location !== 'cloud') return true;
+  if (provider?.location !== 'cloud' || get().skipCloudFileConfirm) return true;
   const projectFiles = projectId ? (queryClient.getQueryData(projectQuery(projectId).queryKey)?.files.length ?? 0) : 0;
   const sources = notebookId ? (queryClient.getQueryData(notebookQuery(notebookId).queryKey)?.sources.filter((s) => s.selected).length ?? 0) : 0;
   if (!files && !projectFiles && !sources) return true;
@@ -68,11 +68,17 @@ export async function confirmCloudSend(provider: Provider | undefined, files: nu
   ]
     .filter(Boolean)
     .join(' and ');
+  let dontAsk = false;
   const ok = await ask({
     title: `Send files to ${provider.name}?`,
     description: `${provider.name} is a cloud provider: ${what} will leave this computer. Use a local model for anything sensitive.`,
     confirm: 'Send',
+    checkbox: "Don't ask again",
+    onCheck: (v) => {
+      dontAsk = v;
+    },
   });
+  if (ok !== null && dontAsk) setSkipCloudFileConfirm(true);
   return ok !== null;
 }
 

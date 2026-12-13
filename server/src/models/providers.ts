@@ -114,6 +114,7 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
       architecture?: { input_modalities?: string[]; output_modalities?: string[] };
       supported_parameters?: string[];
       reasoning?: { supported_efforts?: string[]; mandatory?: boolean } | null;
+      thinking_levels?: string[];
       capabilities?: {
         vision?: boolean;
         reasoning?: boolean;
@@ -132,18 +133,21 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
       .filter((m) => isChatModelFor(p, m.id, m as Extra) && limits.get(modelId(m.id))?.chat !== false)
       .map((m) => {
         const x = m as typeof m & Extra;
-        // Claude lists each effort level it takes; OpenRouter lists supported_efforts; 9router only says whether the model reasons
+        // Claude lists each effort level it takes; OpenRouter lists supported_efforts; 9router lists thinking_levels or capabilities.reasoning
         const own = vendorOf(p) === 'anthropic' ? EFFORTS.filter((e) => x.capabilities?.effort?.[e]?.supported) : [];
         const orEfforts = Array.isArray(x.reasoning?.supported_efforts) ? EFFORTS.filter((e) => x.reasoning!.supported_efforts!.includes(e)) : [];
+        const tlEfforts = Array.isArray(x.thinking_levels) ? EFFORTS.filter((e) => x.thinking_levels!.includes(e)) : [];
         const reasoning = own.length
           ? own
           : orEfforts.length
             ? orEfforts
-            : x.capabilities?.reasoning
-              ? ROUTED.slice(x.capabilities.thinkingCanDisable ? 0 : 1)
-              : x.supported_parameters?.includes('reasoning')
-                ? ROUTED.slice(1)
-                : undefined;
+            : tlEfforts.length
+              ? tlEfforts
+              : x.capabilities?.reasoning
+                ? ROUTED.slice(x.capabilities.thinkingCanDisable ? 0 : 1)
+                : x.supported_parameters?.includes('reasoning')
+                  ? ROUTED.slice(1)
+                  : undefined;
         const vision = x.capabilities?.vision ?? x.capabilities?.image_input?.supported ?? (x.architecture?.input_modalities ? x.architecture.input_modalities.includes('image') : undefined);
         const maxContext = x.context_length ?? x.context_window ?? x.max_context_length ?? x.max_input_tokens ?? limits.get(modelId(m.id))?.context ?? undefined;
         return { id: modelId(m.id), name: x.display_name ?? x.name, vision, maxContext: maxContext || undefined, loaded: [], reasoning, price: priceOf(x.pricing) };
@@ -188,10 +192,23 @@ export function oneLower(ok: readonly Effort[] | undefined, effort: Effort | und
   return levels[Math.max(0, levels.indexOf(at) - 1)];
 }
 
+const LIKELY_REASONING = /(?:^|\/)(?:gemini-(?:2\.5|3|4)|claude-(?:3\.7|4)|o[134](?:\b|-)|deepseek-(?:r|v[34])|qwen3|glm-4\.[56]|kimi-k2)/i;
+
 export function effortParams(info: ModelInfo | undefined, effort: Effort | undefined, kind: ProviderRow['kind']): Record<string, unknown> {
   if (kind === 'llamacpp') return effort === 'none' && info?.reasoning?.length ? { chat_template_kwargs: { enable_thinking: false } } : {};
   const value = capEffort(info?.reasoning, effort);
-  return value ? { reasoning_effort: value } : {};
+  if (value) return { reasoning_effort: value };
+  if (!info?.reasoning?.length && effort && effort !== 'none' && (!info || info.custom || LIKELY_REASONING.test(info.id))) {
+    return { reasoning_effort: effort === 'ultra' ? 'high' : effort };
+  }
+  return {};
+}
+
+export function effectiveEffort(info: ModelInfo | undefined, effort: Effort | undefined, kind: ProviderRow['kind']): Effort | undefined {
+  if (effort === 'ultra') return 'ultra';
+  const p = effortParams(info, effort, kind);
+  if (typeof p.reasoning_effort === 'string') return p.reasoning_effort as Effort;
+  return capEffort(info?.reasoning, effort);
 }
 
 // The model list plus what the app knows about each model: starred by the user, its icon, last error. Models the user

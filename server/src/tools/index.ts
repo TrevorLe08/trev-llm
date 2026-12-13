@@ -20,7 +20,18 @@ export interface ToolCall {
   once?: boolean; // its approval was asked before a /plan task's plan was OK'd (PLAN_KEY): no "Always" on its card
   risky?: boolean; // a command asked only because the decision model rated it risky (models/decision.ts)
   // id: the helper's, kept for a follow-up (`continue`, then `continues`); usage: its tokens and cost; window: its context size
-  sub?: { id?: string; model: string; mode?: 'read' | 'write'; steps: ToolCall[]; usage?: { prompt: number; cached: number; out: number; usd: number; last?: number }; window?: number; continues?: boolean }; // a sub_agent call: its helper's model, mode and steps so far, for the run panel's Helpers tab (agent/sub.ts)
+  sub?: {
+    id?: string;
+    model: string;
+    providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp';
+    mode?: 'read' | 'write';
+    steps: ToolCall[];
+    usage?: { prompt: number; cached: number; out: number; usd: number; savedUsd?: number; last?: number };
+    cacheAt?: number;
+    cacheDropped?: boolean;
+    window?: number;
+    continues?: boolean;
+  }; // a sub_agent call: its helper's model, mode and steps so far, for the run panel's Helpers tab (agent/sub.ts)
 }
 
 // One model turn: the text it wrote, then the tools it called (empty for the final answer).

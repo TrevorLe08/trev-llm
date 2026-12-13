@@ -8,8 +8,8 @@ import { attachmentsOf, loadAttachments } from './store.ts';
 import { expandTutor } from './tutor.ts';
 import { expandAgentCommand } from '../agent/commands.ts';
 
-export const toolCallParams = (calls: ToolCall[]) =>
-  calls.map((c) => ({ id: c.id, type: 'function' as const, function: { name: c.name, arguments: c.args }, ...(c.extra ? { extra_content: c.extra } : {}) }));
+export const toolCallParams = (calls: ToolCall[], keepExtra = true) =>
+  calls.map((c) => ({ id: c.id, type: 'function' as const, function: { name: c.name, arguments: c.args }, ...(keepExtra && c.extra ? { extra_content: c.extra } : {}) }));
 
 // An earlier reply's tool results are sent again with every later message: only their start, since the full result
 // (a source_read is up to 10k+ tokens) was for that reply. The model can call the tool again for the rest.
@@ -32,7 +32,22 @@ export const midRun = (said: string[] = []) => said.map((t): ChatCompletionMessa
 // (400 without it, or through a gateway the model thinks it all over again every step), llama.cpp's templates use it.
 export const thoughtOf = (r: Pick<Round, 'reasoning'>, thoughts: boolean) => (thoughts && r.reasoning ? { reasoning_content: r.reasoning } : {});
 
-function assistantHistory(m: MessageRow, nativeTools: boolean, thoughts: boolean): ChatCompletionMessageParam[] {
+function parseProviderId(statsJson: string | null): string | null {
+  if (!statsJson) return null;
+  try {
+    const id = (JSON.parse(statsJson) as { providerId?: unknown }).providerId;
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function assistantHistory(
+  m: MessageRow,
+  nativeTools: boolean,
+  thoughts: boolean,
+  providerCtx?: { currentId: string; switched?: boolean; keepFullTools?: boolean },
+): ChatCompletionMessageParam[] {
   const rounds: Round[] | null = m.steps_json ? JSON.parse(m.steps_json) : null;
   if (!rounds) return [{ role: 'assistant', content: m.content }];
   if (!nativeTools) {
@@ -42,16 +57,21 @@ function assistantHistory(m: MessageRow, nativeTools: boolean, thoughts: boolean
       .join('\n\n');
     return [{ role: 'assistant', content: text }];
   }
+  const msgProviderId = parseProviderId(m.stats_json);
+  const foreign = providerCtx ? (msgProviderId ? msgProviderId !== providerCtx.currentId : !!providerCtx.switched) : false;
+  const keepThoughts = thoughts && !foreign;
+  const keepExtra = !foreign;
+  const keepFull = !!providerCtx?.keepFullTools && !foreign;
   return rounds.flatMap((r): ChatCompletionMessageParam[] => [
     ...midRun(r.said),
     ...((r.calls.length
       ? [
-          { role: 'assistant', content: r.content || null, tool_calls: toolCallParams(r.calls), ...thoughtOf(r, thoughts) },
+          { role: 'assistant', content: r.content || null, tool_calls: toolCallParams(r.calls, keepExtra), ...thoughtOf(r, keepThoughts) },
           // pending/running: saved mid-run before a restart, or by a version that kept them as Stop left them
-          ...r.calls.map((c) => ({ role: 'tool' as const, tool_call_id: c.id, content: c.status === 'pending' || c.status === 'running' ? NOT_RUN : oldResult(c.result) })),
+          ...r.calls.map((c) => ({ role: 'tool' as const, tool_call_id: c.id, content: c.status === 'pending' || c.status === 'running' ? NOT_RUN : keepFull ? (c.result ?? '') : oldResult(c.result) })),
         ]
       : r.content
-        ? [{ role: 'assistant', content: r.content, ...thoughtOf(r, thoughts) }]
+        ? [{ role: 'assistant', content: r.content, ...thoughtOf(r, keepThoughts) }]
         : []) as ChatCompletionMessageParam[]),
   ]);
 }
@@ -63,12 +83,20 @@ export const imagePart = (f: AttachmentRow): ChatCompletionContentPartImage => (
 
 // notebook: a notebook chat, where "/tutor" or "/guide" starts a tutoring session (chat/tutor.ts); agent: an agent chat, where
 // "/init" and "/review" are sent as their instructions (agent/commands.ts)
-export function toApiMessages(history: MessageRow[], systemPrompt: string, nativeTools: boolean, notebook = false, thoughts = false, agent = false): ChatCompletionMessageParam[] {
+export function toApiMessages(
+  history: MessageRow[],
+  systemPrompt: string,
+  nativeTools: boolean,
+  notebook = false,
+  thoughts = false,
+  agent = false,
+  providerCtx?: { currentId: string; switched?: boolean; keepFullTools?: boolean },
+): ChatCompletionMessageParam[] {
   const out: ChatCompletionMessageParam[] = systemPrompt.trim() ? [{ role: 'system', content: systemPrompt }] : [];
   const skills = history.some((m) => m.role === 'user' && m.content.includes('/')) ? scanSkills() : [];
   for (const m of history) {
     if (m.role === 'assistant') {
-      out.push(...assistantHistory(m, nativeTools, thoughts));
+      out.push(...assistantHistory(m, nativeTools, thoughts, providerCtx));
       continue;
     }
     const content = (notebook && expandTutor(m.content)) || (agent && expandAgentCommand(m.content)) || expandSkillCommand(m.content, skills, { mode: agent ? 'agent' : 'chat' });

@@ -54,27 +54,54 @@ export function resolveAgentModel(choice: AgentModelChoice | null, conv?: Conver
 
 const normModel = (s: string) => s.toLowerCase().replace(/[^a-z0-9.]+/g, ' ').trim();
 const baseId = (id: string) => id.split('/').pop() ?? id;
-const pickMatch = (hits: ModelInfo[]) =>
-  [...hits].sort((a, b) => +!!a.hidden - +!!b.hidden || +!!b.starred - +!!a.starred || baseId(a.id).length - baseId(b.id).length)[0] ?? null;
+const pickMatch = (hits: ModelInfo[], preferredIds: string[] = []) => {
+  const pref = new Set(preferredIds.map((x) => x.toLowerCase()));
+  return (
+    [...hits].sort(
+      (a, b) =>
+        +!pref.has(a.id.toLowerCase()) - +!pref.has(b.id.toLowerCase()) ||
+        +!!a.hidden - +!!b.hidden ||
+        +!!b.starred - +!!a.starred ||
+        baseId(a.id).length - baseId(b.id).length,
+    )[0] ?? null
+  );
+};
 
 // Finds the closest model in `models` for a user-requested name or id (exact id, base id/display name, normalized, then all words).
-export function matchModelInfo(query: string, models: ModelInfo[]): ModelInfo | null {
+// When `query` includes a vendor/provider prefix (`prefix/name`) and has no exact match, only models with that same prefix are considered.
+export function matchModelInfo(query: string, models: ModelInfo[], preferredIds: string[] = []): ModelInfo | null {
   const q = query.trim().toLowerCase();
   if (!q || !models.length) return null;
   const exact = models.find((m) => m.id.toLowerCase() === q);
   if (exact) return exact;
-  const byBaseOrName = pickMatch(models.filter((m) => baseId(m.id).toLowerCase() === q || m.name?.toLowerCase() === q));
+  const slash = q.indexOf('/');
+  const reqPrefix = slash >= 0 ? q.slice(0, slash) : '';
+  const pool = reqPrefix
+    ? models.filter((m) => {
+        const idx = m.id.indexOf('/');
+        return idx >= 0 && m.id.slice(0, idx).toLowerCase() === reqPrefix;
+      })
+    : models;
+  if (!pool.length) return null;
+  const byBaseOrName = pickMatch(
+    pool.filter((m) => baseId(m.id).toLowerCase() === q || m.name?.toLowerCase() === q),
+    preferredIds,
+  );
   if (byBaseOrName) return byBaseOrName;
   const nq = normModel(q);
   if (!nq) return null;
-  const byNorm = pickMatch(models.filter((m) => normModel(baseId(m.id)) === nq || normModel(m.name ?? '') === nq));
+  const byNorm = pickMatch(
+    pool.filter((m) => normModel(baseId(m.id)) === nq || normModel(m.name ?? '') === nq),
+    preferredIds,
+  );
   if (byNorm) return byNorm;
   const tokens = nq.split(/\s+/).filter(Boolean);
   return pickMatch(
-    models.filter((m) => {
+    pool.filter((m) => {
       const hay = `${normModel(m.id)} ${normModel(m.name ?? '')}`;
       return tokens.every((t) => hay.includes(t));
     }),
+    preferredIds,
   );
 }
 
@@ -110,8 +137,9 @@ export async function resolveRequestedSubModel(
   const manualOnlyError = (p: ProviderRow) =>
     `Model switching on Paid provider "${p.name}" is disabled while "Manual pick only" is on. Omit "model" to use the active model, or turn off "Manual pick only" in Settings → Providers.`;
 
+  const preferred = [opts?.subTarget?.model, opts?.currentModel].filter((x): x is string => !!x);
   const currentList = currentInfos?.length ? currentInfos : await modelsForSubLookup(currentProvider);
-  const currentHit = matchModelInfo(requested, currentList);
+  const currentHit = matchModelInfo(requested, currentList, preferred);
   if (currentHit) {
     try {
       assertMayUse(currentProvider, conv);
@@ -137,7 +165,7 @@ export async function resolveRequestedSubModel(
 
   const others = await Promise.all(allowed.map(async (p) => ({ p, list: await modelsForSubLookup(p) })));
   for (const { p, list } of others) {
-    const hit = matchModelInfo(requested, list);
+    const hit = matchModelInfo(requested, list, preferred);
     if (hit && allowedUnderManualOnly(p, hit.id)) return { provider: p, model: hit.id, info: hit };
   }
 

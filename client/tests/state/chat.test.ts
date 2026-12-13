@@ -6,6 +6,7 @@ const { queryClient, providersQuery } = await import('@/api/queries.ts');
 const { get, set, showError } = await import('@/state/store.ts');
 const { toast } = await import('sonner');
 const { send, stop } = await import('@/state/chat.ts');
+const { confirmCloudSend } = await import('@/state/privacy.ts');
 const { answerAsk, askShowing } = await import('@/components/layout/AskDialog.tsx');
 
 queryClient.setQueryData(providersQuery.queryKey, [{ id: 'p', name: 'Local', location: 'local', category: 'free' }] as never);
@@ -152,4 +153,35 @@ test('showError unwraps Error objects before calling toast.error', () => {
   } finally {
     toast.error = orig;
   }
+});
+
+test("confirmCloudSend: checking 'Don\\'t ask again' skips future cloud file prompts", async () => {
+  set({ skipCloudFileConfirm: false });
+  const cloudProvider = { id: 'c', name: 'Cloud', location: 'cloud', category: 'cloud' } as never;
+
+  // Cancel even with checkbox ticked does not send and does not save skipCloudFileConfirm
+  const p0 = confirmCloudSend(cloudProvider, 1);
+  await until(() => askShowing(), 'cancelled cloud send confirmation');
+  assert.equal(askShowing()?.checkbox, "Don't ask again");
+  answerAsk(askShowing(), null, true);
+  assert.equal(await p0, false);
+  assert.equal(get().skipCloudFileConfirm, false);
+
+  // Normal "Send" without checkbox resolves true and keeps prompting next time
+  const p1 = confirmCloudSend(cloudProvider, 1);
+  await until(() => askShowing(), 'first cloud send confirmation');
+  answerAsk(askShowing(), '', false);
+  assert.equal(await p1, true);
+  assert.equal(get().skipCloudFileConfirm, false);
+
+  // Confirm with checkbox ticked resolves true and skips subsequent prompts
+  const p2 = confirmCloudSend(cloudProvider, 2);
+  await until(() => askShowing(), 'second cloud send confirmation');
+  answerAsk(askShowing(), '', true);
+  assert.equal(await p2, true);
+  assert.equal(get().skipCloudFileConfirm, true);
+
+  assert.equal(await confirmCloudSend(cloudProvider, 1), true);
+  assert.equal(askShowing(), null);
+  set({ skipCloudFileConfirm: false });
 });

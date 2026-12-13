@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { all, DATA_DIR, get, run, type ConversationRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
 import { friendlyError, HttpError, isSafeId, outOfCredit, transient } from '../core/http.ts';
-import { defaultVoices, heygenVoicesOf, speak, speechMarks, voiceChoice, voiceOf, voicesFor, type Sound, type SpeechMarks } from './speech.ts';
+import { defaultVoices, heygenVoicesOf, speak, speechMarksAny, speechText, voiceChoice, voiceOf, voicesFor, type Sound, type SpeechMarks } from './speech.ts';
 import { imageChoice, makeImage } from './images.ts';
 import { choiceProvider } from '../models/endpoint.ts';
 import { settingsFor } from '../models/model-settings.ts';
@@ -307,9 +307,9 @@ const TYPE_ASK = {
   single: '4 options with exactly one correct; "answer" is the number of the correct option, counting from 0',
   multi: '4 to 6 options of which 2 or more are correct and at least one is wrong; "answers" lists the numbers of every correct option, counting from 0; the question says how many to choose ("Choose 2"); each option is right or wrong on its own, never "all of the above"',
   cloze:
-    '"question" opens with a short instruction of its own in the quiz\'s language that names what to fill in and what about (e.g. "Điền vào chỗ trống để hoàn thành định nghĩa của Unicode:"), then a line break (\\n), then one or two clear, natural sentences stating an idea of the sources with 2 to 4 key words or expressions replaced by ___ (three underscores; nothing else in it has underscores); "options" are the pieces: the one for each blank plus 2 that fit none, in any order; "answers" gives for each blank, in order, the number of the piece that goes there, counting from 0. Each piece fits one blank only, so there is one right way to fill them: the words around each blank make clear what kind of thing goes there, and no two blanks take the same kind of piece (two features, two numbers) that could be swapped and still read true',
+    '"question" opens with a short instruction of its own in the quiz\'s language that names what to fill in and what about (e.g. "Fill in the blanks to complete the definition of Unicode:"), then a line break (\\n), then one or two clear, natural sentences stating an idea of the sources with 2 to 4 key words or expressions replaced by ___ (three underscores; nothing else in it has underscores); "options" are the pieces: the one for each blank plus 2 that fit none, in any order; "answers" gives for each blank, in order, the number of the piece that goes there, counting from 0. Each piece fits one blank only, so there is one right way to fill them: the words around each blank make clear what kind of thing goes there, and no two blanks take the same kind of piece (two features, two numbers) that could be swapped and still read true',
   match:
-    '"question" is a short instruction in the quiz\'s language naming what to join to what (e.g. "Nối mỗi thiết bị với chức năng của nó:"); "left" lists 3 to 8 short items (terms, causes, parts, examples; 4 to 6 is usual, more only when the sources list that many alike); "options" lists as many short items, one belonging to each left item, in any order; "answers" gives for each left item, in order, the number of its option, counting from 0. Each option belongs to one left item only, so there is one right way to join them; every item is a few words, never a whole sentence',
+    '"question" is a short instruction in the quiz\'s language naming what to join to what (e.g. "Match each device with its function:"); "left" lists 3 to 8 short items (terms, causes, parts, examples; 4 to 6 is usual, more only when the sources list that many alike); "options" lists as many short items, one belonging to each left item, in any order; "answers" gives for each left item, in order, the number of its option, counting from 0. Each option belongs to one left item only, so there is one right way to join them; every item is a few words, never a whole sentence',
 };
 type QuestionType = keyof typeof TYPE_ASK;
 const typesOf = (o: StudioOptions): QuestionType[] => o.questionTypes ?? ['single'];
@@ -386,8 +386,9 @@ export const podcastSpeakers = (o: StudioOptions) => {
   return Math.min(max, Math.max(min, o.speakers ?? min));
 };
 const SPOKEN =
-  ' Everything is said aloud by a voice, so write only words as they are spoken: no Markdown, lists, emojis, symbols, LaTeX or code. Say formulas, numbers and code in words ' +
-  '("a mũ hai cộng b mũ hai", "n giai thừa", "O của n log n"), and spell out abbreviations the first time. Short sentences, one idea each, the way people talk.';
+  ' Everything is said aloud by a voice and shown as on-screen subtitles, so write clean, natural spoken prose in the target language: no Markdown, lists, emojis, LaTeX ($...$), or raw code punctuation (like "->", "&&", "!=", "=="). ' +
+  'NEVER phonetically transliterate English technical terms, acronyms, or code identifiers into local syllables (for example in Vietnamese, NEVER write "pê hít", "pê thêu", "pê cơ", "pê nét", "nun poi tờ", "líp phô", "phíp phô", "híp", "ô một", "lít", "niu" — keep real terms like pHead, pTail, pCur, pNext, nullptr, LIFO, FIFO, Heap, List, new, O(1), O(n), C++ in their proper spelling). ' +
+  'Express operators and formulas naturally in words ("pCur trỏ tới pNext", "khác nullptr", "a squared plus b squared", "n factorial"), and explain unfamiliar abbreviations the first time. Short sentences, one idea each, the way a real teacher talks.';
 // How whatever is spoken should sound (podcast, lesson, a video's narration): a gifted teacher, not a summary read out.
 // Taken from NotebookLM's video overviews: a warm guide who voices the listener's doubts, gives every idea an everyday
 // picture and a worked example, warns about the trap, and keeps it lively.
@@ -678,9 +679,9 @@ export const KINDS: Record<string, Kind> = {
     // as its voices were heard to read, gaps between lines included: about 165 words a minute in English, 180 in Vietnamese
     // (a word there is one syllable)
     counts: {
-      fewer: '3 minutes in all: 450 to 550 words in English, 500 to 600 in Vietnamese',
-      standard: '6 minutes in all: 950 to 1050 words in English, 1050 to 1150 in Vietnamese',
-      more: '11 minutes in all: 1750 to 1900 words in English, 1900 to 2050 in Vietnamese',
+      fewer: '3 minutes in all: about 450 to 550 words',
+      standard: '6 minutes in all: about 950 to 1050 words',
+      more: '11 minutes in all: about 1750 to 1900 words',
     },
     shape: podcastShape({}),
     shapeFor: podcastShape,
@@ -717,10 +718,10 @@ KINDS.video = {
   // its length, as the narrators were heard to read: about 175 words a minute in English, 240 in Vietnamese (a word
   // there is one syllable)
   counts: {
-    brief: '4 to 5 slides, with 1 to 1.5 minutes of narration in all: 180 to 250 words in English, 250 to 340 in Vietnamese',
-    fewer: '7 to 9 slides, with 3 to 4 minutes of narration in all: 550 to 650 words in English, 750 to 900 in Vietnamese',
-    standard: '10 to 12 slides, with about 5 minutes of narration in all: 850 to 950 words in English, 1150 to 1300 in Vietnamese',
-    more: '16 to 19 slides, with 8 to 9 minutes of narration in all: 1400 to 1550 words in English, 1950 to 2150 in Vietnamese',
+    brief: '4 to 5 slides, with 1 to 1.5 minutes of narration in all: about 180 to 250 words',
+    fewer: '7 to 9 slides, with 3 to 4 minutes of narration in all: about 550 to 650 words',
+    standard: '10 to 12 slides, with about 5 minutes of narration in all: about 850 to 950 words',
+    more: '16 to 19 slides, with 8 to 9 minutes of narration in all: about 1400 to 1550 words',
   },
   shape: (KINDS.slides.shape as z.ZodType<Deck>).refine((d) => d.slides.every((s) => s.notes.trim()), { message: 'every slide needs a Note: line, the words the narrator says over it' }),
   room: OVERVIEW_ROOM, // it talks about the whole of the sources
@@ -933,7 +934,7 @@ export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, si
   const lines: Podcast['lines'] = [];
   for (const [i, l] of p.lines.entries()) {
     run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Recording ${i + 1}/${p.lines.length}`, Date.now(), id);
-    const s = await speak(choice, voices[l.speaker] ?? '', l.text, signal, use, conv);
+    const s = await speak(choice, voices[l.speaker] ?? '', speechText(l.text, o.language), signal, use, conv);
     if (mime && s.mime !== mime) throw new Error('the voice model sent MP3 for some lines and WAV for others');
     mime = s.mime;
     writeFileSync(path.join(audioDir(id), `${i}.${mime === 'audio/wav' ? 'wav' : 'mp3'}`), s.bytes);
@@ -969,12 +970,12 @@ export async function narrateVideo(id: string, v: Video, o: StudioOptions, signa
   const marks: (SpeechMarks | null)[] = [];
   for (const [i, text] of texts.entries()) {
     run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Recording ${i + 1}/${texts.length}`, Date.now(), id);
-    const s = await speak(choice, voice, text, signal, use, conv);
+    const s = await speak(choice, voice, speechText(text, o.language), signal, use, conv);
     if (mime && s.mime !== mime) throw new Error('the voice model sent MP3 for some slides and WAV for others');
     mime = s.mime;
     writeFileSync(path.join(audioDir(id), `${i}.${mime === 'audio/wav' ? 'wav' : 'mp3'}`), s.bytes);
     narration.push(s.ms);
-    marks.push(s.mime === 'audio/wav' ? speechMarks(s.bytes) : null);
+    marks.push(await speechMarksAny(s.bytes, s.mime));
   }
   return { ...v, narration, marks, audio: mime === 'audio/wav' ? 'wav' : 'mp3', voiceModel: choice.model, voice };
 }
@@ -1307,9 +1308,9 @@ export const STUDIO_PARAMS = {
   count: { type: 'string', enum: ['brief', 'fewer', 'standard', 'more'], description: 'How many items; for podcast/video its length (video: brief ~1 min, fewer 3-4, standard ~5, more 8-9); for infographic how detailed' },
   difficulty: { type: 'string', enum: ['easy', 'medium', 'hard'], description: 'flashcards and quiz' },
   extend: { type: 'boolean', description: 'quiz only: new applied problems built from the sources instead of questions on them, when the user asks for extend or harder problems' },
-  questionTypes: { type: 'array', items: { type: 'string', enum: ['single', 'multi', 'cloze', 'match'] }, description: 'quiz only: cloze = fill the blanks (điền vào chỗ trống), match = join pairs of two columns (nối). Default single and multi; add cloze or match when asked or for a varied quiz' },
+  questionTypes: { type: 'array', items: { type: 'string', enum: ['single', 'multi', 'cloze', 'match'] }, description: 'quiz only: cloze = fill the blanks, match = join pairs of two columns. Default single and multi; add cloze or match when asked or for a varied quiz' },
   extras: { type: 'array', items: { type: 'string', enum: ['summary', 'keypoints', 'faq', 'table'] }, description: 'studyguide only: parts to add, only those asked for' },
-  language: { type: 'string', description: "e.g. Vietnamese. Default: the sources' language" },
+  language: { type: 'string', description: "Output language, e.g. English, Japanese, Vietnamese. Default: the sources' language" },
   sources: { type: 'array', items: { type: 'string' }, description: 'Source names as listed, ticked or not. Default: the ticked ones' },
   thinking: { type: 'string', enum: ['none', 'low', 'medium', 'high'], description: 'Default low (medium for an extend quiz); higher only when asked' },
   style: {

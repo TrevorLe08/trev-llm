@@ -18,11 +18,11 @@ const { endJob, startJob } = await import('../../src/core/jobs.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { conversations, messages } = await import('../../src/routes/conversations.ts');
 const { chat } = await import('../../src/routes/chat.ts');
-const { agentOptions, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd, syntaxNote, isCheck, isProjectCheck, projectChecks, RUN_ENV } = await import('../../src/agent/tools.ts');
+const { agentOptions, agentParts, agentTools, ultraOptions, dropOldResults, agentBudget, todoNudge, TODO_NUDGE, editText, inDir, pruneOldImages, psAnd, syntaxNote, isCheck, isProjectCheck, projectChecks, RUN_ENV } = await import('../../src/agent/tools.ts');
 const { browserTools } = await import('../../src/agent/browser.ts');
 const { webTools } = await import('../../src/agent/web.ts');
 const { canonicalCall, normalizeToolResult } = await import('../../src/agent/repair.ts');
-const { MIDRUN } = await import('../../src/chat/history.ts');
+const { MIDRUN, OLD_RESULT, toApiMessages } = await import('../../src/chat/history.ts');
 const { appAgentTools } = await import('../../src/agent/app.ts');
 const { notebookAgentTools } = await import('../../src/agent/notebooks.ts');
 
@@ -68,6 +68,7 @@ const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 after(() => {
+  server.closeAllConnections();
   server.close();
   mock.closeAllConnections();
   mock.close();
@@ -237,7 +238,7 @@ test('sub_agent gives a job to a helper with the reading tools only, and only it
   };
   const sent = await ask(conv.id, 'Use a subagent: what does main return?'); // the agent gets sub_agent only when asked
   // the page is told of the helper's step while it runs, not only at the end
-  assert.match(sent.text, /"name":"sub_agent"[^\n]*"sub":\{"id":"\w{8}","model":"cheap","steps":\[\{[^\]\n]*"status":"running"/);
+  assert.match(sent.text, /"name":"sub_agent"[^\n]*"sub":\{"id":"\w{8}","model":"cheap",(?:"providerKind":"[^"]+",)?"steps":\[\{[^\]\n]*"status":"running"/);
   const helper = seen.filter((b) => String(b.messages[0].content).startsWith('You are a helper'));
   const runs = seen.filter((b) => !helper.includes(b));
   assert.equal(helper.length, 2);
@@ -280,7 +281,7 @@ test('with several subagent models set, the run is told them and picks one per j
     await ask(conv.id, 'Use a subagent to look at main');
     const def = seen[0].tools!.find((t) => t.function.name === 'sub_agent')!.function as unknown as { description: string; parameters: { properties: { model: { enum?: string[] } } } };
     assert.deepEqual(def.parameters.properties.model.enum, ['cheap', 'strong']);
-    assert.match(def.description, /several subagent models \(cheap, strong\)/);
+    assert.match(def.description, /Configured subagent models: cheap, strong/);
     assert.doesNotMatch(def.description, /only pass `model` if the user explicitly asked/);
     assert.deepEqual(seen.map((b) => b.model), ['small', 'strong', 'small']); // the helper ran on the one picked
   } finally {
@@ -359,8 +360,43 @@ test('todo_write keeps a checklist as update_plan does: the whole list once, the
   assert.equal((await todo.run({ todos: [{ text: 'Read', done: true }, { text: 'Fix', done: false }] }, none)).text, '[x] Read\n[>] Fix\nNext: Fix');
   assert.match((await todo.run({ items: [{ text: 'Old name', done: false }] }, none)).text, /\[>\] Old name/);
   assert.equal((await todo.run({ todos: [] }, none)).ok, false);
-  // two in progress: the first is kept
-  assert.equal(step(await todo.run({ todos: [{ text: 'a', status: 'in_progress' }, { text: 'b', status: 'in_progress' }] }, none)), 'in_progress pending');
+  // multiple in_progress steps are preserved when tracking parallel work
+  assert.equal(step(await todo.run({ todos: [{ text: 'a', status: 'in_progress' }, { text: 'b', status: 'in_progress' }] }, none)), 'in_progress in_progress');
+  // batch updates: change multiple steps in one call
+  const batch = await todo.run(
+    {
+      todos: [{ text: 'API' }, { text: 'UI' }, { text: 'Tests' }, { text: 'Deploy' }],
+    },
+    none,
+  );
+  assert.equal(step(batch), 'in_progress pending pending pending');
+  const updated = await todo.run(
+    {
+      updates: [
+        { step: 1, status: 'completed' },
+        { step: 2, status: 'in_progress' },
+        { step: 3, status: 'in_progress' },
+      ],
+    },
+    none,
+  );
+  assert.equal(step(updated), 'completed in_progress in_progress pending');
+  // cancellation requires a concrete reason (never silently skipped)
+  assert.equal((await todo.run({ cancel: [4] }, none)).ok, false);
+  assert.equal((await todo.run({ cancel_all: true, reason: 'x' }, none)).ok, false);
+  assert.equal((await todo.run({ todos: [{ text: 'Skip', status: 'cancelled' }] }, none)).ok, false);
+  const cancelledOne = await todo.run({ cancel: [4], reason: 'User asked to skip deploy' }, none);
+  assert.equal(cancelledOne.ok, true);
+  assert.equal(check.todo!.filter((i) => i.status !== 'completed' && i.status !== 'cancelled').length, 2); // API completed, Deploy cancelled => 2 in_progress left
+  assert.deepEqual(JSON.parse(cancelledOne.args!).todos[3], { text: 'Deploy', status: 'cancelled', note: 'User asked to skip deploy' });
+  // cancel_all marks remaining unfinished steps cancelled while preserving already completed steps
+  const cancelledAll = await todo.run({ cancel_all: true, reason: 'Blocked by missing credentials' }, none);
+  assert.equal(cancelledAll.ok, true);
+  assert.equal(step(cancelledAll), 'completed cancelled cancelled cancelled');
+  assert.equal(check.todo!.filter((i) => i.status !== 'completed' && i.status !== 'cancelled').length, 0);
+  // finish goes through when all remaining steps are either completed or cancelled
+  const finish = agentTools(work, 'ask', false, check).find(([n]) => n === 'finish')![1];
+  assert.equal((await finish.run({ summary: 'Stopped per user' }, none)).ok, true);
   // a step paused on a slow wait: the next one starts, the note shows, and done or start ends the wait
   await todo.run({ todos: [{ text: 'Build' }, { text: 'Docs' }] }, none);
   const paused = await todo.run({ wait: 1, note: 'bg1: full build' }, none);
@@ -400,6 +436,21 @@ test('a long run drops all but the last 3 tool results at once; calls and short 
   assert.equal(dropOldResults(counted, 131_072, 3, 10_000), false);
   assert.equal(dropOldResults(counted, 1_000_000, 3, 47_000), false); // a 1M model is not cut at 32k (was: summarized at 5% used)
   assert.equal(agentBudget(undefined), 32_000); // unknown context keeps the safe size
+  assert.equal(agentBudget(undefined, true), 128_000); // cloud fallback raises unknown-context threshold
+  assert.equal(dropOldResults(counted, undefined, 10, 50_000, true), false);
+});
+
+test('cloud agentTools reads up to 600 lines in one ws_read call', async () => {
+  const bigFile = path.join(work, 'src', 'big450.txt');
+  writeFileSync(bigFile, Array.from({ length: 450 }, (_, i) => `line ${i + 1}`).join('\n'));
+  try {
+    const cloudTools = new Map(agentTools(work, 'ask', false, { note: '' }, { cloud: true }));
+    const res = await cloudTools.get('ws_read')!.run({ path: 'src/big450.txt' }, AbortSignal.timeout(5000));
+    assert.equal(res.ok, true);
+    assert.ok(res.text.includes('[lines 1-450 of 450]'), res.text.slice(-120));
+  } finally {
+    rmSync(bigFile, { force: true });
+  }
 });
 
 test('a run whose checklist stood still for TODO_NUDGE steps is reminded of it', () => {
@@ -409,6 +460,7 @@ test('a run whose checklist stood still for TODO_NUDGE steps is reminded of it',
   assert.equal(todoNudge([r('todo_write'), ...quiet(TODO_NUDGE - 1), r()], list), undefined); // not yet
   assert.match(todoNudge([r('todo_write'), ...quiet(TODO_NUDGE), r()], list) ?? '', /"T1"/);
   assert.equal(todoNudge([r('todo_write'), ...quiet(TODO_NUDGE), r()], list.map((i) => ({ ...i, status: 'completed' as const }))), undefined); // all done
+  assert.equal(todoNudge([r('todo_write'), ...quiet(TODO_NUDGE), r()], [{ text: 'T1', status: 'completed' }, { text: 'T2', status: 'cancelled', note: 'Blocked' }]), undefined); // resolved via cancel
   assert.equal(todoNudge([...quiet(TODO_NUDGE), r()], undefined), undefined); // only reading: no list needed
   assert.match(todoNudge([...quiet(TODO_NUDGE, 'ws_edit'), r()], undefined) ?? '', /no checklist/);
 });
@@ -1155,6 +1207,42 @@ test('pruneOldImages removes old tool screenshots while keeping recent ones and 
   assert.match(String((msgs[1].content as { text?: string }[])[1].text), /Earlier screenshot omitted/);
   assert.equal((msgs[2].content as { image_url?: { url: string } }[])[1].image_url?.url, 'data:image/jpeg;base64,2');
   assert.equal((msgs[3].content as { image_url?: { url: string } }[])[1].image_url?.url, 'data:image/jpeg;base64,3');
+
+  const batch5 = [shot('screenshot', '1'), shot('screenshot', '2'), shot('screenshot', '3'), shot('screenshot', '4'), shot('screenshot', '5')];
+  assert.equal(pruneOldImages(batch5, 2, 5), 0);
+  const batch6 = [...batch5, shot('screenshot', '6')];
+  assert.equal(pruneOldImages(batch6, 2, 5), 4);
+  assert.equal(batch6.filter((m) => (m.content as { type: string }[])[1].type === 'image_url').length, 2);
+});
+
+test('prefix-cache: keepFullTools preserves same-provider tool outputs and agentParts honors cached top-level files', () => {
+  const big = 'y'.repeat(OLD_RESULT + 1500);
+  const msg = {
+    id: 'm1',
+    conversation_id: 'c1',
+    parent_id: null,
+    role: 'assistant' as const,
+    content: '',
+    reasoning: '',
+    attachments_json: '[]',
+    stats_json: JSON.stringify({ providerId: 'p1' }),
+    steps_json: JSON.stringify([{ content: '', calls: [{ id: 'tc1', name: 'ws_read', args: '{}', status: 'done', result: big }] }]),
+    model: 'm',
+    auto: 0,
+    created_at: 1,
+  };
+  const kept = toApiMessages([msg], '', true, false, false, true, { currentId: 'p1', keepFullTools: true });
+  assert.equal((kept.find((m) => m.role === 'tool') as { content: string }).content, big);
+
+  const trimmedDefault = toApiMessages([msg], '', true, false, false, true, { currentId: 'p1' });
+  assert.ok((trimmedDefault.find((m) => m.role === 'tool') as { content: string }).content.length < big.length);
+
+  const trimmedForeign = toApiMessages([msg], '', true, false, false, true, { currentId: 'p2', keepFullTools: true });
+  assert.ok((trimmedForeign.find((m) => m.role === 'tool') as { content: string }).content.length < big.length);
+
+  const { context } = agentParts(work, '', true, ['pinned.txt']);
+  assert.ok(context.includes('pinned.txt'));
+  assert.ok(!context.includes('big450.txt'));
 });
 
 test('canonicalCall and loop detection catch description-tweaked repeats and A-B-A-B cycles', async () => {
@@ -1300,7 +1388,7 @@ test('finish counts as checked only a build, run or test that passed, or a page 
   rmSync(path.join(work, 'src', 'bg-check.js'));
 });
 
-test('coding agent run omits nb_* tools when notebooks switch is off and prompt does not mention notebooks', async () => {
+test('coding agent run omits nb_* tools when notebooks switch is off, even if prompt mentions study keywords', async () => {
   run("INSERT OR IGNORE INTO notebooks (id, name, created_at, updated_at) VALUES ('nb-omit', 'Algorithms', 1, 1)");
   const conv = await newRun({ agent: { notebooks: false } });
   seen.length = 0;
@@ -1309,9 +1397,15 @@ test('coding agent run omits nb_* tools when notebooks switch is off and prompt 
   const names = seen[0].tools!.map((t) => t.function.name);
   assert.ok(!names.some((n) => n.startsWith('nb_')), names.join(','));
   assert.ok(!names.includes('old_result') && !names.includes('app_help') && !names.includes('skill_create')); // a coding task: no app tools
-  // When the user explicitly mentions notebooks, read-only nb_* tools are included
+  // Coding prompts mentioning quiz/flashcard/studio/notebook must not unexpectedly inject nb_* and break prefix cache
   seen.length = 0;
-  await ask(conv.id, 'Check my notebook for the formula');
+  await ask(conv.id, 'Build a quiz and flashcard studio page from my notebook notes');
+  const stillNoNb = seen[0].tools!.map((t) => t.function.name);
+  assert.ok(!stillNoNb.some((n) => n.startsWith('nb_')), stillNoNb.join(','));
+  // Only turning on "My notebooks" enables nb_* on folder runs
+  const nbConv = await newRun({ agent: { notebooks: true } });
+  seen.length = 0;
+  await ask(nbConv.id, 'Check my notebook for the formula');
   const withNb = seen[0].tools!.map((t) => t.function.name);
   assert.ok(withNb.includes('nb_overview'));
   run("DELETE FROM notebooks WHERE id = 'nb-omit'");

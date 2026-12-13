@@ -22,7 +22,17 @@ export interface Streaming {
   phase?: { label: string; key?: string; at: number; draft?: ArtifactDraft }; // what it waits on before tokens flow (loading model, upstream…); draft: a Trev artifact being written/edited
   ctx?: Stats; // the window as the server last reported it during this reply ('context' event)
   live: number; // estimated tokens streamed / tool results since that report
-  spent?: { prompt: number; cached: number; out: number; usd: number }; // the run's tokens and cost so far ('spent' event)
+  spent?: {
+    prompt: number;
+    cached: number;
+    out: number;
+    usd: number;
+    savedUsd?: number;
+    lastPrompt?: number;
+    lastCached?: number;
+    at?: number;
+    cacheDropped?: boolean;
+  }; // the run's tokens and cost so far ('spent' event)
   pending?: string[]; // said to the agent run (Ctrl+Enter) and not read by it yet: shown at once, under the reply
 }
 
@@ -37,6 +47,7 @@ interface State {
   searchFirst: boolean; // a notebook chat sends no passages up front: the AI searches the sources with its tools
   shareProfile: boolean; // send profile name + bio to the model
   shareWithCloud: boolean; // also send the profile to cloud models (off: local models only)
+  skipCloudFileConfirm: boolean; // skip confirmation when sending files/images to a cloud provider
   locked: boolean; // the server answered "app locked": show the lock screen
   effort: Effort | ''; // reasoning picked in the chat box for chats (effortOf: up to high)
   agentEffort: Effort | ''; // the same for agent runs (up to ultra)
@@ -130,6 +141,7 @@ export const useStore = create<State>()(
       searchFirst: false,
       shareProfile: true,
       shareWithCloud: false,
+      skipCloudFileConfirm: false,
       locked: false,
       effort: '',
       agentEffort: '',
@@ -165,8 +177,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 3,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound, showPet }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound, showPet }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, skipCloudFileConfirm, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound, showPet }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, skipCloudFileConfirm, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound, showPet }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
       // they join the default system prompt too.
@@ -244,6 +256,7 @@ export const setTextSize = (textSize: number) => {
 export const setEffort = (effort: Effort | '', agent: boolean) => set(agent ? { agentEffort: effort } : { effort });
 export const toggleShareProfile = () => set((s) => ({ shareProfile: !s.shareProfile }));
 export const setShareWithCloud = (shareWithCloud: boolean) => set({ shareWithCloud });
+export const setSkipCloudFileConfirm = (skipCloudFileConfirm: boolean) => set({ skipCloudFileConfirm });
 export const toggleTools = () => set((s) => ({ toolsEnabled: !s.toolsEnabled }));
 export const toggleOverview = () => set((s) => ({ overview: !s.overview }));
 export const toggleSearchFirst = () => set((s) => ({ searchFirst: !s.searchFirst }));

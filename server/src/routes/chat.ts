@@ -62,8 +62,11 @@ function estimateChatPromptTokens(
   return Math.round(total);
 }
 
-// A conversation stays on the provider it started with (mixing them re-sends the whole history to another backend).
-// Only if that provider was deleted may the chat move on. Local-only rules and Paid API guardrails apply on top.
+const isLocalProvider = (p: Pick<ProviderRow, 'location' | 'kind'>) => p.location === 'local' || p.kind === 'llamacpp';
+
+// A conversation may switch freely between providers of the same privacy class (cloud <-> cloud, local <-> local).
+// Switching across privacy classes (cloud <-> local) is blocked to preserve local-only guarantees; if the old
+// provider was deleted, any allowed provider may continue. Local-only rules and Paid API guardrails apply on top.
 function checkProvider(
   conv: ConversationRow,
   providerId: string,
@@ -85,7 +88,12 @@ function checkProvider(
     return;
   }
   const old = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', conv.provider_id);
-  if (old) throw new HttpError(400, `This chat uses provider "${old.name}". Start a new chat to use another provider.`);
+  if (old && isLocalProvider(old) !== isLocalProvider(provider)) {
+    throw new HttpError(
+      400,
+      `This chat uses ${isLocalProvider(old) ? 'local' : 'cloud'} providers ("${old.name}") and cannot switch to a ${isLocalProvider(provider) ? 'local' : 'cloud'} provider ("${provider.name}"). Start a new chat instead.`,
+    );
+  }
   checkPaidRequest(provider, {
     kind: paidOpts?.kind ?? 'chat',
     conversationId: conv.id,

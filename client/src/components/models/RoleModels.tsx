@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Check, FlaskConical, MoreHorizontal, Plus, Power, Search, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Check, FlaskConical, MoreHorizontal, Plus, Power, Search, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { modelIconsQuery, modelsQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import IconPicker from '@/components/models/IconPicker.tsx';
@@ -41,6 +41,7 @@ export default function RoleModels({
   onSettings,
   added,
   onAdd,
+  onRemove,
 }: {
   tab: PickerTab;
   browse: ModelChoice;
@@ -54,8 +55,9 @@ export default function RoleModels({
   testBody?: (c: ModelChoice) => Record<string, unknown>;
   shown?: (r: Record<string, unknown>) => { text: string; extra?: ReactNode };
   onSettings?: (c: ModelChoice) => void;
-  added?: ModelChoice[]; // with onAdd: more models in use besides `inUse` (the Agent tab's subagent models)
+  added?: ModelChoice[]; // with onAdd: more models in use besides `inUse` (the Agent tab's subagent pool)
   onAdd?: (c: ModelChoice) => void;
+  onRemove?: (c: ModelChoice) => void;
 }) {
   const { providerId } = browse;
   const { data: providers = [] } = useQuery(providersQuery);
@@ -192,7 +194,9 @@ export default function RoleModels({
             )}
             {rows.slice(page * PAGE, (page + 1) * PAGE).map((id) => {
               const m = meta.find((x) => x.id === id);
-              const used = same(inUse, providerId, id) || !!added?.some((a) => same(a, providerId, id));
+              const isDefault = same(inUse, providerId, id);
+              const inPool = isDefault || !!added?.some((a) => same(a, providerId, id));
+              const used = inPool;
               const label = modelLabel(id, m?.name);
               const r = tests[keyOf(id)];
               return (
@@ -205,11 +209,11 @@ export default function RoleModels({
                           {label}
                           {used && (
                             <Badge variant="secondary" className="text-primary">
-                              <Check /> In use
+                              <Check /> {onAdd ? (isDefault ? 'Default' : 'In list') : 'In use'}
                             </Badge>
                           )}
                         </div>
-                        {label !== id && <div className="truncate text-xs text-muted-foreground">{id}</div>}
+                        {(onAdd || label !== id) && <div className="truncate font-mono text-xs text-muted-foreground">{id}</div>}
                       </div>
                     </div>
                   </TableCell>
@@ -226,8 +230,19 @@ export default function RoleModels({
                   <TableCell>
                     <div className="flex justify-end gap-1">
                       {!used && (
-                        <Button variant="outline" size="sm" disabled={busy} onClick={() => onUse(choiceOf(id))}>
-                          Use
+                        onAdd ? (
+                          <Button variant="outline" size="sm" disabled={busy} onClick={() => onAdd(choiceOf(id))}>
+                            <Plus className="size-3.5" /> Add
+                          </Button>
+                        ) : (
+                          <Button variant="outline" size="sm" disabled={busy} onClick={() => onUse(choiceOf(id))}>
+                            Use
+                          </Button>
+                        )
+                      )}
+                      {used && onRemove && (
+                        <Button variant="ghost" size="sm" disabled={busy} className="text-muted-foreground hover:text-destructive" onClick={() => onRemove(choiceOf(id))}>
+                          Remove
                         </Button>
                       )}
                       <DropdownMenu>
@@ -237,14 +252,14 @@ export default function RoleModels({
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          {!used && (
+                          {!isDefault && (
                             <DropdownMenuItem disabled={busy} onSelect={() => onUse(choiceOf(id))}>
-                              <Check /> Use this model
+                              <Check /> {onAdd ? 'Set as default' : 'Use this model'}
                             </DropdownMenuItem>
                           )}
                           {!used && onAdd && (
                             <DropdownMenuItem disabled={busy} onSelect={() => onAdd(choiceOf(id))}>
-                              <Plus /> Add as another one
+                              <Plus /> Add to subagent list
                             </DropdownMenuItem>
                           )}
                           <DropdownMenuItem disabled={r?.status === 'busy'} onSelect={() => void test(id)}>
@@ -255,11 +270,11 @@ export default function RoleModels({
                               <SlidersHorizontal /> Settings
                             </DropdownMenuItem>
                           )}
-                          {used && onOff && (
+                          {used && (onRemove || onOff) && (
                             <>
                               <DropdownMenuSeparator />
-                              <DropdownMenuItem variant="destructive" disabled={busy} onSelect={onOff}>
-                                <Power /> Turn off
+                              <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => (onRemove ? onRemove(choiceOf(id)) : onOff?.())}>
+                                {onRemove ? <Trash2 /> : <Power />} {onRemove ? 'Remove from list' : 'Turn off'}
                               </DropdownMenuItem>
                             </>
                           )}
@@ -293,13 +308,20 @@ export default function RoleModels({
             className="flex flex-wrap items-center gap-2 border-t bg-muted/10 px-4 py-2.5"
             onSubmit={(e) => {
               e.preventDefault();
-              if (typed.trim()) onUse(choiceOf(typed.trim()));
+              if (!typed.trim()) return;
+              const c = choiceOf(typed.trim());
+              if (onAdd) {
+                onAdd(c);
+                setTyped('');
+              } else {
+                onUse(c);
+              }
             }}
           >
             <span className="text-xs text-muted-foreground">Not listed?</span>
             <Input className="h-8 w-72" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Model name" aria-label="Model name to use" />
             <Button type="submit" variant="outline" size="sm" disabled={busy || !typed.trim()}>
-              Use
+              {onAdd ? 'Add' : 'Use'}
             </Button>
           </form>
         )}

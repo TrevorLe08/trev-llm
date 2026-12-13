@@ -137,8 +137,11 @@ export interface Stats {
     estimated: boolean;
   };
   promptTokens?: number;
+  providerId?: string;
   billed?: { prompt: number; cached: number; provider: string };
   usd?: number; // what the run cost, each request at its own model's price (subagents' and planning's too); 0: no price known // input tokens paid for over all rounds, for the cost (lib/cost.ts)
+  savedUsd?: number; // USD saved by prompt caching across all rounds
+  lastCache?: { prompt: number; cached: number; at: number; dropped?: boolean }; // main provider's latest completed round
   completionTokens?: number;
   tokensPerSec?: number;
   ttftMs?: number;
@@ -165,7 +168,18 @@ export interface ToolCall {
   once?: boolean; // asked before a /plan task's plan was OK'd: its card has no Always allow (server PLAN_KEY)
   risky?: boolean; // a command asked only because the decision model rated it risky (server models/decision.ts)
   // id: the helper's, the same on its follow-ups (continues); usage: its own tokens and cost; window: its context size
-  sub?: { id?: string; model: string; mode?: 'read' | 'write'; steps: ToolCall[]; usage?: { prompt: number; cached: number; out: number; usd: number; last?: number }; window?: number; continues?: boolean }; // a sub_agent call: its helper's model, mode and steps so far (the run panel's Helpers tab)
+  sub?: {
+    id?: string;
+    model: string;
+    providerKind?: Provider['kind'];
+    mode?: 'read' | 'write';
+    steps: ToolCall[];
+    usage?: { prompt: number; cached: number; out: number; usd: number; savedUsd?: number; last?: number };
+    cacheAt?: number;
+    cacheDropped?: boolean;
+    window?: number;
+    continues?: boolean;
+  }; // a sub_agent call: its helper's model, mode and steps so far (the run panel's Helpers tab)
 }
 
 // One model turn of a tool-using reply: its text, then the tools it called.
@@ -307,6 +321,8 @@ export interface AgentOptions {
   worktree?: boolean; // its own git worktree on a new branch, made at the first task
   worktreeBases?: Record<string, string>; // folder → the branch its worktree starts from (or origin/<default>)
   worktreePrefix?: string; // what the branch name starts with; none: trev/
+  hiddenCommands?: string[];
+  hiddenHelpers?: string[];
 }
 
 // A set of sources to study from; its chats answer from the sources that are selected.

@@ -88,6 +88,7 @@ export interface StreamedRound {
   calls: PendingCall[]; // tool calls the model asked for (named ones only)
   usage?: { prompt_tokens: number; completion_tokens: number; cached?: number }; // cached: prompt tokens read from the provider's cache
   finish: string | null; // last finish_reason seen in this round
+  loweredEffort?: { requested: Effort; applied: Effort | null };
 }
 
 // Extracts text and thinking parts from OpenAI-style delta.content (plain string or Mistral Magistral structured array).
@@ -149,17 +150,23 @@ export async function streamRound(
   }
   const at = `${provider.id}:${body.model}`;
   const level = (b: { reasoning_effort?: unknown }) => (b.reasoning_effort as Effort | undefined) ?? null;
+  const requested = level(body);
   // a level above what this model took before starts at that one
   let b = body;
+  let clamped = false;
   const took = tookEffort.get(at);
   if (took !== undefined && level(b) && (took === null || EFFORTS.indexOf(level(b)!) > EFFORTS.indexOf(took))) {
     const { reasoning_effort: _drop, ...rest } = b;
     b = (took === null ? rest : { ...b, reasoning_effort: took }) as typeof b;
+    clamped = true;
   }
   for (let answered = false, lowered = false; ; ) {
     try {
       const round = await streamOnce(provider, b, signal, () => ((answered = true), onChunk()), onDelta, use, onCall);
       if (lowered) tookEffort.set(at, level(b));
+      if ((lowered || clamped) && requested && level(b) !== requested) {
+        round.loweredEffort = { requested, applied: level(b) };
+      }
       return round;
     } catch (err) {
       const lower = !answered && !signal.aborted && effortRefused(err) ? lowerEffort(b) : null;
@@ -337,7 +344,7 @@ async function streamOnce(
               phase?: string;
               reasoning_content?: string;
               reasoning?: string;
-              tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }[];
+              tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown; thought_signature?: string }[];
             }
           | undefined;
         const phase = d?.phase ?? (choice as { phase?: string } | undefined)?.phase;
@@ -368,6 +375,7 @@ async function streamOnce(
             estOutTokens += estTokens(tc.function.arguments);
           }
           if (tc.extra_content) p.extra = tc.extra_content;
+          else if (tc.thought_signature) p.extra = { google: { thought_signature: tc.thought_signature } };
           if (tc.function?.arguments) onCall?.(p.name, p.args);
         }
         onDelta(text, reasoning);

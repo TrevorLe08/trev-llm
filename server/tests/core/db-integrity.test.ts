@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 import express from 'express';
 
@@ -41,12 +44,52 @@ function modelRowCount(table: string, providerId: string): number {
   return get<{ n: number }>(`SELECT count(*) AS n FROM ${table} WHERE provider_id = ?`, providerId)?.n ?? 0;
 }
 
-test('schema user_version is set to >= 2 and studio_outputs tracks token breakdown columns', () => {
+test('schema user_version is set to >= 7 and studio_outputs / mcp_servers track added columns', () => {
   const row = db.prepare('PRAGMA user_version').get() as { user_version: number } | undefined;
-  assert.ok((row?.user_version ?? 0) >= 2, `expected PRAGMA user_version >= 2, got ${row?.user_version}`);
-  const cols = (db.prepare('PRAGMA table_info(studio_outputs)').all() as { name: string }[]).map((c) => c.name);
+  assert.ok((row?.user_version ?? 0) >= 7, `expected PRAGMA user_version >= 7, got ${row?.user_version}`);
+  const studioCols = (db.prepare('PRAGMA table_info(studio_outputs)').all() as { name: string }[]).map((c) => c.name);
   for (const col of ['input_tokens', 'cached_tokens', 'output_tokens']) {
-    assert.ok(cols.includes(col), `expected studio_outputs.${col} column`);
+    assert.ok(studioCols.includes(col), `expected studio_outputs.${col} column`);
+  }
+  const mcpCols = (db.prepare('PRAGMA table_info(mcp_servers)').all() as { name: string }[]).map((c) => c.name);
+  for (const col of ['oauth_json', 'disabled_tools_json', 'icon']) {
+    assert.ok(mcpCols.includes(col), `expected mcp_servers.${col} column`);
+  }
+});
+
+test('upgrades a legacy user_version=5 database missing mcp_servers.icon and disabled_tools_json', (t) => {
+  const legacyDir = mkdtempSync(path.join(tmpdir(), 'webgenai-db-legacy-'));
+  t.after(() => rmSync(legacyDir, { recursive: true, force: true }));
+  const legacyDb = new DatabaseSync(path.join(legacyDir, 'app.db'));
+  legacyDb.exec(`
+    CREATE TABLE mcp_servers (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, transport TEXT NOT NULL,
+      command TEXT NOT NULL DEFAULT '', args_json TEXT NOT NULL DEFAULT '[]', env_json TEXT NOT NULL DEFAULT '{}',
+      url TEXT NOT NULL DEFAULT '', headers_json TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, base_url TEXT NOT NULL, api_key TEXT NOT NULL DEFAULT '', location TEXT NOT NULL DEFAULT 'cloud', category TEXT NOT NULL DEFAULT 'cloud', icon TEXT NOT NULL DEFAULT '', guard_json TEXT NOT NULL DEFAULT '{}');
+    CREATE TABLE usage_log (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, provider_id TEXT NOT NULL, model TEXT NOT NULL, kind TEXT NOT NULL, input INTEGER NOT NULL, cached INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL, conversation_id TEXT, notebook_id TEXT);
+    CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, provider_id TEXT, model TEXT, system_prompt TEXT NOT NULL DEFAULT '', params_json TEXT NOT NULL DEFAULT '{}', leaf_id TEXT, project_id TEXT, notebook_id TEXT, agent_dir TEXT, agent_project_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    INSERT INTO mcp_servers (id, name, transport, command) VALUES ('m1', 'Legacy', 'stdio', 'node');
+    PRAGMA user_version = 5;
+  `);
+  legacyDb.close();
+
+  const dbModule = pathToFileURL(path.resolve('src/core/db.ts')).href;
+  execFileSync(process.execPath, ['--input-type=module', '-e', `const { db } = await import(${JSON.stringify(dbModule)}); db.close();`], {
+    env: { ...process.env, DATA_DIR: legacyDir },
+  });
+
+  const migrated = new DatabaseSync(path.join(legacyDir, 'app.db'));
+  try {
+    const cols = (migrated.prepare('PRAGMA table_info(mcp_servers)').all() as { name: string }[]).map((c) => c.name);
+    for (const col of ['oauth_json', 'disabled_tools_json', 'icon']) {
+      assert.ok(cols.includes(col), `expected upgraded mcp_servers.${col} column`);
+    }
+    const ver = (migrated.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+    assert.ok(ver >= 7, `expected upgraded user_version >= 7, got ${ver}`);
+  } finally {
+    migrated.close();
   }
 });
 

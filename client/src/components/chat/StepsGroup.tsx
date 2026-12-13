@@ -83,7 +83,10 @@ function LiveWorkBlock({ seg, lastRoundIdx, active }: { seg: Extract<LiveSegment
 export default function StepsGroup({ rounds, live, perRound, onBack, back }: { rounds: Round[]; live: boolean; perRound: boolean; onBack?: (step: number) => void; back?: number[] }) {
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const todo = latestTodo(rounds.flatMap((r) => r.calls));
-  const steps = todo ? rounds.map((r) => ({ ...r, calls: r.calls.filter((c) => c.name !== 'todo_write') })) : rounds;
+  const steps = rounds.map((r) => ({
+    ...r,
+    calls: r.calls.filter((c) => !(todo && c.name === 'todo_write') && !(c.name === 'sub_agent_wait' && c.status !== 'error')),
+  }));
   const backTo = new Map<Round, number>(); // a step shown -> its number, when there is a snapshot to go back to
   let called = 0;
   rounds.forEach((r, i) => {
@@ -93,7 +96,6 @@ export default function StepsGroup({ rounds, live, perRound, onBack, back }: { r
 
   if (live) {
     const lastRoundIdx = rounds.length - 1;
-    const subagents = rounds.flatMap((r) => r.calls).filter((c) => c.name === 'sub_agent' && c.status === 'running').length;
     const before: LiveSegment[] = [];
     const now: LiveSegment[] = [];
     for (const seg of splitLiveSteps(steps, perRound)) {
@@ -130,15 +132,16 @@ export default function StepsGroup({ rounds, live, perRound, onBack, back }: { r
     return (
       <div className="flex w-full flex-col gap-2.5">
         {before.map(show)}
-        {todo && <TodoBlock items={todo} live busy={subagents ? `${subagents} subagent${subagents > 1 ? 's' : ''} working` : ''} />}
+        {todo && <TodoBlock items={todo} live />}
         {now.map(show)}
       </div>
     );
   }
 
-  const calls = rounds.flatMap((r) => r.calls);
+  const calls = steps.flatMap((r) => r.calls);
   const open = userOpen ?? false;
   const shownRounds = steps.filter((r) => r.said?.length || (perRound && r.reasoning) || r.calls.length);
+  if (!todo && !shownRounds.length) return null;
   const ms = rounds.reduce((n, r) => n + (r.thinkMs ?? 0) + r.calls.reduce((m, c) => m + (c.ms ?? 0), 0), 0);
   const summary = stepsSummary(calls);
   const shot = calls.findLast((c) => c.shot)?.shot; // on the line while the steps are folded

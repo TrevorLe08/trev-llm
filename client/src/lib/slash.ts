@@ -12,3 +12,18 @@ export function takeSlash(text: string, at: { start: number; query: string }) {
   const before = text.slice(0, at.start);
   return { text: before + text.slice(at.start + 1 + at.query.length).replace(/^ /, ''), caret: before.length };
 }
+
+// Finds the first standalone "/command" (at the start or after whitespace, never inside a path or URL),
+// returning the matched command and the remaining text with that token removed.
+export function findCommand<T extends { name: string }>(text: string, commands: T[]): { command: T; rest: string } | null {
+  for (const m of text.matchAll(/(?:^|\s)\/(\S+)/g)) {
+    const command = commands.find((c) => c.name === m[1]);
+    if (!command) continue;
+    const tokenStart = m.index + m[0].indexOf('/');
+    const before = text.slice(0, tokenStart).trimEnd();
+    const after = text.slice(tokenStart + 1 + m[1].length).trimStart();
+    const rest = before && after ? `${before} ${after}` : before || after;
+    return { command, rest };
+  }
+  return null;
+}

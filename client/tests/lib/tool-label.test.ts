@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { latestTodo, lineDiff, splitLiveSteps, stepText, stepsSummary, todoOf, toolAction } from '../../src/lib/tool-label.ts';
+import { latestTodo, lineDiff, splitLiveSteps, stepText, stepsSummary, todoOf, toolAction, toolNotifyBody } from '../../src/lib/tool-label.ts';
 import type { Round, ToolCall } from '../../src/types.ts';
 
 const call = (name: string, args: object, status: ToolCall['status'] = 'done', result?: string) => ({ id: name, name, args: JSON.stringify(args), status, result }) as ToolCall;
@@ -151,10 +151,50 @@ test('todoOf: the checklist a todo_write call is kept with, new and old shapes; 
   assert.equal(latestTodo([list, call('todo_write', { advance: true }, 'running')])?.length, 3);
   assert.deepEqual(toolAction(list), { kind: 'plan', verb: 'Updated the plan', target: '1/3 steps' });
   assert.deepEqual(todoOf(call('todo_write', { todos: [{ text: 'Build', status: 'waiting', note: 'bg1' }] })), [{ text: 'Build', status: 'waiting', note: 'bg1' }]);
+  const withCancel = call('todo_write', {
+    todos: [
+      { text: 'Look', status: 'completed' },
+      { text: 'Deploy', status: 'cancelled', note: 'User cancelled' },
+    ],
+  });
+  assert.deepEqual(todoOf(withCancel), [
+    { text: 'Look', status: 'completed' },
+    { text: 'Deploy', status: 'cancelled', note: 'User cancelled' },
+  ]);
+  assert.deepEqual(toolAction(withCancel), { kind: 'plan', verb: 'Updated the plan', target: '1/2 steps (1 cancelled)' });
 });
 
 test('toolAction and stepsSummary: sub_agent_wait', () => {
   assert.deepEqual(toolAction(call('sub_agent_wait', {}, 'running')), { kind: 'other', verb: 'Waiting for subagents', target: '' });
   assert.deepEqual(toolAction(call('sub_agent_wait', {}, 'done')), { kind: 'other', verb: 'Waited for subagents', target: '' });
   assert.equal(stepsSummary([call('sub_agent', { task: 'check' }, 'done'), call('sub_agent_wait', {}, 'done')]).text, 'Asked a subagent');
+});
+
+test('toolNotifyBody: formats commands and tools cleanly without raw JSON', () => {
+  assert.equal(
+    toolNotifyBody(call('run_command', { command: 'node -v; npm -v', description: 'Check Node.js and npm versions' }, 'pending')),
+    'Check Node.js and npm versions: node -v; npm -v',
+  );
+  assert.equal(toolNotifyBody(call('run_command', { command: 'npm test' }, 'pending')), 'npm test');
+  assert.equal(toolNotifyBody(call('ws_edit', { path: 'src/app.ts', old_str: 'a', new_str: 'b' }, 'pending')), 'Edited src/app.ts');
+  assert.equal(toolNotifyBody(call('mcp__exa__web_search_exa', { query: 'test' }, 'pending')), 'exa › web_search_exa');
+  assert.equal(
+    toolNotifyBody(call('app_smoke_run', { command: './game.exe --smoke-test', description: 'Smoke test game' }, 'pending')),
+    'Smoke test game: ./game.exe --smoke-test',
+  );
+  assert.equal(toolNotifyBody(call('app_smoke_run', {}, 'pending')), 'Smoke-test program');
+});
+
+test('toolAction: app_smoke_run', () => {
+  assert.deepEqual(toolAction(call('app_smoke_run', { command: './game.exe --smoke-test' })), {
+    kind: 'run',
+    verb: 'Smoke-tested',
+    target: './game.exe --smoke-test',
+  });
+});
+
+test('toolAction: command_remove and sub_agent_close cleanup labels', () => {
+  assert.deepEqual(toolAction(call('command_remove', { id: 'bg1' })), { kind: 'other', verb: 'Removed command', target: 'bg1' });
+  assert.deepEqual(toolAction(call('command_remove', { cleanup: 'failed' })), { kind: 'other', verb: 'Removed command', target: 'failed commands' });
+  assert.deepEqual(toolAction(call('sub_agent_close', { cleanup: 'failed' })), { kind: 'other', verb: 'Closed subagents', target: 'failed subagents' });
 });

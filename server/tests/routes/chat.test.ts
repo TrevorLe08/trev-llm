@@ -204,3 +204,43 @@ test('every chat is told it runs in Trev LLM; its Help is a tool only when the m
   await post(`/conversations/${conv}/messages`, { ...model, content: 'Làm podcast trong Trev LLM thế nào?' });
   assert.ok(tools(seen.at(-1)!).includes('app_help'));
 });
+
+test('mid-chat provider switching: allows cloud<->cloud and local<->local, rejects cross-class, strips foreign extras', async () => {
+  const mockUrl = `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`;
+  run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'lm2', 'LM2', 'openai', mockUrl, '', 'local');
+  run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'cloud1', 'Cloud 1', 'openai', mockUrl, 'k1', 'cloud');
+  run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'cloud2', 'Cloud 2', 'openai', mockUrl, 'k2', 'cloud');
+
+  answer = () => ['Ok'];
+  const cloudConv = await newChat();
+  assert.equal((await post(`/conversations/${cloudConv}/messages`, { providerId: 'cloud1', model: 'small', content: 'start cloud' })).status, 200);
+  // Seed a historical tool-using assistant reply on cloud1 containing extra_content & reasoning
+  const leaf = all<Row>('SELECT id, parent_id, role, content FROM messages WHERE conversation_id = ? ORDER BY created_at, rowid', cloudConv).at(-1)!;
+  run(
+    'UPDATE messages SET reasoning = ?, stats_json = ?, steps_json = ? WHERE id = ?',
+    'internal thought',
+    JSON.stringify({ providerId: 'cloud1' }),
+    JSON.stringify([{ content: '', reasoning: 'internal thought', calls: [{ id: 'tc1', name: 'ws_list', args: '{}', status: 'done', result: 'ok', extra: { google: { thought_signature: 'sig' } } }] }]),
+    leaf.id,
+  );
+
+  seen.length = 0;
+  // Switch cloud1 -> cloud2: succeeds and strips foreign extra_content/reasoning_content
+  const switchedCloud = await post(`/conversations/${cloudConv}/messages`, { providerId: 'cloud2', model: 'small', content: 'continue on cloud2' });
+  assert.equal(switchedCloud.status, 200);
+  const sentStr = JSON.stringify(seen.at(-1)!.messages);
+  assert.doesNotMatch(sentStr, /thought_signature|extra_content|internal thought/);
+
+  // Reject cloud -> local in the same chat
+  const blockedLocal = await post(`/conversations/${cloudConv}/messages`, { providerId: 'lm', model: 'small', content: 'try local' });
+  assert.equal(blockedLocal.status, 400);
+  assert.match(blockedLocal.text, /cannot switch to a local provider/i);
+
+  // Local -> local succeeds, local -> cloud fails
+  const localConv = await newChat();
+  assert.equal((await post(`/conversations/${localConv}/messages`, { providerId: 'lm', model: 'small', content: 'start local' })).status, 200);
+  assert.equal((await post(`/conversations/${localConv}/messages`, { providerId: 'lm2', model: 'small', content: 'switch local' })).status, 200);
+  const blockedCloud = await post(`/conversations/${localConv}/messages`, { providerId: 'cloud1', model: 'small', content: 'try cloud' });
+  assert.equal(blockedCloud.status, 400);
+  assert.match(blockedCloud.text, /cannot switch to a cloud provider/i);
+});

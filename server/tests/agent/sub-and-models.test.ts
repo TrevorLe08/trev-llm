@@ -37,7 +37,7 @@ let onPlan: MockHandler = () => ({ call: { name: 'finish', args: { summary: 'pla
 const mainSeen: Body[] = [];
 const planSeen: Body[] = [];
 
-function makeMock(seen: Body[], handler: () => MockHandler, models: { id: string; object: string; capabilities?: { reasoning?: boolean } }[]) {
+function makeMock(seen: Body[], handler: () => MockHandler, models: { id: string; object: string; capabilities?: { reasoning?: boolean }; thinking_levels?: string[] }[]) {
   return http.createServer((req, res) => {
     if (req.url!.endsWith('/models')) {
       return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(
@@ -87,6 +87,9 @@ const mainMock = makeMock(mainSeen, () => onMain, [
   { id: 'main-m', object: 'model' },
   { id: 'sub-m', object: 'model' },
   { id: 'reason-m', object: 'model', capabilities: { reasoning: true } },
+  { id: 'tl-m', object: 'model', thinking_levels: ['low', 'medium', 'high', 'xhigh'] },
+  { id: 'cloudflare/deepseek-v4.1-flash', object: 'model' },
+  { id: 'river/deepseek-v4.1-flash', object: 'model' },
 ]);
 const planMock = makeMock(planSeen, () => onPlan, [
   { id: 'plan-m', object: 'model' },
@@ -808,4 +811,210 @@ test('POST /messages/:id/say wakes sub_agent_wait promptly while subagent still 
   const res = await running;
   assert.equal(res.status, 200);
   assert.equal(sawMidRun, true);
+});
+
+test('subagent model routing keeps vendor prefix and blocks unconfigured models when list is set', async () => {
+  await apiReq('PUT', '/settings/agent-models', {
+    plan: null,
+    sub: { providerId: 'p-main', model: 'river/deepseek-v4.1-flash' },
+    more: [],
+  });
+  mainSeen.length = 0;
+
+  let turn = 0;
+  let sawRejected = '';
+  let enumVals: string[] | undefined;
+  onMain = (b) => {
+    const sys = String(b.messages[0]?.content ?? '');
+    if (sys.startsWith('You are a helper')) {
+      return { call: { name: 'report', args: { findings: `used ${b.model}` } } };
+    }
+    turn++;
+    if (turn === 1) {
+      const subDef = b.tools?.find((t) => t.function.name === 'sub_agent') as { function: { parameters?: { properties?: { model?: { enum?: string[] } } } } } | undefined;
+      enumVals = subDef?.function.parameters?.properties?.model?.enum;
+      return {
+        calls: [
+          { name: 'sub_agent', args: { role: 'RiverByBare', model: 'deepseek-v4.1-flash', task: 'Bare name check' } },
+          { name: 'sub_agent', args: { role: 'ForbiddenCloudflare', model: 'cloudflare/deepseek-v4.1-flash', task: 'Should reject unconfigured provider prefix' } },
+        ],
+      };
+    }
+    sawRejected = b.messages.filter((m) => m.role === 'user' || m.role === 'tool').map((m) => String(m.content)).join('\n');
+    return { call: { name: 'finish', args: { summary: 'done' } } };
+  };
+
+  const conv1 = await createRun({ approval: 'all' });
+  const r1 = await sendRun(conv1.id, 'Use a subagent to check src/a.txt');
+  assert.equal(r1.status, 200);
+  assert.deepEqual(enumVals, ['river/deepseek-v4.1-flash']);
+  const subCalls1 = mainSeen.filter((b) => String(b.messages[0]?.content ?? '').startsWith('You are a helper'));
+  assert.equal(subCalls1.length, 1);
+  assert.equal(subCalls1[0].model, 'river/deepseek-v4.1-flash');
+  assert.match(sawRejected, /not in the configured subagent models/i);
+
+  // Default mode (no subagent list set): bare basename resolves to active run model `river/deepseek-v4.1-flash`, NOT `cloudflare/...`
+  await apiReq('PUT', '/settings/agent-models', { sub: null, more: [] });
+  mainSeen.length = 0;
+  let turn2 = 0;
+  onMain = (b) => {
+    const sys = String(b.messages[0]?.content ?? '');
+    if (sys.startsWith('You are a helper')) return { call: { name: 'report', args: { findings: `used ${b.model}` } } };
+    turn2++;
+    if (turn2 === 1) {
+      return { call: { name: 'sub_agent', args: { role: 'SameFamily', model: 'deepseek-v4.1-flash', task: 'Check default' } } };
+    }
+    return { call: { name: 'finish', args: { summary: 'done' } } };
+  };
+  const conv2 = await createRun({ approval: 'all' });
+  const r2 = await sendRun(conv2.id, 'Use subagents to inspect', 'high', 'river/deepseek-v4.1-flash');
+  assert.equal(r2.status, 200);
+  const subCalls2 = mainSeen.filter((b) => String(b.messages[0]?.content ?? '').startsWith('You are a helper'));
+  assert.equal(subCalls2.length, 1);
+  assert.equal(subCalls2[0].model, 'river/deepseek-v4.1-flash');
+});
+
+test('AI and API can remove old/failed commands and subagents while persisting hidden state', async () => {
+  mainSeen.length = 0;
+  let mainStep = 0;
+  onMain = (b) => {
+    const sys = String(b.messages[0]?.content ?? '');
+    if (sys.startsWith('You are a helper')) {
+      if (sys.includes('fail') || String(b.messages[1]?.content ?? '').includes('FAIL')) {
+        return { content: '' };
+      }
+      return { call: { name: 'report', args: { findings: 'helper ok' } } };
+    }
+    mainStep++;
+    if (mainStep === 1) {
+      return {
+        calls: [
+          { name: 'run_command', args: { command: 'node -e "console.log(123)"' } },
+          { name: 'run_command', args: { command: 'node -e "process.exit(2)"' } },
+          { name: 'sub_agent', args: { role: 'FailSub', task: 'FAIL please' } },
+          { name: 'sub_agent', args: { role: 'OkSub', task: 'SUCCEED please' } },
+        ],
+      };
+    }
+    if (mainStep === 2) {
+      return {
+        calls: [
+          { name: 'command_remove', args: { cleanup: 'failed' } },
+          { name: 'sub_agent_close', args: { cleanup: 'failed' } },
+        ],
+      };
+    }
+    return { call: { name: 'finish', args: { summary: 'cleaned failed items' } } };
+  };
+
+  const conv = await createRun({ approval: 'all' });
+  const res = await sendRun(conv.id, 'Use subagents to run checks');
+  assert.equal(res.status, 200);
+
+  const afterAi = await apiReq('GET', `/conversations/${conv.id}`);
+  const optsAi = JSON.parse((afterAi.json.conversation as { agent_json: string }).agent_json) as { hiddenCommands?: string[]; hiddenHelpers?: string[] };
+  assert.equal(optsAi.hiddenCommands?.length, 1);
+  assert.equal(optsAi.hiddenHelpers?.length, 1);
+
+  // User API removes remaining finished commands and finished subagents
+  const rmCmds = await apiReq('POST', `/conversations/${conv.id}/commands/remove`, { cleanup: 'finished' });
+  assert.equal(rmCmds.status, 200);
+  const rmHelpers = await apiReq('POST', `/conversations/${conv.id}/helpers/remove`, { cleanup: 'finished' });
+  assert.equal(rmHelpers.status, 200);
+
+  const afterUser = await apiReq('GET', `/conversations/${conv.id}`);
+  const optsUser = JSON.parse((afterUser.json.conversation as { agent_json: string }).agent_json) as { hiddenCommands?: string[]; hiddenHelpers?: string[] };
+  assert.equal(optsUser.hiddenCommands?.length, 2);
+  assert.equal(optsUser.hiddenHelpers?.length, 2);
+});
+
+test('cloud agent preserves requested effort on intermediate/finish steps and defaults read subagents to same effort', async () => {
+  await apiReq('PUT', '/settings/agent-models', { plan: null, sub: null, more: [] });
+  mainSeen.length = 0;
+  run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'cloud', 'cloud', 'p-main');
+  try {
+    let mainStep = 0;
+    const seenMainEfforts: (string | undefined)[] = [];
+    const seenSubEfforts: (string | undefined)[] = [];
+
+    onMain = (b) => {
+      if (!b.tools?.some((t) => t.function.name === 'finish')) {
+        seenSubEfforts.push(b.reasoning_effort);
+        return { call: { name: 'report', args: { findings: 'sub checked' } } };
+      }
+      mainStep++;
+      seenMainEfforts.push(b.reasoning_effort);
+      if (mainStep === 1) {
+        return {
+          calls: [
+            { name: 'ws_read', args: { path: 'src/a.txt' } },
+            { name: 'sub_agent', args: { role: 'DefaultRead', task: 'Inspect codebase' } },
+          ],
+        };
+      }
+      if (mainStep === 2) {
+        return { call: { name: 'sub_agent_wait', args: {} } };
+      }
+      return { call: { name: 'finish', args: { summary: 'done at full effort' } } };
+    };
+
+    const conv = await createRun({ approval: 'all' });
+    const res = await sendRun(conv.id, 'Use a subagent to inspect the files', 'high', 'reason-m');
+    assert.equal(res.status, 200);
+    assert.deepEqual(seenMainEfforts, ['high', 'high', 'high']);
+    assert.deepEqual(seenSubEfforts, ['high']);
+  } finally {
+    run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'local', '', 'p-main');
+  }
+});
+
+test('cloud agent supports direct plain-text finish with self-checks and parses 9Router thinking_levels', async () => {
+  const { listModels, capEffort, getProvider } = await import('../../src/models/providers.ts');
+  const pMain = getProvider('p-main');
+  const listed = await listModels(pMain);
+  const tl = listed.find((m) => m.id === 'tl-m');
+  assert.deepEqual(tl?.reasoning, ['low', 'medium', 'high', 'xhigh']);
+  assert.equal(capEffort(tl?.reasoning, 'max'), 'xhigh');
+
+  run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'cloud', 'cloud', 'p-main');
+  const appTs = path.join(work, 'src', 'app.ts');
+  writeFileSync(appTs, 'export const x = 1;\n');
+  try {
+    // 1) Read-only review ends cleanly in plain text without calling finish
+    mainSeen.length = 0;
+    let step = 0;
+    onMain = () => {
+      step++;
+      if (step === 1) return { call: { name: 'ws_read', args: { path: 'src/a.txt' } } };
+      return { content: 'Full review text without calling finish.' };
+    };
+    const conv1 = await createRun({ approval: 'all' });
+    const res1 = await sendRun(conv1.id, 'Review src/a.txt', 'high', 'reason-m');
+    assert.equal(res1.status, 200);
+    const v1 = await apiReq('GET', `/conversations/${conv1.id}`);
+    const last1 = (v1.json.messages as { role: string; content: string; stats?: { finishReason?: string } }[]).at(-1)!;
+    assert.equal(last1.role, 'assistant');
+    assert.equal(last1.content, 'Full review text without calling finish.');
+    assert.equal(last1.stats?.finishReason, 'stop');
+
+    // 2) Code edit followed by plain text triggers finish self-check before allowing finish
+    mainSeen.length = 0;
+    step = 0;
+    let sawSelfCheck = false;
+    onMain = (b) => {
+      step++;
+      if (step === 1) return { call: { name: 'ws_edit', args: { path: 'src/app.ts', old_str: 'x = 1', new_str: 'x = 2' } } };
+      if (step === 2) return { content: 'Done editing.' };
+      const lastMsg = String(b.messages.at(-1)?.content ?? '');
+      if (lastMsg.includes('Not finished: you changed')) sawSelfCheck = true;
+      return { content: 'Verified and complete.' };
+    };
+    const conv2 = await createRun({ approval: 'all' });
+    const res2 = await sendRun(conv2.id, 'Edit src/app.ts', 'high', 'reason-m');
+    assert.equal(res2.status, 200);
+    assert.equal(sawSelfCheck, true);
+  } finally {
+    rmSync(appTs, { force: true });
+    run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'local', '', 'p-main');
+  }
 });

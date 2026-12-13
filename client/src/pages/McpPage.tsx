@@ -233,7 +233,7 @@ export default function McpSettings({ embedded = false }: { embedded?: boolean }
         )}
       </div>
       <Dialog open={!!shown} onOpenChange={(o) => !o && setOpened(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[90vh] overflow-x-hidden overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2.5">
               {shown && presetOf(shown) ? (

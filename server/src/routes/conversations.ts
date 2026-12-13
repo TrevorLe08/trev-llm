@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { all, get, run, type AgentProjectRow, type ConversationRow, type MessageRow } from '../core/db.ts';
 import { HttpError, isSafeId } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
-import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, getConversation, getMessage, setLeaf, shotIdsOf, view } from '../chat/store.ts';
+import { allMessages, attachmentIdsOf, collectConversationCommands, collectConversationHelpers, dropUnusedAttachments, flushDeleted, getConversation, getMessage, setLeaf, shotIdsOf, updateAgentHidden, view, type StoredCallLike } from '../chat/store.ts';
 import { closeBrowser } from '../agent/browser.ts';
 import { getNotebook } from '../chat/notebooks.ts';
 import { localOnlyMode } from '../chat/privacy.ts';
@@ -16,9 +16,11 @@ import { AgentOptions, agentFolder, agentFolders, agentOptions, agentTools, inWo
 import { conversationDirs, getAgentProject, parseAgentProject } from './agent-projects.ts';
 import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, hasGit, replySteps, review, stepTag, undo } from '../agent/snapshot.ts';
-import { jobsIn, stopBackground } from '../agent/background.ts';
+import { jobsIn, pruneBackground, removeBackground, stopBackground } from '../agent/background.ts';
 import { readPlan } from '../agent/plans.ts';
-import { cancelWait } from '../agent/waits.ts';
+import { cancelWait, waitOf } from '../agent/waits.ts';
+import { removeHelpers } from '../agent/sub.ts';
+import { closeTerminal, closeTerminals, getTerminal, listTerminals, openTerminal, resizeTerminal, subscribe, writeTerminal } from '../agent/terminal.ts';
 import { commitAll, diffFor, distinct, dropWorktrees, parseWorktrees, pullRequest, push, squashInto, worktreeStatus } from '../agent/worktree.ts';
 import { titleChoice, writeTitle } from '../chat/titles.ts';
 import { nativeEvents, pageState, setNative, still, UserInput, userInput, watchPage } from '../agent/browser.ts';
@@ -171,6 +173,7 @@ conversations.delete('/:id', (req, res) => {
   if (!row) return void res.json({ ok: true });
   activeJob(id)?.ac.abort();
   cancelWait(id);
+  closeTerminals(id);
   const msgs = allMessages(id);
   const files = [...attachmentIdsOf(msgs), ...shotIdsOf(msgs)];
   run('DELETE FROM conversations WHERE id = ?', id);
@@ -386,7 +389,24 @@ conversations.get('/:id/grep', async (req, res) => {
   res.json({ hits, more: r.text.includes('…[stopped at') });
 });
 
-// The commands the agent left running in the folder (run_command with background), and Stop for one.
+function activeJobCalls(conversationId: string): { replyId?: string; calls: StoredCallLike[] } {
+  const job = activeJob(conversationId);
+  if (!job) return { calls: [] };
+  const calls: StoredCallLike[] = [];
+  for (const ev of job.events) {
+    if (!ev.includes('\nevent: tool\n')) continue;
+    const dataLine = ev.split('\n').find((l) => l.startsWith('data: '));
+    if (!dataLine) continue;
+    try {
+      calls.push(JSON.parse(dataLine.slice(6)) as StoredCallLike);
+    } catch {
+      // ignore malformed event JSON
+    }
+  }
+  return { replyId: job.id, calls };
+}
+
+// The commands the agent left running in the folder (run_command with background), and Stop/Delete for them.
 conversations.get('/:id/background', (req, res) => {
   res.json(jobsIn(foldersOf(req.params.id).dirs));
 });
@@ -394,6 +414,181 @@ conversations.post('/:id/background/:job/stop', async (req, res) => {
   const { dirs } = foldersOf(req.params.id);
   try {
     await stopBackground(dirs, req.params.job);
+  } catch (err) {
+    throw new HttpError(404, (err as Error).message);
+  }
+  res.json({ ok: true });
+});
+conversations.delete('/:id/background/:job', async (req, res) => {
+  const { c, dirs } = foldersOf(req.params.id);
+  const force = req.query.force === '1' || req.query.force === 'true' || (req.body as { force?: boolean } | undefined)?.force === true;
+  const { replyId, calls } = activeJobCalls(c.id);
+  const cmds = collectConversationCommands(c.id, { bgJobs: jobsIn(dirs), excludeReplyId: replyId, extraCalls: calls });
+  try {
+    await removeBackground(dirs, req.params.job, { stopRunning: force });
+  } catch (err) {
+    const msg = (err as Error).message;
+    if (/still running/i.test(msg)) throw new HttpError(409, msg);
+    if (!cmds.some((x) => x.job === req.params.job || x.id === req.params.job)) throw new HttpError(404, msg);
+  }
+  if (waitOf(c.id)?.job === req.params.job) cancelWait(c.id);
+  const linked = cmds.filter((x) => x.job === req.params.job || x.id === req.params.job).flatMap((x) => [x.id, ...(x.job ? [x.job] : [])]);
+  updateAgentHidden(c.id, 'hiddenCommands', [req.params.job, ...linked]);
+  res.json({ ok: true });
+});
+
+const RemoveBatchBody = z.object({
+  ids: z.array(z.string().min(1)).optional(),
+  cleanup: z.enum(['finished', 'failed', 'all']).optional(),
+  force: z.boolean().optional(),
+});
+
+// Removes old, failed, or specified commands from the Commands list (stopping running ones only when `force` is true).
+conversations.post('/:id/commands/remove', async (req, res) => {
+  const b = RemoveBatchBody.parse(req.body ?? {});
+  if (!b.ids?.length && !b.cleanup) throw new HttpError(400, 'Specify ids or cleanup');
+  const c = getConversation(req.params.id);
+  const dirs = conversationDirs(c);
+  const { replyId, calls } = activeJobCalls(c.id);
+  const bgJobs = dirs.length ? jobsIn(dirs) : [];
+  const allCmds = collectConversationCommands(c.id, { bgJobs, excludeReplyId: replyId, extraCalls: calls });
+  const wanted = b.ids ? new Set(b.ids) : null;
+  const targets = allCmds.filter((x) => {
+    if (wanted) return wanted.has(x.id) || (x.job ? wanted.has(x.job) : false);
+    if (b.cleanup === 'failed') return x.failed;
+    if (b.cleanup === 'finished') return !x.running;
+    return true;
+  });
+  const removed: string[] = [];
+  if (dirs.length && !wanted && b.cleanup) {
+    const pr = await pruneBackground(dirs, b.cleanup, { stopRunning: !!b.force });
+    for (const jid of pr.removed) {
+      if (waitOf(c.id)?.job === jid) cancelWait(c.id);
+      removed.push(jid);
+    }
+  } else if (dirs.length && wanted) {
+    for (const jid of new Set([...targets.map((t) => t.job).filter((x): x is string => !!x), ...b.ids!.filter((x) => /^bg\d+$/.test(x))])) {
+      try {
+        await removeBackground(dirs, jid, { stopRunning: !!b.force });
+        if (waitOf(c.id)?.job === jid) cancelWait(c.id);
+        removed.push(jid);
+      } catch (err) {
+        const msg = (err as Error).message;
+        if (/still running/i.test(msg)) throw new HttpError(409, msg);
+      }
+    }
+  }
+  const toHide: string[] = [...removed];
+  for (const t of targets) {
+    if (t.running && !b.force) continue;
+    toHide.push(t.id);
+    if (t.job) toHide.push(t.job);
+  }
+  if (wanted) for (const id of wanted) if (!allCmds.some((t) => (t.id === id || t.job === id) && t.running && !b.force)) toHide.push(id);
+  const uniqueRemoved = [...new Set(toHide)];
+  if (uniqueRemoved.length) updateAgentHidden(c.id, 'hiddenCommands', uniqueRemoved);
+  res.json({ ok: true, removed: uniqueRemoved, conversation: view(c.id) });
+});
+
+// Removes old, failed, or specified subagents from the Subagents list (stopping running ones only when `force` is true).
+conversations.post('/:id/helpers/remove', (req, res) => {
+  const b = RemoveBatchBody.parse(req.body ?? {});
+  if (!b.ids?.length && !b.cleanup) throw new HttpError(400, 'Specify ids or cleanup');
+  const c = getConversation(req.params.id);
+  const { replyId, calls } = activeJobCalls(c.id);
+  const allHelpers = collectConversationHelpers(c.id, { excludeReplyId: replyId, extraCalls: calls });
+  const wanted = b.ids ? new Set(b.ids) : null;
+  const targets = allHelpers.filter((h) => {
+    if (wanted) return wanted.has(h.key);
+    if (b.cleanup === 'failed') return h.failed;
+    if (b.cleanup === 'finished') return !h.running;
+    return true;
+  });
+  const targetKeys = targets.map((t) => t.key);
+  if (wanted) for (const id of wanted) if (!targetKeys.includes(id)) targetKeys.push(id);
+  const { removed, runningSkipped } = removeHelpers(c.id, targetKeys, { stopRunning: !!b.force });
+  if (wanted && runningSkipped.length && !removed.length) {
+    throw new HttpError(409, `Subagent ${runningSkipped.join(', ')} is still running: stop it first or pass force: true.`);
+  }
+  if (removed.length) updateAgentHidden(c.id, 'hiddenHelpers', removed);
+  res.json({ ok: true, removed, skippedRunning: runningSkipped, conversation: view(c.id) });
+});
+
+// Interactive user terminals (xterm + PTY) opened in the conversation folder, isolated from the agent.
+conversations.get('/:id/terminals', (req, res) => {
+  const { c } = foldersOf(req.params.id);
+  res.json(listTerminals(c.id));
+});
+
+conversations.post('/:id/terminals', (req, res) => {
+  const { c, dirs } = foldersOf(req.params.id);
+  const b = z.object({ cols: z.number().int().optional(), rows: z.number().int().optional(), root: z.string().min(1).optional() }).parse(req.body ?? {});
+  const roots = workspaceRoots(dirs);
+  const picked = b.root ? roots.find((r) => r.name === b.root) : roots[0];
+  if (!picked) throw new HttpError(400, `Unknown folder root "${b.root}"`);
+  if (!existsSync(picked.dir)) throw new HttpError(404, `The folder ${picked.dir} is no longer there`);
+  try {
+    res.json(openTerminal(c.id, picked.dir, b.cols, b.rows));
+  } catch (err) {
+    throw new HttpError(400, (err as Error).message);
+  }
+});
+
+conversations.get('/:id/terminals/:term/stream', (req, res) => {
+  const { c } = foldersOf(req.params.id);
+  let term;
+  try {
+    term = getTerminal(c.id, req.params.term);
+  } catch (err) {
+    throw new HttpError(404, (err as Error).message);
+  }
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  res.write(`event: data\ndata: ${JSON.stringify({ d: term.buf })}\n\n`);
+  if (term.exit !== null) res.write(`event: exit\ndata: ${JSON.stringify({ code: term.exit })}\n\n`);
+
+  const unsub = subscribe(term, (ev) => {
+    const payload = ev.type === 'data' ? { d: ev.d } : { code: ev.code };
+    res.write(`event: ${ev.type}\ndata: ${JSON.stringify(payload)}\n\n`);
+  });
+  const ping = setInterval(() => {
+    res.write(': ping\n\n');
+  }, 15_000);
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(ping);
+    unsub();
+  };
+  req.on('close', cleanup);
+});
+
+conversations.post('/:id/terminals/:term/input', (req, res) => {
+  const { c } = foldersOf(req.params.id);
+  const b = z.object({ data: z.string().max(65536) }).parse(req.body);
+  try {
+    writeTerminal(c.id, req.params.term, b.data);
+  } catch (err) {
+    throw new HttpError(404, (err as Error).message);
+  }
+  res.json({ ok: true });
+});
+
+conversations.post('/:id/terminals/:term/resize', (req, res) => {
+  const { c } = foldersOf(req.params.id);
+  const b = z.object({ cols: z.number().int(), rows: z.number().int() }).parse(req.body);
+  try {
+    resizeTerminal(c.id, req.params.term, b.cols, b.rows);
+  } catch (err) {
+    throw new HttpError(404, (err as Error).message);
+  }
+  res.json({ ok: true });
+});
+
+conversations.delete('/:id/terminals/:term', (req, res) => {
+  const { c } = foldersOf(req.params.id);
+  try {
+    closeTerminal(c.id, req.params.term);
   } catch (err) {
     throw new HttpError(404, (err as Error).message);
   }

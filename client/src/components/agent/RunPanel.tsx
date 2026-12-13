@@ -1,29 +1,33 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { noAnsi } from '@/lib/tool-view.ts';
-import { Bot, ChevronRight, GitBranch, Circle, CircleCheck, CirclePause, CircleDollarSign, FileDiff, FileText, Globe, Info, ListChecks, SquareTerminal } from 'lucide-react';
+import { AlertTriangle, Bot, ChevronRight, GitBranch, Circle, CircleCheck, CirclePause, CircleX, CircleDollarSign, FileDiff, FileText, Globe, Info, ListChecks, Square, SquareTerminal, Terminal as TerminalIcon, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
-import { queryClient } from '@/api/queries.ts';
+import { conversationQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import { folderKey, undoneText, type Undone } from '@/state/chat.ts';
 import FilesTab from '@/components/agent/FilesTab.tsx';
 import GitTab from '@/components/agent/GitTab.tsx';
+import TerminalTab from '@/components/agent/TerminalTab.tsx';
 import BrowserView, { ServerList, useBackground, useBrowserSteps } from '@/components/agent/BrowserView.tsx';
 import { useSearchParams } from 'react-router';
 import { closeDrawer, guard, useStore } from '@/state/store.ts';
 import { usePrices } from '@/state/models.ts';
-import { fmtUsd, replyCost } from '@/lib/cost.ts';
+import { cacheHitRate, fmtPct, fmtUsd, replyCacheSaved, replyCost } from '@/lib/cost.ts';
 import { cn, fmtDuration } from '@/lib/utils';
-import { approvalMeta } from '@/lib/approval.ts';
+import { agentSettings, approvalMeta } from '@/lib/approval.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import CacheWarmthBadge from '@/components/chat/CacheWarmthBadge.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { PlanView, useOpenPlan } from '@/components/chat/PlanCard.tsx';
 import { planOf, type AskPlan } from '@/lib/ask.ts';
 import { latestTodo } from '@/lib/tool-label.ts';
 import { runReport, type ChangedFile } from '@/lib/run-report.ts';
 import { downloadBlob } from '@/lib/study-export.ts';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
-import { groupHelpers, HelperIcon, helperBusy, helperName, helperUsage, usageText, type Helper } from '@/components/agent/HelperChat.tsx';
+import { HelperIcon, helperBusy, helperName, helperUsage, usageText, useHelpers, type Helper } from '@/components/agent/HelperChat.tsx';
 import type { ConvView, Message, ToolCall } from '@/types.ts';
 import PanelHeader from '@/components/layout/PanelHeader.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
@@ -57,6 +61,7 @@ const TABS = [
   ['files', 'Files', FileDiff],
   ['git', 'Git', GitBranch],
   ['commands', 'Commands', SquareTerminal],
+  ['terminal', 'Terminal', TerminalIcon],
   ['browser', 'Browser', Globe],
   ['helpers', 'Subagents', Bot],
   ['cost', 'Cost', CircleDollarSign],
@@ -143,10 +148,28 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   const openPlan = useOpenPlan(conversationId);
   const fileShown = () => setParams((p) => (p.delete('file'), p), { replace: true });
   const streaming = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
+  const activeProviderId = useStore((s) => s.providerId);
+  const { data: providers = [] } = useQuery(providersQuery);
   const prices = usePrices();
   // the reply being written: its tokens and cost so far, as the server reports them after each request
   const spent = streaming?.spent;
-  const liveStats = spent ? ({ billed: { prompt: spent.prompt, cached: spent.cached, provider: '' }, completionTokens: spent.out, usd: spent.usd } as Message['stats']) : null;
+  const liveStats = spent
+    ? ({
+        providerId: activeProviderId,
+        billed: { prompt: spent.prompt, cached: spent.cached, provider: activeProviderId },
+        completionTokens: spent.out,
+        usd: spent.usd,
+        savedUsd: spent.savedUsd,
+        ...(spent.at && {
+          lastCache: {
+            prompt: spent.lastPrompt ?? 0,
+            cached: spent.lastCached ?? 0,
+            at: spent.at,
+            ...(spent.cacheDropped && { dropped: true }),
+          },
+        }),
+      } as Message['stats'])
+    : null;
   const replies: (Pick<Message, 'id' | 'stats' | 'model'> & { calls: ToolCall[] })[] = data.messages
     .filter((m) => m.role === 'assistant')
     .map((m) => ({ id: m.id, stats: streaming?.id === m.id ? (liveStats ?? m.stats) : m.stats, model: m.model, calls: (streaming?.id === m.id ? streaming.rounds : (m.steps ?? [])).flatMap((r) => r.calls) }));
@@ -157,8 +180,8 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   const browsing = !!streaming && streaming.rounds.some((r) => r.calls.some((c) => c.name.startsWith('browser_'))); // the agent uses it now
 
   // the checklist as its latest todo_write left it (tool-label.ts todoOf: old calls' {text, done} too)
-  const items = (latestTodo(calls) ?? []).map((i) => ({ text: i.text, done: i.status === 'completed', now: i.status === 'in_progress', waiting: i.status === 'waiting', note: i.note }));
-  const next = items.some((i) => i.now) ? items.findIndex((i) => i.now) : items.findIndex((i) => !i.done); // older lists mark none
+  const items = (latestTodo(calls) ?? []).map((i) => ({ text: i.text, done: i.status === 'completed', now: i.status === 'in_progress', waiting: i.status === 'waiting', cancelled: i.status === 'cancelled', note: i.note }));
+  const next = items.some((i) => i.now) ? items.findIndex((i) => i.now) : items.findIndex((i) => !i.done && !i.cancelled); // older lists mark none
   const plans = calls.map(planOf).filter((p): p is AskPlan => !!p); // the plans it showed for an OK, oldest first
   const shownPlan = planId ? plans.find((p) => p.id === planId) : undefined;
   const allCalls = calls.flatMap((c) => (c.sub?.steps.length ? [c, ...c.sub.steps] : [c]));
@@ -168,43 +191,117 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
     ...(c.name === 'run_command' ? [{ c, owner: '' }] : []),
     ...(c.sub?.steps.filter((s) => s.name === 'run_command').map((s) => ({ c: s, owner: helperName(c) })) ?? []),
   ]);
-  const helpers = groupHelpers(calls); // a subagent with its follow-ups is one row; the ones the agent closed fold away
+  const helpers = useHelpers(conversationId, data); // respects hiddenHelpers and folds closed ones
+  const removeCommands = (body: { ids?: string[]; cleanup?: 'finished' | 'failed' | 'all'; force?: boolean }) =>
+    guard(() => api(`/conversations/${conversationId}/commands/remove`, 'POST', body)).then((res) => {
+      if (!res) return;
+      void queryClient.invalidateQueries({ queryKey: conversationQuery(conversationId).queryKey });
+      void bg.refetch();
+    });
+  const removeHelpersBatch = (body: { ids?: string[]; cleanup?: 'finished' | 'failed' | 'all'; force?: boolean }) =>
+    guard(() => api(`/conversations/${conversationId}/helpers/remove`, 'POST', body)).then((res) => {
+      if (!res) return;
+      void queryClient.invalidateQueries({ queryKey: conversationQuery(conversationId).queryKey });
+    });
+  const stopHelperOne = (id: string) =>
+    void guard(() => api(`/helpers/${id}/stop`, 'POST')).then(() => {
+      void queryClient.invalidateQueries({ queryKey: conversationQuery(conversationId).queryKey });
+    });
+  const activeProvider = providers.find((p) => p.id === activeProviderId);
   const helperRow = (c: Helper) => {
     const steps = c.turns.reduce((n, t) => n + (t.sub?.steps.length ?? 0), 0);
     const used = helperUsage(c);
     const on = params.get('helper') === c.key;
+    const isBusy = helperBusy(c);
+    const isFailed = c.status === 'error';
     return (
-      <li key={c.key}>
-        {/* opens the helper's own page in place of the chat, with its tab under the top bar (ChatPage) */}
+      <li key={c.key} className={cn('group/h relative rounded-xl border bg-background transition-colors hover:bg-accent/40', on && 'border-primary/50 bg-accent/50')}>
         <button
           onClick={() => {
             setParams((p) => (p.set('helper', c.key), p));
             closeDrawer(); // on a narrow screen this panel covers the chat
           }}
           aria-current={on ? 'page' : undefined}
-          className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-lg border bg-background px-3 py-2 text-left transition-colors hover:bg-accent/50', on && 'border-primary/50 bg-accent/50')}
+          className="flex w-full cursor-pointer items-start gap-2.5 px-3 py-2.5 text-left"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted">
+          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted">
             <HelperIcon call={c} className="size-4" />
           </span>
-          <span className="min-w-0 flex-1">
-            <span className={cn('block truncate font-medium', c.status === 'error' && 'text-destructive')}>{helperName(c)}</span>
-            <span className="block truncate text-xs text-muted-foreground">
-              {[c.sub?.mode === 'write' && 'Changes files', c.sub?.model, c.sub && `${steps} step${steps === 1 ? '' : 's'}`, c.turns.length > 1 && `${c.turns.length} jobs`, c.status === 'error' && 'no report'].filter(Boolean).join(' · ')}
+          <span className="min-w-0 flex-1 space-y-1">
+            <span className="flex flex-wrap items-center gap-1.5 pr-12">
+              <span className={cn('truncate font-medium', isFailed && 'text-destructive')}>{helperName(c)}</span>
+              {c.sub?.mode === 'write' && (
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
+                  Write
+                </Badge>
+              )}
+              {isBusy ? (
+                <Badge variant="secondary" className="gap-1 px-1.5 py-0 text-[10px] text-primary">
+                  <Spinner kind="helper" className="size-2.5" /> Running
+                </Badge>
+              ) : isFailed ? (
+                <Badge variant="destructive" className="px-1.5 py-0 text-[10px]">
+                  Failed
+                </Badge>
+              ) : (
+                <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                  Done
+                </Badge>
+              )}
             </span>
-            {used && <span className="block truncate text-xs text-muted-foreground tabular-nums">{usageText(used)}</span>}
-          </span>
-          <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
-            {helperBusy(c) ? (
-              <>
-                <Spinner kind="helper" className="size-3.5" />
-                {c.startedAt && <Elapsed start={c.startedAt} />}
-              </>
-            ) : (
-              c.ms !== undefined && fmtDuration(c.ms)
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+              {c.sub?.model && <span className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground/80">{c.sub.model}</span>}
+              <span className="tabular-nums">
+                {steps} step{steps === 1 ? '' : 's'}
+                {c.turns.length > 1 ? ` · ${c.turns.length} jobs` : ''}
+              </span>
+            </span>
+            {used && (
+              <span
+                className={cn('block truncate text-xs tabular-nums', used.dropped ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}
+                title={usageText(used)}
+              >
+                {usageText(used)}
+              </span>
             )}
+            {!c.closed && used && (used.cached > 0 || (used.providerKind ?? activeProvider?.kind) === 'anthropic') && (
+              <CacheWarmthBadge providerKind={used.providerKind ?? activeProvider?.kind} lastAt={used.at} hasCached={used.cached > 0} className="mt-0.5" />
+            )}
+            {isFailed && c.result && <span className="block truncate text-xs text-destructive">{c.result}</span>}
           </span>
         </button>
+        <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {isBusy ? c.startedAt && <Elapsed start={c.startedAt} /> : c.ms !== undefined && fmtDuration(c.ms)}
+          </span>
+          {isBusy ? (
+            <button
+              type="button"
+              className="cursor-pointer rounded p-1 text-muted-foreground hover:bg-accent hover:text-destructive"
+              onClick={(e) => {
+                e.stopPropagation();
+                stopHelperOne(c.key);
+              }}
+              title="Stop subagent"
+              aria-label={`Stop ${helperName(c)}`}
+            >
+              <Square className="size-3 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="cursor-pointer rounded p-1 text-muted-foreground opacity-70 transition-opacity hover:bg-accent hover:text-destructive group-hover/h:opacity-100"
+              onClick={(e) => {
+                e.stopPropagation();
+                void removeHelpersBatch({ ids: [c.key] });
+              }}
+              title="Remove subagent"
+              aria-label={`Remove ${helperName(c)}`}
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          )}
+        </div>
       </li>
     );
   };
@@ -216,6 +313,8 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   // shortcut: job ids restart at bg1 when the server restarts, so an old call may take a new job's place; key jobs by run if that shows
   const jobOf = (c: ToolCall) => /background as (bg\d+)/.exec(c.result ?? '')?.[1];
   const title = (c: ToolCall | undefined, command: string) => String((c && argsOf(c).description) || '').trim() || command;
+  const rawHiddenCmds = agentSettings(data.conversation.agent_json).hiddenCommands;
+  const hiddenCmds = new Set(Array.isArray(rawHiddenCmds) ? rawHiddenCmds.map(String) : []);
   const cmds: CmdRow[] = [
     ...commands
       .filter(({ c }) => !jobs.some((j) => j.id === jobOf(c)))
@@ -225,13 +324,13 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
         const running = c.status === 'running' || c.status === 'pending';
         const out = noAnsi(c.result ?? '').replace(/^exit code: [^\n]*\n?/, '').replace(/^stdout:\n/, '').trim();
         const label = title(c, command);
-        return { id: c.id, title: owner ? `[${owner}] ${label}` : label, command, running, start: c.startedAt, ms: c.ms, code, out, failed: c.status === 'error' || c.status === 'denied' || (code !== undefined && code !== '0') };
+        return { id: c.id, job: jobOf(c), title: owner ? `[${owner}] ${label}` : label, command, running, start: c.startedAt, ms: c.ms, code, out, failed: c.status === 'error' || c.status === 'denied' || (code !== undefined && code !== '0') };
       }),
     ...jobs.map((j) => {
       const hit = commands.find(({ c }) => jobOf(c) === j.id);
       const label = title(hit?.c, j.command);
       return {
-        id: j.id,
+        id: hit?.c.id ?? j.id,
         job: j.id,
         title: hit?.owner ? `[${hit.owner}] ${label}` : label,
         command: j.command,
@@ -243,9 +342,22 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
         failed: j.code !== null && j.code !== 0,
       };
     }),
-  ].sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
+  ]
+    .filter((r) => r.running || (!hiddenCmds.has(r.id) && !(r.job && hiddenCmds.has(r.job))))
+    .sort((a, b) => (a.start ?? 0) - (b.start ?? 0));
   const costs = replies.map((r) => replyCost(r.stats, r.model, prices));
   const total = costs.some((c) => c !== undefined) ? costs.reduce<number>((s, c) => s + (c ?? 0), 0) : undefined;
+  const totalPrompt = replies.reduce((s, r) => s + (r.stats?.billed?.prompt ?? 0), 0);
+  const totalCached = replies.reduce((s, r) => s + (r.stats?.billed?.cached ?? 0), 0);
+  const overallHit = cacheHitRate(totalPrompt, totalCached);
+  const savedList = replies.map((r) => replyCacheSaved(r.stats, r.model, prices));
+  const totalSaved = savedList.some((x) => x !== undefined && x > 0) ? savedList.reduce<number>((s, x) => s + (x ?? 0), 0) : undefined;
+  const latestCacheReply = replies.findLast((r) => r.stats?.lastCache);
+  const latestCache = streaming?.spent?.at
+    ? { prompt: streaming.spent.lastPrompt ?? 0, cached: streaming.spent.lastCached ?? 0, at: streaming.spent.at, dropped: streaming.spent.cacheDropped }
+    : latestCacheReply?.stats?.lastCache;
+  const cacheProviderId = (streaming ? activeProviderId : (latestCacheReply?.stats?.providerId ?? latestCacheReply?.stats?.billed?.provider)) || activeProviderId;
+  const cacheProvider = providers.find((p) => p.id === cacheProviderId);
   const limits = (() => {
     try {
       return { approval: 'ask', maxSteps: 0, maxTokens: 0, ...JSON.parse(data.conversation.agent_json ?? '{}') };
@@ -272,6 +384,7 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
         inset={inset}
         badge={(id) =>
           id === 'commands' && live > 0 ? <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-green-500" title={`${live} running in the background`} />
+          : id === 'helpers' && helpers.some(helperBusy) ? <span className="absolute top-1.5 right-1.5 size-1.5 animate-pulse rounded-full bg-primary" title="Subagents running" />
           : id === 'browser' && browsing && tab !== 'browser' ? <span className="absolute top-1.5 right-1.5 size-1.5 animate-pulse rounded-full bg-red-500" title="The agent is using the browser" />
           : null
         }
@@ -288,7 +401,12 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
         />
         </div>
       )}
-      <div className={cn('min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm', tab === 'browser' && 'hidden')}>
+      {tab === 'terminal' && (
+        <div className="flex min-h-0 flex-1">
+          <TerminalTab conversationId={conversationId} />
+        </div>
+      )}
+      <div className={cn('min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm', (tab === 'browser' || tab === 'terminal') && 'hidden')}>
         {tab === 'plan' && planId && (
           <PlanView key={planId} conversationId={conversationId} id={planId} title={shownPlan?.title ?? 'Plan'} onBack={() => setTab('plan', ['plan'])} />
         )}
@@ -297,16 +415,28 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
             <>
               <p className="text-xs text-muted-foreground tabular-nums">
                 {items.filter((i) => i.done).length} of {items.length} done
+                {items.some((i) => i.cancelled) ? ` · ${items.filter((i) => i.cancelled).length} cancelled` : ''}
               </p>
               <ul className="space-y-2">
                 {items.map((i, n) => {
-                  const now = busy && n === next; // the item it is working on
+                  const now = busy && (items.some((x) => x.now) ? i.now : n === next); // the item(s) it is working on
                   return (
-                    <li key={n} className={cn('flex gap-2', i.done && 'text-muted-foreground', now && 'font-medium')}>
-                      {i.done ? <CircleCheck className="mt-0.5 size-4 shrink-0" /> : i.waiting ? <CirclePause className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-label="Paused, waiting" /> : now ? <Spinner kind="tool" className="mt-0.5 size-4 shrink-0" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                    <li key={n} className={cn('flex gap-2', (i.done || i.cancelled) && 'text-muted-foreground', now && 'font-medium')}>
+                      {i.done ? (
+                        <CircleCheck className="mt-0.5 size-4 shrink-0" />
+                      ) : i.cancelled ? (
+                        <CircleX className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Cancelled" />
+                      ) : i.waiting ? (
+                        <CirclePause className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-label="Paused, waiting" />
+                      ) : now ? (
+                        <Spinner kind="tool" className="mt-0.5 size-4 shrink-0" />
+                      ) : (
+                        <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                      )}
                       <span className="min-w-0">
-                        {i.text}
+                        <span className={cn(i.cancelled && 'line-through')}>{i.text}</span>
                         {i.waiting && <span className="block text-xs text-muted-foreground">{i.note || 'Waiting'}</span>}
+                        {i.cancelled && <span className="block text-xs text-muted-foreground">{i.note || 'Cancelled'}</span>}
                       </span>
                     </li>
                   );
@@ -347,56 +477,91 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
         )}
         {tab === 'commands' &&
           (cmds.length ? (
-            (['Running', 'Finished'] as const).map((group) => {
-              const list = cmds.filter((r) => r.running === (group === 'Running'));
-              return (
-                list.length > 0 && (
-                  <details key={group} open className="group/g space-y-2">
-                    <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-                      <ChevronRight className="size-4 transition-transform group-open/g:rotate-90" />
-                      {group} <span className="tabular-nums">{list.length}</span>
-                    </summary>
-                    {list.map((r) => (
-                      <details key={r.id} open={r.running && !!r.job} className="group/c overflow-hidden rounded-xl border bg-card">
-                        <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 [&::-webkit-details-marker]:hidden">
-                          <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open/c:rotate-90" />
-                          <span className={cn('min-w-0 flex-1 truncate', r.failed && 'text-destructive')} title={r.command}>
-                            {r.title}
-                          </span>
-                          {r.running ? (
-                            <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
-                              <Spinner kind="tool" className="size-3.5" />
-                              {r.start && <Elapsed start={r.start} />}
+            <>
+              {cmds.some((r) => !r.running) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span className="tabular-nums">
+                    {cmds.filter((r) => r.running).length} running · {cmds.filter((r) => !r.running).length} finished
+                    {cmds.some((r) => r.failed) ? ` (${cmds.filter((r) => r.failed).length} failed)` : ''}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {cmds.some((r) => r.failed) && (
+                      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs hover:text-destructive" onClick={() => void removeCommands({ cleanup: 'failed' })}>
+                        Clear failed
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs hover:text-destructive" onClick={() => void removeCommands({ cleanup: 'finished' })}>
+                      Clear finished
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {(['Running', 'Finished'] as const).map((group) => {
+                const list = cmds.filter((r) => r.running === (group === 'Running'));
+                return (
+                  list.length > 0 && (
+                    <details key={group} open className="group/g space-y-2">
+                      <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+                        <ChevronRight className="size-4 transition-transform group-open/g:rotate-90" />
+                        {group} <span className="tabular-nums">{list.length}</span>
+                      </summary>
+                      {list.map((r) => (
+                        <details key={`${r.id}:${r.job ?? ''}`} open={r.running && !!r.job} className="group/c overflow-hidden rounded-xl border bg-card">
+                          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 [&::-webkit-details-marker]:hidden">
+                            <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open/c:rotate-90" />
+                            <span className={cn('min-w-0 flex-1 truncate', r.failed && 'text-destructive')} title={r.command}>
+                              {r.title}
                             </span>
-                          ) : (
-                            <span className={cn('shrink-0 text-xs tabular-nums', r.failed ? 'text-destructive' : 'text-muted-foreground')}>
-                              {r.failed && r.code !== undefined && `exit ${r.code} · `}
-                              {r.ms !== undefined && fmtDuration(r.ms)}
-                            </span>
-                          )}
-                          {r.job && r.running && (
-                            <button
-                              className="shrink-0 cursor-pointer rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-destructive"
-                              onClick={(e) => {
-                                e.preventDefault(); // not the summary's open/close
-                                void guard(() => api(`/conversations/${conversationId}/background/${r.job}/stop`, 'POST')).then(() => bg.refetch());
-                              }}
-                            >
-                              Stop
-                            </button>
-                          )}
-                        </summary>
-                        <pre className="border-t px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap text-muted-foreground">
-                          <span className="select-none">$ </span>
-                          {r.command}
-                        </pre>
-                        <pre className="max-h-72 overflow-auto border-t px-3 py-2 text-xs whitespace-pre-wrap">{r.out || (r.running ? '(nothing printed yet)' : '(no output)')}</pre>
-                      </details>
-                    ))}
-                  </details>
-                )
-              );
-            })
+                            {r.running ? (
+                              <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground tabular-nums">
+                                <Spinner kind="tool" className="size-3.5" />
+                                {r.start && <Elapsed start={r.start} />}
+                              </span>
+                            ) : (
+                              <span className={cn('shrink-0 text-xs tabular-nums', r.failed ? 'text-destructive' : 'text-muted-foreground')}>
+                                {r.failed && r.code !== undefined && `exit ${r.code} · `}
+                                {r.ms !== undefined && fmtDuration(r.ms)}
+                              </span>
+                            )}
+                            {r.job && r.running && (
+                              <button
+                                className="shrink-0 cursor-pointer rounded px-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-destructive"
+                                onClick={(e) => {
+                                  e.preventDefault(); // not the summary's open/close
+                                  void guard(() => api(`/conversations/${conversationId}/background/${r.job}/stop`, 'POST')).then(() => bg.refetch());
+                                }}
+                              >
+                                Stop
+                              </button>
+                            )}
+                            {!r.running && (
+                              <button
+                                type="button"
+                                className="shrink-0 cursor-pointer rounded p-1 text-muted-foreground opacity-70 transition-opacity hover:bg-accent hover:text-destructive group-hover/c:opacity-100"
+                                title="Remove command from list"
+                                aria-label={`Remove ${r.title}`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  void removeCommands({ ids: [r.id, ...(r.job ? [r.job] : [])] });
+                                }}
+                              >
+                                <Trash2 className="size-3.5" />
+                              </button>
+                            )}
+                          </summary>
+                          <pre className="border-t px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap text-muted-foreground">
+                            <span className="select-none">$ </span>
+                            {r.command}
+                          </pre>
+                          <pre className="max-h-72 overflow-auto border-t px-3 py-2 text-xs whitespace-pre-wrap">{r.out || (r.running ? '(nothing printed yet)' : '(no output)')}</pre>
+                        </details>
+                      ))}
+                    </details>
+                  )
+                );
+              })}
+            </>
           ) : (
             <Empty icon={<SquareTerminal />}>No command run yet. Each one shows here, running or finished, with its output.</Empty>
           ))}
@@ -404,11 +569,42 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
         {tab === 'helpers' &&
           (helpers.length ? (
             <>
-              <ul className="space-y-1">{helpers.filter((c) => !c.closed).map(helperRow)}</ul>
-              {helpers.some((c) => c.closed) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span className="tabular-nums">
+                  {helpers.filter(helperBusy).length} running · {helpers.filter((h) => !helperBusy(h) && h.status === 'done').length} done
+                  {helpers.some((h) => h.status === 'error') ? (
+                    <span className="text-destructive"> · {helpers.filter((h) => h.status === 'error').length} failed</span>
+                  ) : null}
+                </span>
+                {helpers.some((h) => !helperBusy(h)) && (
+                  <div className="flex items-center gap-1">
+                    {helpers.some((h) => h.status === 'error') && (
+                      <Button variant="ghost" size="sm" className="h-6 px-2 text-xs hover:text-destructive" onClick={() => void removeHelpersBatch({ cleanup: 'failed' })}>
+                        Clear failed
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" className="h-6 px-2 text-xs hover:text-destructive" onClick={() => void removeHelpersBatch({ cleanup: 'finished' })}>
+                      Clear finished
+                    </Button>
+                  </div>
+                )}
+              </div>
+              {helpers.some((c) => helperBusy(c)) && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">Running</p>
+                  <ul className="space-y-1.5">{helpers.filter((c) => helperBusy(c)).map(helperRow)}</ul>
+                </div>
+              )}
+              {helpers.some((c) => !helperBusy(c) && !c.closed) && (
+                <div className="space-y-1.5">
+                  {helpers.some(helperBusy) && <p className="text-xs font-medium text-muted-foreground">Finished</p>}
+                  <ul className="space-y-1.5">{helpers.filter((c) => !helperBusy(c) && !c.closed).map(helperRow)}</ul>
+                </div>
+              )}
+              {helpers.some((c) => !helperBusy(c) && c.closed) && (
                 <details>
-                  <summary className="cursor-pointer py-1 text-xs text-muted-foreground select-none">Closed by the agent ({helpers.filter((c) => c.closed).length})</summary>
-                  <ul className="space-y-1 opacity-70">{helpers.filter((c) => c.closed).map(helperRow)}</ul>
+                  <summary className="cursor-pointer py-1 text-xs text-muted-foreground select-none">Closed by the agent ({helpers.filter((c) => !helperBusy(c) && c.closed).length})</summary>
+                  <ul className="space-y-1.5 pt-1 opacity-75">{helpers.filter((c) => !helperBusy(c) && c.closed).map(helperRow)}</ul>
                 </details>
               )}
             </>
@@ -426,6 +622,14 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
               <dd className="font-medium tabular-nums">
                 {total === undefined ? '–' : fmtUsd(total)} · {calls.length} step{calls.length === 1 ? '' : 's'}
               </dd>
+              <dt className="text-muted-foreground">Cache</dt>
+              <dd className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+                <span>
+                  {overallHit === undefined ? '–' : `${fmtPct(overallHit)} hit`}
+                  {totalSaved !== undefined && totalSaved > 0 && <span className="text-emerald-600 dark:text-emerald-400"> · saved {fmtUsd(totalSaved)}</span>}
+                </span>
+                <CacheWarmthBadge providerKind={cacheProvider?.kind} lastAt={latestCache?.at} hasCached={totalCached > 0} />
+              </dd>
               <dt className="text-muted-foreground">Limits</dt>
               <dd className="tabular-nums">
                 {limits.maxSteps || 'No'} step limit · {limits.maxTokens ? fmt(limits.maxTokens) : 'no'} token limit{limits.maxUsd ? ` · $${limits.maxUsd}` : ''}
@@ -435,6 +639,14 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
                 {approvalMeta(limits.approval).title}
               </dd>
             </dl>
+            {latestCache?.dropped && (
+              <div role="status" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <span>
+                  Prefix cache dropped on the latest step ({fmtPct(cacheHitRate(latestCache.prompt, latestCache.cached) ?? 0)} hit). Context pruning, prompt edits, or gateway key rotation can reset the cache.
+                </span>
+              </div>
+            )}
             <table className="w-full text-xs tabular-nums">
               <thead className="text-muted-foreground">
                 <tr>
@@ -448,11 +660,28 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
               <tbody>
                 {replies.map((r, n) => {
                   const cost = costs[n];
+                  const b = r.stats?.billed;
+                  const hit = b ? cacheHitRate(b.prompt, b.cached) : undefined;
+                  const dropped = !!r.stats?.lastCache?.dropped;
                   return (
                     <tr key={r.id} className="border-t">
                       <td className="py-1">{n + 1}</td>
                       <td className="text-right">{r.calls.length}</td>
-                      <td className="text-right">{r.stats?.billed ? `${fmt(r.stats.billed.prompt)} (${fmt(r.stats.billed.cached)})` : '–'}</td>
+                      <td
+                        className="text-right"
+                        title={b ? `${fmt(b.cached)} cached of ${fmt(b.prompt)} input tokens${dropped ? ' · cache dropped on latest step' : ''}` : undefined}
+                      >
+                        {b ? (
+                          <>
+                            {fmt(b.prompt)}{' '}
+                            <span className={cn(dropped ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>
+                              ({fmtPct(hit ?? 0)})
+                            </span>
+                          </>
+                        ) : (
+                          '–'
+                        )}
+                      </td>
                       <td className="text-right">{r.stats?.completionTokens ? fmt(r.stats.completionTokens) : '–'}</td>
                       <td className="text-right">{cost === undefined ? '–' : fmtUsd(cost)}</td>
                     </tr>

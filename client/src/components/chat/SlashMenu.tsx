@@ -4,8 +4,8 @@ import { BadgeCheck, Bug, FilePen, Footprints, Globe, GraduationCap, Lightbulb, 
 import type { Skill } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
-// Built-in slash commands; only offered at the start of the message. notebook: only in a notebook's chats; agent: only
-// in agent chats (the server sends them as instructions: agent/commands.ts).
+// Built-in slash commands; offered at the start of a message or after whitespace. notebook: only in a notebook's
+// chats; agent: only in agent chats (the server sends them as instructions: agent/commands.ts).
 export const COMMANDS: { name: string; description: string; icon: typeof Minimize2; notebook?: boolean; agent?: boolean }[] = [
   { name: 'compact', description: 'Summarize the chat so far and delete the messages it replaces (add instructions after it)', icon: Minimize2 },
   { name: 'tutor', description: "Be taught a topic from this notebook's sources, one question at a time (add the topic after it)", icon: GraduationCap, notebook: true },
@@ -67,7 +67,7 @@ export default function SlashMenu({ options, active, skills, below, onHover, onP
       ))}
       {skills && !options.length && (
         <div className="px-2 py-2 text-sm text-muted-foreground">
-          {skills.length > 0 ? 'No matching skills.' : 'No skills available here.'}{' '}
+          {skills.length > 0 ? 'No matching commands or skills.' : 'No skills available here.'}{' '}
           <button className="text-primary underline-offset-4 hover:underline" onMouseDown={(e) => e.preventDefault()} onClick={() => navigate('/tools/skills')}>
             Manage skills
           </button>

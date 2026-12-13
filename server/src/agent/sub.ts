@@ -6,7 +6,7 @@ import { fn } from '../chat/projects.ts';
 import type { PendingCall } from '../chat/stream.ts';
 import { PLAN_KEY, approvalKey, isAlwaysAllowed, runTool, type Decision, type Entry, type ToolCall, type ToolResult, type Toolset } from '../tools/index.ts';
 import { estTokens } from '../chat/context.ts';
-import { AFTER_DROP, dropOldResults, helperBudget, inWorkspace, reminder, resolveCommandCwd, workspaceRoots, type WorkspaceRoot } from './tools.ts';
+import { AFTER_DROP, CLOUD_DROP_KEEP, dropOldResults, helperBudget, inWorkspace, reminder, resolveCommandCwd, workspaceRoots, type WorkspaceRoot } from './tools.ts';
 
 // A helper the agent gives a job to (Claude Code's Task tool, DeepSeek Harness's subagent): it works in a context of
 // its own and only its report comes back. It reads, or, when the agent asks (`mode: "write"`), runs as a scoped worker that
@@ -118,6 +118,7 @@ export interface SubUsage {
   cached: number;
   out: number;
   usd: number; // at its own model's price (0: no price known)
+  savedUsd?: number;
   last?: number; // its last request's prompt: how full its context is
 }
 export type SubRound = (
@@ -125,7 +126,13 @@ export type SubRound = (
   tools: ChatCompletionTool[],
   target?: SubTarget,
   signal?: AbortSignal, // the helper's own (its Stop), on top of the run's
-) => Promise<{ calls: PendingCall[]; text: string; thought?: object; usage?: Omit<SubUsage, 'last'> }>; // thought: sent back with the calls (history.ts thoughtOf)
+) => Promise<{
+  calls: PendingCall[];
+  text: string;
+  thought?: object;
+  usage?: Omit<SubUsage, 'last'>;
+  providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp';
+}>; // thought: sent back with the calls (history.ts thoughtOf)
 
 // A helper that reported is kept, so the agent can give it a follow-up (`continue`) with all it already read, until the
 // agent closes it (sub_agent_close).
@@ -137,6 +144,8 @@ interface Kept {
   scope: string;
   allowedScopes: string[];
   usage: SubUsage;
+  lastHit?: number;
+  providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp';
 }
 const KEEP = 8; // per chat: the oldest goes first
 const kept = new Map<string, Map<string, Kept>>(); // chat id → helper id → its conversation
@@ -291,6 +300,8 @@ export function subAgentTool(o: {
   usedIds?: Set<string>;
   chatId?: string; // where its helpers are kept for follow-ups
   jobs?: SubJobs; // run them in the background of the run (omitted: the call waits for the report)
+  cloud?: boolean;
+  defaultReadSame?: boolean;
 }): [string, Entry] {
   const props: Record<string, unknown> = {
     role: { type: 'string', description: 'A short name for this subagent by what it does, 2 to 4 words, e.g. "Price finder"' },
@@ -299,11 +310,11 @@ export function subAgentTool(o: {
       ? {
           type: 'string',
           enum: o.choices,
-          description: `Which of the subagent models the user set does this job (omitted: ${o.modelName ?? 'the main run model'}). Pick by the job: a cheaper or faster one for reading and searching, a stronger one for hard changes; the user naming one for it decides.`,
+          description: `Optional. Must be one of the exact configured subagent model IDs (${o.choices.join(', ')}), or omit to use the default (${o.modelName ?? 'the main run model'}). Never invent or pass a model outside this list.`,
         }
       : {
           type: 'string',
-          description: 'Optional. ONLY set this if the user explicitly asked to run the subagent on a specific different model (pass the requested model name/id). Omit otherwise to use the subagent model the user set (else the main run model).',
+          description: 'Optional. ONLY set this if the user explicitly asked to run the subagent on a specific different model (pass the exact requested model id). Omit otherwise to use the subagent model the user set (else the main run model).',
         },
     continue: {
       type: 'string',
@@ -312,7 +323,7 @@ export function subAgentTool(o: {
     effort: {
       type: 'string',
       enum: ['same', 'lower'],
-      description: 'Reasoning effort relative to the main run: "same" (same effort) or "lower" (one level lower). Defaults to "lower" for read-only jobs and "same" for jobs that change files.',
+      description: 'Reasoning effort relative to the main run: "same" (same effort) or "lower" (one level lower). Defaults to "same" on cloud models at standard effort or write jobs, and "lower" otherwise.',
     },
   };
   if (o.allowWrite) {
@@ -327,7 +338,7 @@ export function subAgentTool(o: {
     };
   }
   const named = o.choices?.length
-    ? ` The user set several subagent models (${o.choices.join(', ')}): choose one per job with \`model\`; when the user asks one of them (by its name) to do something, give it to a subagent on that one.`
+    ? ` Configured subagent models: ${o.choices.join(', ')} (default when \`model\` is omitted: ${o.modelName ?? 'the main run model'}). Only pass an exact ID from this list, or omit \`model\`.`
     : o.modelName
       ? ` Subagents run on ${o.modelName}: when the user asks that model (by its name) to do something, give it to a subagent.`
       : '';
@@ -379,7 +390,7 @@ export function subAgentTool(o: {
         o.jobs.add(id, role, job.then((r) => (update?.({ status: r.ok ? 'done' : 'error', result: r.text, ms: Date.now() - t0 }), r)));
         return { ok: true, running: true, text: `[subagent ${id}] ${role} is working in the background. Go on with other work meanwhile; its report comes to you as a message. When you have nothing else to do until it reports, say so in a short line and call sub_agent_wait.` };
         async function work(): Promise<ToolResult> {
-        const requestedEffort: SubEffortChoice = a.effort === 'same' || a.effort === 'lower' ? a.effort : writeMode ? 'same' : 'lower';
+        const requestedEffort: SubEffortChoice = a.effort === 'same' || a.effort === 'lower' ? a.effort : writeMode || o.defaultReadSame ? 'same' : 'lower';
         let target: SubTarget | undefined = before?.target;
         if (o.resolveTarget && !before) {
           const resolved = await o.resolveTarget({ model: requestedModel || undefined, effort: requestedEffort, writeMode });
@@ -404,7 +415,26 @@ export function subAgentTool(o: {
         const maxSteps = writeMode ? WORKER_STEPS : SUB_STEPS;
         const steps: ToolCall[] = []; // what the Helpers tab shows, without the providers' extras
         const usage: SubUsage = { prompt: 0, cached: 0, out: 0, usd: 0 }; // this job's; a follow-up's earlier ones are its own calls'
-        const show = () => update?.({ sub: { id, model: activeModel, ...(writeMode ? { mode: 'write' as const } : {}), steps, usage, window: activeContext, ...(before ? { continues: true } : {}) } });
+        let prevHit = before?.lastHit ?? 0;
+        let cacheAt: number | undefined;
+        let cacheDropped = false;
+        let subProviderKind: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | undefined =
+          before?.providerKind ?? ((target?.provider as { kind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' } | undefined)?.kind);
+        const show = () =>
+          update?.({
+            sub: {
+              id,
+              model: activeModel,
+              ...(subProviderKind ? { providerKind: subProviderKind } : {}),
+              ...(writeMode ? { mode: 'write' as const } : {}),
+              steps,
+              usage,
+              ...(cacheAt ? { cacheAt } : {}),
+              ...(cacheDropped ? { cacheDropped: true } : {}),
+              window: activeContext,
+              ...(before ? { continues: true } : {}),
+            },
+          });
         const ts = o.toolset();
         // never recursive, never ask_user/finish, nor the run's checklist; the web stays with the run, where the user
         // sees what it searches and reads (web_ tools run in parallel, but are not a helper's reading tools)
@@ -423,10 +453,12 @@ export function subAgentTool(o: {
         // until the step limit, then reported nothing (an "API mapper" of 12 files, 31 reads). It may fill most of the
         // model's context instead, and reports when that is full. A worker's changes are on disk, so it drops and goes on.
         let last = ''; // why this round must be the report: it then has only the report tool
+        const targetProv = target?.provider as { location?: string; kind?: string } | undefined;
+        const subCloud = targetProv ? targetProv.location === 'cloud' && targetProv.kind !== 'llamacpp' : !!o.cloud;
         for (let step = 1; !signal.aborted; step++) {
           if (step > maxSteps) last = 'Step limit reached';
-          else if (!writeMode && estTokens(JSON.stringify(messages)) > helperBudget(activeContext)) last = 'Your context is nearly full';
-          else if (writeMode && dropOldResults(messages, activeContext)) messages.push({ role: 'user', content: reminder(AFTER_DROP) });
+          else if (!writeMode && estTokens(JSON.stringify(messages)) > helperBudget(activeContext, subCloud)) last = 'Your context is nearly full';
+          else if (writeMode && dropOldResults(messages, activeContext, subCloud ? CLOUD_DROP_KEEP : 3, undefined, subCloud)) messages.push({ role: 'user', content: reminder(AFTER_DROP) });
           if (last) messages.push({ role: 'user', content: reminder(`${last}: call report now with everything you found or did (file paths, line numbers, the lines that matter), and say what you did not get to.`) });
           const r = await o.round(messages, last ? [REPORT] : defs, target, signal);
           if (r.usage) {
@@ -434,7 +466,15 @@ export function subAgentTool(o: {
             usage.cached += r.usage.cached;
             usage.out += r.usage.out;
             usage.usd += r.usage.usd;
+            if (r.usage.savedUsd) usage.savedUsd = (usage.savedUsd ?? 0) + r.usage.savedUsd;
             usage.last = r.usage.prompt;
+            cacheAt = Date.now();
+            if (r.usage.prompt >= 1000) {
+              const curHit = Math.min(1, r.usage.cached / r.usage.prompt);
+              cacheDropped = prevHit >= 0.5 && curHit < 0.1;
+              prevHit = curHit;
+            }
+            if (r.providerKind) subProviderKind = r.providerKind;
             show();
           }
           if (signal.aborted) break;
@@ -451,7 +491,7 @@ export function subAgentTool(o: {
             if (chat) {
               messages.push({ role: 'assistant', content: found.trim() }); // its own report, for a follow-up
               chat.delete(id); // a follow-up moves it to the newest
-              chat.set(id, { messages, target, writeMode, scope, allowedScopes, usage });
+              chat.set(id, { messages, target, writeMode, scope, allowedScopes, usage, lastHit: prevHit, providerKind: subProviderKind });
               for (const old of [...chat.keys()].slice(0, Math.max(0, chat.size - KEEP))) chat.delete(old);
             }
             return { ok: true, text: chat ? `[subagent ${id}] ${found.trim()}` : found.trim() };
@@ -587,18 +627,85 @@ export function subAgentTool(o: {
   ];
 }
 
+export function removeHelpers(chatId: string, ids: string[], opts?: { stopRunning?: boolean }) {
+  const chat = kept.get(chatId);
+  const removed: string[] = [];
+  const runningSkipped: string[] = [];
+  for (const id of ids) {
+    const isRunning = running.has(id);
+    if (isRunning && !opts?.stopRunning) {
+      runningSkipped.push(id);
+      continue;
+    }
+    if (isRunning) stopHelper(id);
+    chat?.delete(id);
+    removed.push(id);
+  }
+  return { removed, runningSkipped };
+}
+
 // The agent's tidy-up: subagents it is done with are forgotten (no follow-up any more) and fold away in the Helpers tab.
-export function subAgentCloseTool(chatId: string): [string, Entry] {
+export function subAgentCloseTool(
+  chatId: string,
+  opts?: { listHelpers?: () => { key: string; running: boolean; failed: boolean }[]; hideHelpers?: (ids: string[]) => void },
+): [string, Entry] {
   return [
     'sub_agent_close',
     {
-      def: fn('sub_agent_close', 'Close subagents you no longer need, by the ids their reports start with: they can no longer be given a follow-up, and they fold away in the Helpers list.', { ids: { type: 'array', items: { type: 'string' } } }, ['ids']),
+      def: fn(
+        'sub_agent_close',
+        'Close or remove subagents you no longer need (including old or failed ones). Pass `ids` for specific subagents, or `cleanup` ("finished", "failed", or "all") to batch clean. Refuses running subagents unless `force: true`.',
+        {
+          ids: { type: 'array', items: { type: 'string' }, description: 'Subagent IDs to close/remove (e.g. from "[subagent ab12cd34]").' },
+          cleanup: { type: 'string', enum: ['finished', 'failed', 'all'], description: 'Batch clean subagents: "finished" (completed/failed), "failed" (errored), or "all".' },
+          force: { type: 'boolean', description: 'Set true to stop and remove even if a subagent is still running.' },
+        },
+        [],
+      ),
       approvalKey: () => null,
       run: async (a) => {
-        const ids: string[] = Array.isArray(a.ids) ? a.ids.map(String) : [];
+        const rawIds: string[] = Array.isArray(a.ids) ? a.ids.map(String).map((s) => s.trim()).filter(Boolean) : [];
+        const cleanup = a.cleanup === 'finished' || a.cleanup === 'failed' || a.cleanup === 'all' ? a.cleanup : undefined;
+        const force = a.force === true || a.force === 'true';
+        if (!rawIds.length && !cleanup) return { ok: false, text: 'Provide "ids" or "cleanup" ("finished", "failed", or "all").' };
         const chat = kept.get(chatId);
-        const gone = ids.filter((x) => chat?.delete(x));
-        return { ok: true, text: gone.length ? `Closed ${gone.join(', ')}.` : 'None of them was open (closed already, or the app restarted).' };
+        const known = opts?.listHelpers?.() ?? [];
+        const knownMap = new Map(known.map((h) => [h.key, h]));
+        const targets = cleanup
+          ? known
+              .filter((h) => (cleanup === 'all' ? true : cleanup === 'failed' ? h.failed : !h.running))
+              .map((h) => h.key)
+          : rawIds;
+        const closed: string[] = [];
+        const skippedRunning: string[] = [];
+        for (const id of [...new Set(targets)]) {
+          const info = knownMap.get(id);
+          const isRunning = running.has(id) || !!info?.running;
+          if (isRunning && !force) {
+            skippedRunning.push(id);
+            continue;
+          }
+          if (isRunning) stopHelper(id);
+          const wasKept = !!chat?.delete(id);
+          if (wasKept || isRunning || info) closed.push(id);
+        }
+        if (cleanup && !opts?.listHelpers && chat) {
+          for (const id of [...chat.keys()]) {
+            if (running.has(id) && !force) {
+              if (!skippedRunning.includes(id)) skippedRunning.push(id);
+              continue;
+            }
+            if (running.has(id)) stopHelper(id);
+            chat.delete(id);
+            if (!closed.includes(id)) closed.push(id);
+          }
+        }
+        if (closed.length) opts?.hideHelpers?.(closed);
+        const parts: string[] = [];
+        if (closed.length) parts.push(`Closed ${closed.join(', ')}.`);
+        if (skippedRunning.length) parts.push(`Still running (wait for them or pass force: true): ${skippedRunning.join(', ')}.`);
+        if (!parts.length) parts.push('None of them was open (closed already, or the app restarted).');
+        return { ok: !(skippedRunning.length && !closed.length), text: parts.join(' ') };
       },
     },
   ];

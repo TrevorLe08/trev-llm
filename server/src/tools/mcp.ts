@@ -36,7 +36,7 @@ const live = new Map<string, Client>(); // connected clients, closed synchronous
 
 export const listServers = () => all<McpRow>('SELECT * FROM mcp_servers ORDER BY rowid');
 export const getServer = (id: string) => get<McpRow>('SELECT * FROM mcp_servers WHERE id = ?', id);
-export const offTools = (r: McpRow) => new Set<string>(JSON.parse(r.disabled_tools_json));
+export const offTools = (r: McpRow) => new Set<string>(JSON.parse(r.disabled_tools_json || '[]'));
 
 // ---------- OAuth sign-in (HTTP servers that answer 401, e.g. Notion's hosted MCP) ----------
 const API_PORT = Number(process.env.API_PORT ?? 7332); // same as index.ts: the server the browser comes back to

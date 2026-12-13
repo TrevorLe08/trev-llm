@@ -190,7 +190,7 @@ export async function notebookContext(
   const head = [
     `This conversation is about the user's notebook "${n.name}". Answer from its sources, the documents the user selected, before anything you know yourself, and never guess what a source says.`,
     "The passages given are search results: some may not be about the question at all. Use only what actually answers it.",
-    "When the sources do not cover the question, or cover only part of it, begin your answer with one short line that says so, in the user's language (for example: \"⚠️ Tài liệu trong notebook không đề cập đến …\"). After that line you may answer from general knowledge, saying that it does not come from the sources and without citation numbers.",
+    "When the sources do not cover the question, or cover only part of it, begin your answer with one short line that says so, in the user's language (for example: \"⚠️ The notebook sources do not cover …\"). After that line you may answer from general knowledge, saying that it does not come from the sources and without citation numbers.",
     'When the user asks for new exercises or practice problems, you may write ones that are not in the sources, on the same content and level, in other forms and situations, not an exercise of theirs with other numbers. Say in one line that they are new and not from the sources (no ⚠️ line for this) and put no citation number on the problem itself. Solve them only with the definitions, rules and notation the sources teach, citing [n] where you use one, and work out each answer before giving it.',
     // how an answer reads, unless the user or their response style asks for another form: ideas taken from how study
     // assistants that answer from documents are told to write
@@ -316,7 +316,7 @@ export function notebookTools(
       {
         def: fn(
           'source_search',
-          "Search the notebook's selected sources. Returns the passages that match best (ranked by the words, any of which may match, case and accents ignored, and by meaning when an embedding model is set) with source, page and the offset to read from. When they miss, search again with other words before saying the sources do not cover it: a synonym, a narrower term, or the term in the sources' own language (an English book does not match a Vietnamese query by its words).",
+          "Search the notebook's selected sources. Returns the passages that match best (ranked by the words, any of which may match, case and accents ignored, and by meaning when an embedding model is set) with source, page and the offset to read from. When they miss, search again with other words before saying the sources do not cover it: a synonym, a narrower term, or the term in the sources' own language (a source in one language may not match a query in another language by exact words).",
           { query: { type: 'string' } },
           ['query'],
         ),

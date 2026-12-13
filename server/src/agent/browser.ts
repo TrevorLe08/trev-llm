@@ -299,7 +299,7 @@ export function watchPage(key: string, w: (frame: Buffer | null) => void) {
 
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const NAMES = 'globalThis.__name ??= (f) => f'; // see setUp
-// The drawn pointer: the user's banana-cat arrow, 30×52 shown (a 2x picture), its tip 9 px down the picture's left edge.
+// The drawn pointer: compact banana-cat arrow, 23×31 CSS px (a 3x picture: 69×93), its black arrow tip at (2, 2).
 const CURSOR = `data:image/png;base64,${readFileSync(new URL('./cursor.png', import.meta.url)).toString('base64')}`;
 // A pointer drawn on the page that follows the mouse, so the user watching sees where the agent moves and clicks:
 // an arrow that pops in. Under <html>, not <body>: the page's text (look) does not change.
@@ -316,7 +316,7 @@ const showCursor = (s: Session) => {
       const img = document.createElement('img');
       img.src = src;
       img.alt = '';
-      img.style.cssText = 'display:block;width:30px;height:52px;max-width:none;margin:-9px 0 0;transform-origin:0 9px;filter:drop-shadow(0 2px 3px rgb(0 0 0 / .35))';
+      img.style.cssText = 'display:block;width:23px;height:31px;max-width:none;margin:-2px 0 0 -2px;transform-origin:2px 2px;filter:drop-shadow(0 1.5px 2.5px rgb(0 0 0 / .32))';
       c.append(img);
       document.documentElement.append(c);
       c.showPopover();
@@ -353,7 +353,7 @@ const think = async (s: Session, t: Thought | null) => {
       let b = c.querySelector<HTMLElement>('agent-think');
       if (!b) {
         b = document.createElement('agent-think');
-        b.style.cssText = 'position:absolute;left:28px;top:30px;display:flex;gap:8px;align-items:center;white-space:nowrap;padding:6px 12px 6px 10px;border-radius:4px 999px 999px 999px;box-shadow:0 4px 14px rgb(0 0 0 / .18);font:500 12px/1.2 system-ui,sans-serif';
+        b.style.cssText = 'position:absolute;left:20px;top:22px;display:flex;gap:8px;align-items:center;white-space:nowrap;padding:6px 12px 6px 10px;border-radius:4px 999px 999px 999px;box-shadow:0 4px 14px rgb(0 0 0 / .18);font:500 12px/1.2 system-ui,sans-serif';
         const dots = document.createElement('span');
         dots.style.cssText = 'display:flex;gap:4px;align-items:center';
         for (let i = 0; i < 3; i++) {
@@ -387,7 +387,7 @@ const press = (s: Session) =>
       if (!c) return;
       c.firstElementChild!.animate([{ scale: 1 }, { scale: 0.78 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
       const ring = document.createElement('i');
-      ring.style.cssText = 'position:absolute;left:0;top:0;width:32px;height:32px;margin:-16px;border-radius:50%;border:2px solid #18181b;background:rgb(24 24 27 / .12);box-sizing:border-box';
+      ring.style.cssText = 'position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px;border-radius:50%;border:2px solid #18181b;background:rgb(24 24 27 / .12);box-sizing:border-box';
       c.append(ring);
       ring.animate([{ transform: 'scale(.2)', opacity: 0.9 }, { transform: 'scale(1.4)', opacity: 0 }], { duration: 520, easing: 'ease-out' }).onfinish = () => ring.remove();
     })

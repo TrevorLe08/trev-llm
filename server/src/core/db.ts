@@ -107,7 +107,8 @@ CREATE TABLE IF NOT EXISTS studio_outputs (
 CREATE TABLE IF NOT EXISTS mcp_servers (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, transport TEXT NOT NULL,
   command TEXT NOT NULL DEFAULT '', args_json TEXT NOT NULL DEFAULT '[]', env_json TEXT NOT NULL DEFAULT '{}',
-  url TEXT NOT NULL DEFAULT '', headers_json TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1
+  url TEXT NOT NULL DEFAULT '', headers_json TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1,
+  oauth_json TEXT NOT NULL DEFAULT '{}', disabled_tools_json TEXT NOT NULL DEFAULT '[]', icon TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS skill_disabled (dir TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS skill_settings (
@@ -164,7 +165,7 @@ CREATE TABLE IF NOT EXISTS agent_projects (
   updated_at INTEGER NOT NULL
 );
 `);
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 7;
 export const PROVIDER_MODEL_TABLES = [
   'model_settings',
   'model_prices',
@@ -267,9 +268,21 @@ if (userVersion < 5) {
   if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'usd')) db.exec('ALTER TABLE usage_log ADD COLUMN usd REAL');
 }
 
+const hasCol = db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?');
+const ensureColumn = (table: string, col: string, definition: string) => {
+  if (!hasCol.get(table, col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${definition}`);
+};
+
 if (userVersion < 6) {
   // The Studio item a picture or a voice was made for, so its list counts what they cost too (chat/studio.ts)
-  if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('usage_log', 'studio_id')) db.exec('ALTER TABLE usage_log ADD COLUMN studio_id TEXT');
+  ensureColumn('usage_log', 'studio_id', 'TEXT');
+}
+
+if (userVersion < 7) {
+  // Older DBs that already had user_version >= 1 missed columns added later under the userVersion < 1 guard.
+  ensureColumn('mcp_servers', 'oauth_json', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn('mcp_servers', 'disabled_tools_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn('mcp_servers', 'icon', "TEXT NOT NULL DEFAULT ''");
 }
 
 if (userVersion < 3) {

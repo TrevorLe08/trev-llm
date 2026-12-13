@@ -28,3 +28,19 @@ test("subtitles follow the voice: a clip's speech from its first sound to its la
   // a pause far from where the change should be is not taken
   assert.equal(captionCues(['Một. Hai.'], [2000], [{ start: 0, end: 2000, pauses: [1900] }])[0].end, 1000);
 });
+
+test('balanced sentence splitting avoids orphan tails and ignores mid-sentence pause snapping', () => {
+  const s = 'Con trỏ pCur đứng ở đầu danh sách liên kết, sau đó di chuyển dần từng bước tới pTail để kết thúc.';
+  const pieces = captionsOf(s);
+  assert.equal(pieces.length, 2);
+  // Splits cleanly right after the comma rather than stranding 1-2 words at the end
+  assert.equal(pieces[0], 'Con trỏ pCur đứng ở đầu danh sách liên kết,');
+  assert.equal(pieces[1], 'sau đó di chuyển dần từng bước tới pTail để kết thúc.');
+
+  // Mid-sentence wrap (no comma) must NOT snap early to a pause near the end; trailing silence trims cue end
+  const noComma = 'Nếu bạn gán pCur trỏ tới pNew trước khi lưu địa chỉ nút kế tiếp thì con trỏ giữ nút sau sẽ bị mất vĩnh viễn.';
+  const cues = captionCues([noComma], [2500], [{ start: 100, end: 1200, pauses: [720] }]);
+  assert.equal(cues.length, 2);
+  assert.notEqual(cues[0].end, 720);
+  assert.equal(cues[1].end, 1450); // clipEnd = min(2500, 1200 + 250)
+});

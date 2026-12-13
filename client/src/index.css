@@ -477,6 +477,19 @@ code,
   .thinking-shimmer { animation: none; color: var(--popover-foreground); }
 }
 
+.loading-square-dot {
+  animation: loading-square-travel 1.1s linear infinite;
+}
+@keyframes loading-square-travel {
+  0%, 100% { opacity: 1; transform: scale(1.16); }
+  25% { opacity: 0.65; transform: scale(0.98); }
+  50% { opacity: 0.34; transform: scale(0.84); }
+  75% { opacity: 0.14; transform: scale(0.72); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-square-dot { animation: none; opacity: var(--static-opacity, 0.5); }
+}
+
 /* "Ultracode" by a reply's model (components/chat/ModelSwitch.tsx EffortTag): the agent's top level, in a simple
    blue-to-violet gradient that drifts gently across the word and slider bar. */
 .ultracode-text {

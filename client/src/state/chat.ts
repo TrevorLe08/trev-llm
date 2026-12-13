@@ -8,6 +8,8 @@ import { get, guard, MAX_QUEUED, set, showError, type Streaming } from '@/state/
 import { AUTO, currentProvider, loadModels, selectedModel } from '@/state/models.ts';
 import { confirmLargePaidPrompt } from '@/state/privacy.ts';
 import { askToNotify, notifyAgent } from '@/lib/notify.ts';
+import { helperName } from '@/lib/helpers.ts';
+import { toolNotifyBody } from '@/lib/tool-label.ts';
 import { toast } from 'sonner';
 import { ask } from '@/components/layout/AskDialog.tsx';
 
@@ -238,7 +240,7 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         const call = data as ToolCall;
         const prevRounds = get().streaming?.rounds ?? [];
         const existingIdx = prevRounds.findLastIndex((r) => r.calls.some((c) => c.id === call.id));
-        const isBackgroundPatch = existingIdx >= 0 && existingIdx < prevRounds.length - 1;
+        const isBackgroundPatch = (existingIdx >= 0 && existingIdx < prevRounds.length - 1) || (call.name === 'sub_agent' && get().streaming?.phase?.key === 'sub_wait');
         if (!isBackgroundPatch) clearPhase();
         // the AI started a Studio output from a notebook chat: show it in Studio now (it then polls itself until done)
         if (call.name === 'studio_create' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['studio'] });
@@ -249,6 +251,10 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         // an agent changed a notebook (a note, a source, a new notebook, a Studio item): its pages show it at once
         if (/^nb_(note|note_edit|add_source|tick|create|studio)$/.test(call.name) && call.status === 'done') for (const key of ['notebook', 'notebooks', 'studio', 'note-history']) void queryClient.invalidateQueries({ queryKey: [key] });
         const run = get().streaming?.conversationId;
+        if ((call.name === 'command_remove' || call.name === 'sub_agent_close') && call.status === 'done' && run) {
+          void queryClient.invalidateQueries({ queryKey: conversationQuery(run).queryKey });
+          void queryClient.invalidateQueries({ queryKey: [...folderKey(run), 'background'] });
+        }
         // a Trev artifact finished writing/editing: refresh its project files immediately instead of waiting for `done`
         if (['project_create_file', 'project_edit_file', 'project_replace'].includes(call.name) && call.status === 'done' && run) {
           const pid = queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.project_id;
@@ -258,7 +264,8 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         const runConv = run ? queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation : undefined;
         if ((call.status === 'pending' || pendingSub) && run && runConv?.agent_dir != null) {
           const target = pendingSub ?? call;
-          notifyAgent(`Agent needs your OK · ${runConv.title || 'New task'}`, `${target.name} ${target.args}`, { key: `ok:${target.id}`, path: `/agent/${run}` });
+          const who = pendingSub ? `[${helperName(call)}] ` : '';
+          notifyAgent(`Agent needs your OK · ${runConv.title || 'New task'}`, `${who}${toolNotifyBody(target)}`, { key: `ok:${target.id}`, path: `/agent/${run}` });
         }
         let grow = 0;
         const argsKey = `${call.id}:args`;

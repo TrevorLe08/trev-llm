@@ -1,9 +1,11 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { AlertTriangle, Sparkles, Check, ChevronLeft, ChevronRight, CircleHelp, Copy, CornerDownRight, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { askQuestions, planOf, proceedText, splitAnswers, type AskPlan, type AskQuestion } from '@/lib/ask.ts';
+import { helperName } from '@/lib/helpers.ts';
 import { PlanCard, PlanChip } from '@/components/chat/PlanCard.tsx';
 import { WAIT_LEAD, WaitLine, WaitNote } from '@/components/chat/WaitLine.tsx';
-import { useStore } from '@/state/store.ts';
+import { toggleParams, useStore } from '@/state/store.ts';
 import { deleteMessage, editAndSend, editInPlace, folderKey, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
@@ -27,7 +29,7 @@ import StudioInChat from '@/components/chat/StudioInChat.tsx';
 import { FoundInChat } from '@/components/notebooks/WebResearch.tsx';
 import CiteCheck from '@/components/chat/CiteCheck.tsx';
 import { UiOld } from '@/components/ui-intelligent/compose.ts';
-import { fmtUsd, replyCost } from '@/lib/cost.ts';
+import { cacheHitRate, fmtPct, fmtUsd, replyCost } from '@/lib/cost.ts';
 import CreatedFiles, { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
@@ -77,6 +79,7 @@ function AskAnswers({ questions, text }: { questions: AskQuestion[]; text: strin
 // askedPlan: the plan those questions came with; an answer that took it as it was shows as "Approved" with it.
 // agent: an agent run's message, whose effort goes up to Ultracode.
 export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = false }: { m: Message; isLast: boolean; asked?: AskQuestion[]; askedPlan?: AskPlan | null; agent?: boolean }) {
+  const [, setParams] = useSearchParams();
   const live = useStore((s) => (s.streaming?.id === m.id ? s.streaming : null));
   const busy = useStore((s) => !!s.streaming);
   const prices = usePrices();
@@ -125,6 +128,9 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
     return () => clearTimeout(t);
   }, [live?.rounds, live?.reasoning]);
   const tailBusy = !!tail && (tail.calls.some((c) => c.status === 'running' || c.status === 'pending') || (!!tail.reasoning && tail.thinkMs === undefined));
+  const runningSubs = live ? live.rounds.flatMap((r) => r.calls).filter((c) => c.name === 'sub_agent' && c.status === 'running') : [];
+  const subWaitPhase = live?.phase?.key === 'sub_wait' ? live.phase : null;
+  const showSubStatus = runningSubs.length > 0 || !!subWaitPhase;
   const working = !!live && !live.phase && !thinking && !tailBusy && (!!content || usedTools || !!reasoning) && (quiet || !tail?.content);
   // Tool replies: the final turn's text is the answer, shown in full; everything before it folds into the steps group.
   const lastRound = rounds?.at(-1);
@@ -157,10 +163,12 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
   if (m.role === 'summary') return <SummaryItem m={m} content={content} live={live} busy={busy} />;
 
   const cost = replyCost(m.stats, m.model, prices);
+  const cacheHit = m.stats?.billed?.cached ? cacheHitRate(m.stats.billed.prompt, m.stats.billed.cached) : undefined;
   const stats = m.stats && [
     m.stats.tokensPerSec && `${m.stats.tokensPerSec.toFixed(1)} tok/s`,
     m.stats.completionTokens && `${m.stats.completionTokens} tokens`,
     cost !== undefined && fmtUsd(cost),
+    cacheHit !== undefined && `${fmtPct(cacheHit)} cached`,
     m.stats.ttftMs !== undefined && `TTFT ${(m.stats.ttftMs / 1000).toFixed(2)}s`,
     m.stats.finishReason && `stop: ${m.stats.finishReason}`,
     m.stats.totalMs !== undefined && `total ${fmtDuration(m.stats.totalMs)}`,
@@ -196,6 +204,28 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
             </div>
           )}
           {live && <Elapsed start={live.startedAt} />}
+          {live?.spent && live.spent.prompt > 0 && (() => {
+            const liveHit = cacheHitRate(live.spent.prompt, live.spent.cached);
+            return (
+              <span
+                className={cn(
+                  'text-xs tabular-nums',
+                  live.spent.cacheDropped
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : (liveHit ?? 0) >= 0.5
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-muted-foreground',
+                )}
+                title={
+                  live.spent.cacheDropped
+                    ? `Prefix cache dropped on the latest step (${live.spent.cached.toLocaleString('en')} / ${live.spent.prompt.toLocaleString('en')} cached overall)`
+                    : `${live.spent.cached.toLocaleString('en')} cached of ${live.spent.prompt.toLocaleString('en')} input tokens so far`
+                }
+              >
+                · {fmtPct(liveHit ?? 0)} cached{live.spent.cacheDropped ? ' (dropped)' : ''}
+              </span>
+            );
+          })()}
           </div>
         )}
 
@@ -290,12 +320,26 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
                   {text}
                 </div>
               ))}
-              {live?.phase && (
+              {live?.phase && live.phase.key !== 'sub_wait' && (
                 <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground" role="status">
-                  <Spinner kind={live.phase.key === 'sub_wait' ? 'helper' : 'think'} className="size-3.5 shrink-0" />
+                  <Spinner kind="think" className="size-3.5 shrink-0" />
                   <span>{live.phase.label}</span>
                   <Elapsed start={live.phase.at} />
                 </div>
+              )}
+              {showSubStatus && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!useStore.getState().showParams) toggleParams();
+                    setParams((p) => (p.set('tab', 'helpers'), p));
+                  }}
+                  title={subWaitPhase?.label || runningSubs.map(helperName).join(', ')}
+                  className="flex w-fit cursor-pointer items-center gap-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                  role="status"
+                >
+                  <span>{runningSubs.length > 0 ? `${runningSubs.length} ${runningSubs.length === 1 ? 'task' : 'tasks'} running` : 'Waiting for background tasks…'}</span>
+                </button>
               )}
             </div>
           </UiOld.Provider>

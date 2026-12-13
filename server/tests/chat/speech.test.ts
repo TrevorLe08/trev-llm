@@ -198,7 +198,8 @@ test('voices: each model its own; speakers take turns female and male in the lan
   assert.ok(voicesFor('gemini/gemini-2.5-flash-preview-tts').some((v) => v.id === 'Kore'));
   assert.ok(voicesFor('openrouter/openai/tts-1').some((v) => v.id === 'onyx'));
   assert.deepEqual(voicesFor('nvidia/fastpitch'), []);
-  assert.deepEqual(defaultVoices('edge-tts', 3), ['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural', 'vi-VN-HoaiMyNeural']); // Vietnamese voices again, not an English one
+  assert.deepEqual(defaultVoices('edge-tts', 3, 'Vietnamese'), ['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural', 'vi-VN-HoaiMyNeural']);
+  assert.deepEqual(defaultVoices('edge-tts', 2), ['en-US-AriaNeural', 'en-US-GuyNeural']); // unspecified defaults to English
   assert.deepEqual(defaultVoices('edge-tts', 2, 'English'), ['en-US-AriaNeural', 'en-US-GuyNeural']);
   assert.deepEqual(defaultVoices('gemini/gemini-2.5-flash-preview-tts', 2), ['Kore', 'Puck']);
   assert.deepEqual(defaultVoices('nvidia/fastpitch', 2), ['', '']); // unknown voices: the model's own

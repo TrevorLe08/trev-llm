@@ -14,8 +14,8 @@ const keepSecrets = (keys: string[]) => Object.fromEntries(keys.map((k) => [k, '
 
 const bodyOf = (s: McpServer, enabled = s.enabled) =>
   s.transport === 'stdio'
-    ? { transport: 'stdio', name: s.name, command: s.command, args: s.args, env: keepSecrets(s.envKeys), enabled }
-    : { transport: 'http', name: s.name, url: s.url, headers: keepSecrets(s.headerKeys), enabled };
+    ? { transport: 'stdio', name: s.name, command: s.command, args: s.args, env: keepSecrets(s.envKeys), enabled, icon: s.icon }
+    : { transport: 'http', name: s.name, url: s.url, headers: keepSecrets(s.headerKeys), enabled, icon: s.icon };
 
 export default function ServerCard({ s, onChanged, onEdit, expanded = false }: { s: McpServer; onChanged: () => void; onEdit: () => void; expanded?: boolean }) {
   const [open, setOpen] = useState(expanded);
@@ -36,12 +36,12 @@ export default function ServerCard({ s, onChanged, onEdit, expanded = false }: {
   };
 
   return (
-    <div className="rounded-xl border bg-card shadow-xs">
+    <div className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs">
       <div className="flex items-center gap-3 p-4">
         <Plug className="size-5 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="font-medium">{s.name}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate font-medium">{s.name}</span>
             <Badge variant="secondary">{s.transport}</Badge>
             {st.state === 'ok' && <Badge variant={on ? 'success' : 'outline'}>{on === st.tools.length ? `${on} tools` : `${on} / ${st.tools.length} tools on`}</Badge>}
             {st.state === 'error' && <Badge variant="destructive">Connection error</Badge>}
@@ -87,8 +87,8 @@ export default function ServerCard({ s, onChanged, onEdit, expanded = false }: {
         <div className="border-t px-4 py-3 text-sm">
           {st.error && <pre className="mb-2 max-h-48 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap text-destructive">{st.error}</pre>}
           {st.tools.length > 0 && (
-            <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="flex-1">Tools that are off are not sent to the AI, so they take no context.</span>
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span className="min-w-0 flex-1">Tools that are off are not sent to the AI, so they take no context.</span>
               <Button variant="outline" size="sm" className="h-7" onClick={() => void setTools({ enabled: true })} disabled={on === st.tools.length}>
                 All on
               </Button>
@@ -100,10 +100,10 @@ export default function ServerCard({ s, onChanged, onEdit, expanded = false }: {
           <ul className="space-y-1.5">
             {st.tools.map((t) => (
               <li key={t.name} className="flex items-start gap-2">
-                <Switch className="mt-0.5" checked={t.enabled} onCheckedChange={(v) => void setTools({ tool: t.name, enabled: v })} aria-label={`Use ${t.name}`} />
-                <div className={cn('min-w-0', !t.enabled && 'opacity-60')}>
-                  <code className="text-xs font-semibold">{t.name}</code>
-                  {t.description && <span className="line-clamp-2 text-xs text-muted-foreground">{t.description}</span>}
+                <Switch className="mt-0.5 shrink-0" checked={t.enabled} onCheckedChange={(v) => void setTools({ tool: t.name, enabled: v })} aria-label={`Use ${t.name}`} />
+                <div className={cn('min-w-0 flex-1', !t.enabled && 'opacity-60')}>
+                  <code className="break-words text-xs font-semibold">{t.name}</code>
+                  {t.description && <span className="block line-clamp-2 break-words text-xs text-muted-foreground">{t.description}</span>}
                 </div>
               </li>
             ))}

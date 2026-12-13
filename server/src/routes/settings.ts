@@ -338,7 +338,7 @@ settings.get('/title', (_req, res) => void res.json({ choice: publicChoice(title
 
 const titleSample = async (choice: TitleChoice) => {
   try {
-    return await writeTitle(choice, 'Giải thích giúp mình định luật 2 Newton với một ví dụ.', 'Định luật 2 Newton: F = m·a. Ví dụ: đẩy xe 10 kg với lực 20 N thì xe tăng tốc 2 m/s².', { kind: 'title', explicit: true }, AbortSignal.timeout(60_000));
+    return await writeTitle(choice, "Explain Newton's second law with one example.", "Newton's second law: F = m·a. Example: pushing a 10 kg cart with 20 N accelerates it at 2 m/s².", { kind: 'title', explicit: true }, AbortSignal.timeout(60_000));
   } catch (err) {
     throw new HttpError(400, friendlyError(err, choice.model));
   }
@@ -360,7 +360,7 @@ settings.get('/decision', (_req, res) => void res.json({ choice: publicChoice(de
 
 const decisionSample = async (choice: DecisionChoice) => {
   try {
-    return await choose(choice, 'User message:\nGiúp mình sửa lỗi TypeError trong hàm Python này', NEED_ASK, NEEDS, { kind: 'decision', explicit: true }, AbortSignal.timeout(30_000));
+    return await choose(choice, 'User message:\nHelp me fix this TypeError in my Python function', NEED_ASK, NEEDS, { kind: 'decision', explicit: true }, AbortSignal.timeout(30_000));
   } catch (err) {
     throw new HttpError(400, friendlyError(err, choice.model));
   }
@@ -480,7 +480,7 @@ settings.post('/embedding/test', async (req, res) => {
   if (!c) throw new HttpError(400, 'No embedding model is in use');
   if (asked && choiceProvider(c).kind === 'llamacpp' && (c.providerId !== used?.providerId || c.model !== used?.model)) throw new HttpError(400, 'Use it first: a local embedding model is tried once it runs');
   try {
-    const [v] = await embed(c, ['Xin chào, đây là một câu thử.'], AbortSignal.timeout(120_000), { explicit: true });
+    const [v] = await embed(c, ['Hello, this is a test sentence.'], AbortSignal.timeout(120_000), { explicit: true });
     res.json({ dims: v.length });
   } catch (err) {
     throw new HttpError(400, friendlyError(err, c.model));

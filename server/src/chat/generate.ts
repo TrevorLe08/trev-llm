@@ -8,7 +8,7 @@ import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/au
 import { asksForSubagents, decideAuto, passagesAnswer, riskyCommand } from '../models/decision.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
-import { EFFORTS, capEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
+import { EFFORTS, effectiveEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter, isMisroutedProgressNote } from '../models/reasoning.ts';
 import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deniedText, isAlwaysAllowed, runTool, waitDecision, withEntries, type Entry, type Round, type ToolCall } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
@@ -23,9 +23,9 @@ import { draftOf, fileBudget, getProject, projectContext, projectTools, withProj
 import { waitPhase } from './phase.ts';
 import { checkPaidRequest, guardOf } from './paid-guard.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
-import { allMessages, attachmentsOf, getConversation, insertUser, keepOnlySummary, loadAttachments, setLeaf, view } from './store.ts';
+import { allMessages, attachmentsOf, collectConversationCommands, collectConversationHelpers, getConversation, insertUser, keepOnlySummary, loadAttachments, setLeaf, updateAgentHidden, view } from './store.ts';
 import { WAIT_LEAD, cancelWait, parkRun } from '../agent/waits.ts';
-import { readBackground } from '../agent/background.ts';
+import { jobsIn, readBackground } from '../agent/background.ts';
 import { cutOff, streamRound, type StreamedRound } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
@@ -35,7 +35,7 @@ import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT, UI_PROMPT_LAZY, uiFormatTool } from
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
 import { PLAN_COMMAND } from '../agent/commands.ts';
-import { AFTER_DROP, AGENT_SUMMARY, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, resolveCommandCwd, today, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, CLOUD_DROP_KEEP, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, resolveCommandCwd, today, topLevelFiles, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { findSourcesTool } from './web-research.ts';
 import { appAgentTools, appPrompt, appHelpTool, appLine } from '../agent/app.ts';
@@ -68,6 +68,16 @@ const commandCwd = (c: ToolCall, folders: string[] | null) => {
 };
 const AUTO_COMPACT = 0.5; // an agent task compacts the runs before it once they fill this share of its context budget
 const earlierText = (summary: string) => summary && `Earlier conversation (summary, it replaces the messages before it):\n${summary}`;
+
+const convTopLevel = new Map<string, string[]>();
+function stableTopLevel(key: string, folders: string[] | null): string[] {
+  const hit = convTopLevel.get(key);
+  if (hit) return hit;
+  const files = topLevelFiles(folders);
+  if (convTopLevel.size >= 200) convTopLevel.delete(convTopLevel.keys().next().value!);
+  convTopLevel.set(key, files);
+  return files;
+}
 
 // Drops vendor-specific thinking/signature fields when sending conversation history to a different provider.
 function stripForeign(msgs: ChatCompletionMessageParam[]): ChatCompletionMessageParam[] {
@@ -208,6 +218,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     'INSERT INTO messages (id, conversation_id, parent_id, role, model, auto, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     assistantId, conv.id, parentId, compact ? 'summary' : 'assistant', s.model, auto ? 1 : 0, Date.now(),
   );
+  const switchedProvider = !!conv.provider_id && conv.provider_id !== provider.id;
   run(
     'UPDATE conversations SET provider_id = ?, model = ?, leaf_id = ?, updated_at = ? WHERE id = ?',
     provider.id, s.model, assistantId, Date.now(), conv.id,
@@ -321,7 +332,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     cachedInfos ??= await listModels(provider).catch(() => []);
     const i = cachedInfos.find((m) => m.id === compactModel);
     const ctx = i?.loaded[0]?.contextLength ?? i?.maxContext ?? undefined;
-    if (!shouldAutoCompact({ ctx, lastUsed, lastChat, estHistory, isAgent, agentFallback: agentBudget(undefined) * AUTO_COMPACT })) return path;
+    const cloudCompact = provider.location === 'cloud' && provider.kind !== 'llamacpp';
+    if (!shouldAutoCompact({ ctx, lastUsed, lastChat, estHistory, isAgent, agentFallback: agentBudget(undefined, cloudCompact) * AUTO_COMPACT })) return path;
     send('phase', { label: `Context reached ${Math.round(AUTO_COMPACT_RATIO * 100)}%: auto-compacting earlier messages…` });
     try {
       const said = answerOnly();
@@ -487,16 +499,16 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         .map(wrapAttached);
     // an agent reads the web, unless nothing may leave this computer (local-only mode, or a local-only Trev attached)
     const web = !!agent && !localOnly;
-    // the nb_ tools and their lines are a fifth of a run's prompt: load them only when notebooks are enabled, attached,
-    // there is no folder, or the user's message explicitly refers to notebooks/study features.
+    // the nb_ tools and their lines are a fifth of a run's prompt: load them only when "My notebooks" is enabled,
+    // a notebook is attached, or the run has no folder (app-only run). Avoid keyword-triggered injection mid-chat,
+    // which wastes tokens on coding prompts mentioning "quiz"/"studio" and breaks prefix caching.
     const lastUserText = history.findLast((m) => m.role === 'user')?.content ?? '';
-    const mentionsNb = /\b(notebook|sổ tay|study plan|kế hoạch học|flashcard|quiz|studio|ôn tập)\b/i.test(lastUserText);
     const hasAnyNb = !!get('SELECT 1 FROM notebooks LIMIT 1');
-    const nbTools = !!agent && (agent.notebooks || !!conv.notebook_id || ((!hasFolders || mentionsNb) && hasAnyNb));
+    const nbTools = !!agent && (agent.notebooks || !!conv.notebook_id || (!hasFolders && hasAnyNb));
     // like the browser's: on when the task asks, or once a run of this chat used them
     const usedBefore = (re: RegExp) => history.some((m) => !!m.steps_json && re.test(m.steps_json));
     const appUse = { app: !hasFolders || APP_ASKED.test(lastUserText) || usedBefore(/"app_(overview|help)"/), skill: SKILL_ASKED.test(lastUserText) || usedBefore(/"skill_(create|write)"/) };
-    const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed').length }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
+    const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed' && i.status !== 'cancelled').length }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const subJobs = new SubJobs(); // this run's subagents working in the background
@@ -522,7 +534,14 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const subTarget = agent ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
     // the other subagent models set there: the agent picks one of them all for each job (sub_agent's `model`)
     const moreSubs = agent && !agent.subModel ? subMoreChoices().flatMap((c) => resolveAgentModel(c, conv) ?? []).filter((t) => t.provider.id !== subTarget?.provider.id || t.model !== subTarget?.model) : [];
-    const subNames = moreSubs.length ? [...(subTarget ? [subTarget.model] : []), ...moreSubs.map((t) => t.model)].map((m) => m.split('/').pop()!) : [];
+    const configuredSubs = [...(subTarget ? [subTarget] : []), ...moreSubs];
+    const modelCounts = new Map<string, number>();
+    for (const t of configuredSubs) modelCounts.set(t.model, (modelCounts.get(t.model) ?? 0) + 1);
+    const subChoices = configuredSubs.map((t) => ({
+      target: t,
+      label: (modelCounts.get(t.model) ?? 0) > 1 ? `${t.provider.name}:${t.model}` : t.model,
+    }));
+    const subNames = subChoices.map((c) => c.label);
     const subagentsAsked =
       !!agent &&
       (effort === 'ultra' ||
@@ -545,13 +564,20 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // A model on this computer gets the ```ui shapes from ui_format when it draws: its context is small and nothing is
     // billed for the extra round; a cloud model keeps them in its cached prompt, which costs it little.
     const uiLazy = !!s.ui && !compact && !agent && conv.agent_dir === null && (provider.location === 'local' || provider.kind === 'llamacpp');
+    const isCloud = provider.location === 'cloud' && provider.kind !== 'llamacpp';
+    let getCurrentRounds: () => Round[] = () => [];
+    const liveCalls = () => getCurrentRounds().flatMap((r) => r.calls);
     const toolset = withEntries(
       // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
       withTools ? await (nbChat ? buildToolset(false, invokedSkills, false, undefined, false, localOnly) : buildToolset(agent ? { approval: liveApproval, mustPlan: mustPlan, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web, localOnly)) : null,
       compact ? []
       : agent
         ? [
-            ...agentTools(folders, liveApproval, mustPlan, check),
+            ...agentTools(folders, liveApproval, mustPlan, check, {
+              listCommands: () => collectConversationCommands(conv.id, { bgJobs: hasFolders ? jobsIn(dirs) : [], excludeReplyId: assistantId, extraCalls: liveCalls() }),
+              hideCommands: (ids) => void updateAgentHidden(conv.id, 'hiddenCommands', ids),
+              cloud: isCloud,
+            }),
             screenshotTool(folders, () => info?.vision !== false, web, liveApproval), // to see the pages it made (and of the web)
             // and to click through them: when the task asks for it, or a browser was already used in this chat
             // any message of the chat: after a plan, the user's "Proceed" names no page, though the task did
@@ -564,8 +590,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               ? [
                   subAgentTool({
                     dir: dirs,
-                    modelName: subTarget?.model.split('/').pop(),
-                    choices: subNames,
+                    modelName: subTarget?.model,
+                    choices: subNames.length ? subNames : undefined,
                     toolset: () => toolset!,
                     round: (m, t, target, sig) => subRound(m, t, target, sig),
                     model: () => subTarget?.model ?? model,
@@ -577,35 +603,79 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     usedIds,
                     chatId: conv.id,
                     jobs: subJobs,
+                    cloud: isCloud,
+                    defaultReadSame: isCloud && (!effort || EFFORTS.indexOf(effort) <= EFFORTS.indexOf('high')),
                     resolveTarget: async (req) => {
-                      const picked = req.model ? matchModelInfo(req.model, moreSubs.map((t) => ({ id: t.model, loaded: [] }) as ModelInfo)) : null;
-                      const t = picked && moreSubs.find((x) => x.model === picked.id);
-                      if (t) {
-                        const list = t.provider.id === provider.id ? infos : await listModels(t.provider).catch(() => [] as ModelInfo[]);
-                        const tInfo = list?.find((i) => i.id === t.model);
-                        return { provider: t.provider, model: t.model, info: tInfo, context: tInfo?.loaded[0]?.contextLength ?? tInfo?.maxContext ?? undefined, effort: req.effort === 'lower' ? oneLower(tInfo?.reasoning, effort) : effort };
-                      }
-                      if (req.model) {
-                        const r = await resolveRequestedSubModel(req.model, provider, infos, conv, { currentModel: model, subTarget });
-                        if ('error' in r) return r;
-                        const subEffort = req.effort === 'lower' ? oneLower(r.info?.reasoning, effort) : effort;
+                      const infoFor = async (p: ProviderRow, modelId: string) => {
+                        const list = p.id === provider.id ? infos : await listModels(p).catch(() => [] as ModelInfo[]);
+                        return list?.find((i) => i.id === modelId);
+                      };
+                      if (!req.model) {
+                        const baseProvider = subTarget?.provider ?? provider;
+                        const baseModel = subTarget?.model ?? model;
+                        const baseInfo = subTarget ? subInfo : info;
+                        const subEffort = req.effort === 'lower' ? oneLower(baseInfo?.reasoning, effort) : effort;
                         return {
-                          provider: r.provider,
-                          model: r.model,
-                          info: r.info,
-                          context: r.info?.loaded[0]?.contextLength ?? r.info?.maxContext ?? undefined,
+                          provider: baseProvider,
+                          model: baseModel,
+                          info: baseInfo,
+                          context: baseInfo?.loaded[0]?.contextLength ?? baseInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
                           effort: subEffort,
                         };
                       }
-                      const baseProvider = subTarget?.provider ?? provider;
-                      const baseModel = subTarget?.model ?? model;
-                      const baseInfo = subTarget ? subInfo : info;
-                      const subEffort = req.effort === 'lower' ? oneLower(baseInfo?.reasoning, effort) : effort;
+                      if (subChoices.length > 0) {
+                        const q = req.model.trim().toLowerCase();
+                        const exact = subChoices.find((c) => c.label.toLowerCase() === q || c.target.model.toLowerCase() === q);
+                        let chosen = exact?.target;
+                        if (!chosen) {
+                          const candidateInfos: ModelInfo[] = subChoices.map((c) => ({ id: c.label, name: c.target.model, loaded: [] }));
+                          const hit = matchModelInfo(req.model, candidateInfos, subTarget ? [subTarget.model] : []);
+                          chosen = hit ? subChoices.find((c) => c.label === hit.id)?.target : undefined;
+                        }
+                        if (chosen) {
+                          const tInfo = await infoFor(chosen.provider, chosen.model);
+                          return {
+                            provider: chosen.provider,
+                            model: chosen.model,
+                            info: tInfo,
+                            context: tInfo?.loaded[0]?.contextLength ?? tInfo?.maxContext ?? undefined,
+                            effort: req.effort === 'lower' ? oneLower(tInfo?.reasoning, effort) : effort,
+                          };
+                        }
+                        if (!subTarget && matchModelInfo(req.model, [{ id: model, name: info?.name, loaded: [] }])) {
+                          const subEffort = req.effort === 'lower' ? oneLower(info?.reasoning, effort) : effort;
+                          return {
+                            provider,
+                            model,
+                            info,
+                            context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
+                            effort: subEffort,
+                          };
+                        }
+                        const allowedLabels = subChoices.map((c) => c.label);
+                        if (!subTarget && !allowedLabels.includes(model)) allowedLabels.unshift(model);
+                        return {
+                          error: `Model "${req.model}" is not in the configured subagent models (${allowedLabels.join(', ')}). Pick one of those exact models or omit "model" to use the default.`,
+                        };
+                      }
+                      if (matchModelInfo(req.model, [{ id: model, name: info?.name, loaded: [] }])) {
+                        const subEffort = req.effort === 'lower' ? oneLower(info?.reasoning, effort) : effort;
+                        return {
+                          provider,
+                          model,
+                          info,
+                          context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
+                          effort: subEffort,
+                        };
+                      }
+                      const r = await resolveRequestedSubModel(req.model, provider, infos, conv, { currentModel: model, subTarget });
+                      if ('error' in r) return r;
+                      const subEffort = req.effort === 'lower' ? oneLower(r.info?.reasoning, effort) : effort;
                       return {
-                        provider: baseProvider,
-                        model: baseModel,
-                        info: baseInfo,
-                        context: baseInfo?.loaded[0]?.contextLength ?? baseInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
+                        provider: r.provider,
+                        model: r.model,
+                        info: r.info,
+                        context: r.info?.loaded[0]?.contextLength ?? r.info?.maxContext ?? undefined,
                         effort: subEffort,
                       };
                     },
@@ -618,7 +688,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     },
                     risky: (command, cwd) => riskyCommand(command, conv, ac.signal, cwd),
                   }),
-                  subAgentCloseTool(conv.id),
+                  subAgentCloseTool(conv.id, {
+                    listHelpers: () => collectConversationHelpers(conv.id, { excludeReplyId: assistantId, extraCalls: liveCalls() }),
+                    hideHelpers: (ids) => void updateAgentHidden(conv.id, 'hiddenHelpers', ids),
+                  }),
                   subAgentWaitTool(subJobs, (sig) => waitForSubagents(sig)),
                 ]
               : []),
@@ -652,7 +725,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // thinking goes back only where tools are on (DeepSeek ignores it otherwise) and the provider accepts it
     // (OpenAI/strict gateways like Groq, Mistral, xAI, NIM refuse it, and Claude/Gemini send their own parts in `extra`)
     const thoughts = useTools && sendAssistantThoughts(provider);
-    const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id, thoughts, !!agent);
+    const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id, thoughts, !!agent, { currentId: provider.id, switched: switchedProvider, keepFullTools: isCloud && !!agent });
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
     const ui = s.ui && !compact && conv.agent_dir === null;
@@ -667,8 +740,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // the run's notes to the user (AgentOptions.notes): cloud models only, never one on this computer (Ollama, llama.cpp)
     const notes = !!agent?.notes && provider.location !== 'local' && provider.kind !== 'llamacpp';
     const nbNote = nbTools ? notebooksPrompt(agent.notebooks) : hasAnyNb ? 'Turn on "My notebooks" on the Agent page if a task needs your notebooks.' : NO_NOTEBOOKS;
+    const topKey = `${conv.id}:${dirs.join('|')}`;
     const { core: agentText, context: agentContext } = agent
-      ? agentParts(folders, [attached(), worktreeNote(conv.agent_worktrees), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), notes)
+      ? agentParts(folders, [attached(), worktreeNote(conv.agent_worktrees), appPrompt(appUse), web && WEB_PROMPT, nbNote, effort === 'ultra' && ULTRA_PROMPT + (hasFolders ? ULTRA_SPLIT : '')].filter(Boolean).join('\n'), notes, hasFolders && isCloud ? stableTopLevel(topKey, folders) : undefined)
       : { core: '', context: '' };
     const uiGuideText = [ui ? (uiLazy ? UI_PROMPT_LAZY : UI_PROMPT) : '', ui ? (conv.notebook_id ? UI_NOTEBOOK : conv.project_id ? UI_PROJECT : '') : ''].filter(Boolean).join('\n\n');
     const userProfileText = aboutUser(s.user);
@@ -755,14 +829,28 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const splitter = new ThinkSplitter();
     const t0 = Date.now();
     const rounds: Round[] = [{ content: '', calls: [] }];
+    getCurrentRounds = () => rounds;
     let reasoning = '';
     let ttft: number | undefined;
     let usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined; // of the latest round
     let completionTokens = 0;
     const billed = { prompt: 0, cached: 0 }; // over all rounds: each one sends the prompt again
     let usd = 0; // over all rounds, each at its own model's price
+    let savedUsd = 0; // USD saved by prompt caching across all rounds
+    let lastMain: { prompt: number; cached: number; at: number } | undefined; // main provider's latest completed round (excludes subagents)
+    let prevMainHit = 0; // previous main-round cache hit ratio (for sharp-drop detection)
+    let cacheDropped = false;
     // the run's tokens and cost so far, for the run panel while it works
-    const spent = () => send('spent', { prompt: billed.prompt, cached: billed.cached, out: completionTokens, usd });
+    const spent = () =>
+      send('spent', {
+        prompt: billed.prompt,
+        cached: billed.cached,
+        out: completionTokens,
+        usd,
+        ...(savedUsd > 0 && { savedUsd }),
+        ...(lastMain && { lastPrompt: lastMain.prompt, lastCached: lastMain.cached, at: lastMain.at }),
+        ...(cacheDropped && { cacheDropped: true }),
+      });
     let genMs = 0; // time spent streaming, excluding time waiting on tools/approvals
     let finish: string | null = null;
     let cut: ReturnType<typeof cutOff>; // how the last round ended, when not normally
@@ -828,7 +916,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       saveCfg(cfg);
       run('UPDATE messages SET model = ? WHERE id = ?', m, assistantId);
       // with the level it answers at, as that model takes it: the reply shows it while it streams (Auto effort included)
-      send('model', { id: assistantId, model: m, effort: effort === 'ultra' ? effort : capEffort(infos?.find((i) => i.id === m)?.reasoning, effort) });
+      send('model', { id: assistantId, model: m, effort: effectiveEffort(infos?.find((i) => i.id === m), effort, provider.kind) });
     };
 
     let stopPhase = () => {};
@@ -882,6 +970,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         let nudges = 0; // agent rounds in a row without a tool call
         let summarizedAt = -Infinity; // the step at which a long agent run was last replaced by its summary
         let todoNudgedAt = 0; // rounds when the agent was last reminded of its checklist
+        let warnedEffort = false;
         const repeats = new Map<string, { text: string; n: number }>(); // each canonical call: its normalized result, and how often in a row it came
         const failStreaks = new Map<string, number>(); // consecutive failures per tool name
         const recentWindow: { sig: string; norm: string }[] = []; // sliding window to catch A -> B -> A -> B cycles
@@ -895,8 +984,15 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const p = priceOf(pid, m, fallbackInfo);
           return p && u ? ((u.prompt_tokens - (u.cached ?? 0)) * p.input + (u.cached ?? 0) * (p.cached ?? p.input) + u.completion_tokens * p.output) / 1e6 : 0;
         };
+        const savedOf = (u: typeof usage, pid: string, m: string, fallbackInfo?: ModelInfo) => {
+          const p = priceOf(pid, m, fallbackInfo);
+          if (!p || !u?.cached || p.cached == null || p.cached >= p.input) return 0;
+          const cached = Math.min(u.cached, u.prompt_tokens);
+          return (cached * (p.input - p.cached)) / 1e6;
+        };
         trackNbUsage = (u, pid, m) => {
           usd += costOf(u, pid, m);
+          savedUsd += savedOf(u, pid, m);
           billed.prompt += u?.prompt_tokens ?? 0;
           billed.cached += u?.cached ?? 0;
           completionTokens += u?.completion_tokens ?? 0;
@@ -925,13 +1021,21 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const { text, thought } = said.done();
           if (!r) return { calls: [], text: '' };
           const cost = costOf(r.usage, subProvider.id, subModel, subTargetInfo);
+          const saved = savedOf(r.usage, subProvider.id, subModel, subTargetInfo);
           usd += cost;
+          savedUsd += saved;
           billed.prompt += r.usage?.prompt_tokens ?? 0;
           billed.cached += r.usage?.cached ?? 0;
           completionTokens += r.usage?.completion_tokens ?? 0;
           spent();
-          const u = r.usage && { prompt: r.usage.prompt_tokens, cached: r.usage.cached ?? 0, out: r.usage.completion_tokens, usd: cost };
-          return { calls: r.calls, text, thought: thoughtOf({ reasoning: thought }, subThoughts), usage: u };
+          const u = r.usage && {
+            prompt: r.usage.prompt_tokens,
+            cached: r.usage.cached ?? 0,
+            out: r.usage.completion_tokens,
+            usd: cost,
+            ...(saved > 0 && { savedUsd: saved }),
+          };
+          return { calls: r.calls, text, thought: thoughtOf({ reasoning: thought }, subThoughts), usage: u, providerKind: subProvider.kind };
         };
         if (agent?.maxUsd) {
           const checked = new Set<string>();
@@ -970,13 +1074,14 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           if (agentText) {
             // a long run: old tool results go first; when that is not enough (nothing left to drop), the run so far is summarized, once
             const context = info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined;
-            if (dropOldResults(apiMessages, context, 3, usage?.prompt_tokens)) {
+            const dropKeep = isCloud || (context !== undefined && context >= 128_000) ? CLOUD_DROP_KEEP : 3;
+            if (dropOldResults(apiMessages, context, dropKeep, usage?.prompt_tokens, isCloud)) {
               apiMessages.push({ role: 'user', content: reminder(AFTER_DROP) });
               check.known?.clear(); // a file read before may have gone with them: it is read again before being replaced whole
               reshaped = true;
               known = undefined;
             }
-            else if (step - summarizedAt > RESUMMARIZE && (usage?.prompt_tokens ?? 0) > agentBudget(context)) {
+            else if (step - summarizedAt > RESUMMARIZE && (usage?.prompt_tokens ?? 0) > agentBudget(context, isCloud)) {
               summarizedAt = step;
               send('phase', { label: 'The run got too long: summarizing the work so far…' });
               const said = answerOnly();
@@ -1031,10 +1136,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const stepProvider = planRound && planTarget ? planTarget.provider : provider;
           const stepModel = planRound && planTarget ? planTarget.model : model;
           const stepInfo = stepProvider.id === provider.id && stepModel === model ? info : (stepProvider.id === provider.id ? infos : planInfos)?.find((i) => i.id === stepModel);
-          // Layer 6: the steps between plans (a read, a command, the next edit) think one level less than the one picked;
-          // planning rounds and the final answer at a limit think in full. At Ultracode DeepSeek thought a page on every
-          // step, even over a plain "never mind".
-          const stepEffort = agent && !planRound && !wrapUp ? oneLower(stepInfo?.reasoning, effort) : effort;
+          // Layer 6: on local models, intermediate steps think one level less than the picked effort to save latency;
+          // cloud models keep the full picked effort on every step.
+          const stepIsLocal = stepProvider.location === 'local' || stepProvider.kind === 'llamacpp';
+          const stepEffort = agent && !planRound && !wrapUp && stepIsLocal ? oneLower(stepInfo?.reasoning, effort) : effort;
           failingProvider = stepProvider;
           failing = stepModel;
           liveContext(known ? Math.round(known.prompt + estMessages(apiMessages.slice(known.len))) : undefined, undefined, true);
@@ -1091,6 +1196,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             }
           }
           usage = streamed.usage;
+          if (streamed.loweredEffort && !warnedEffort) {
+            warnedEffort = true;
+            const { requested, applied } = streamed.loweredEffort;
+            send('warning', {
+              message: `${stepProvider.name} rejected reasoning effort "${requested}" for ${stepModel}; using ${applied ? `"${applied}"` : 'provider default'} instead.`,
+            });
+          }
           if (usage?.prompt_tokens) {
             known = { prompt: usage.prompt_tokens, len: apiMessages.length };
             liveContext(usage.prompt_tokens, usage.completion_tokens);
@@ -1107,6 +1219,17 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           billed.prompt += usage?.prompt_tokens ?? 0;
           billed.cached += usage?.cached ?? 0;
           usd += costOf(usage, stepProvider.id, stepModel);
+          savedUsd += savedOf(usage, stepProvider.id, stepModel);
+          if (stepProvider.id === provider.id) {
+            const pTokens = usage?.prompt_tokens ?? 0;
+            const cTokens = usage?.cached ?? 0;
+            lastMain = { prompt: pTokens, cached: cTokens, at: Date.now() };
+            if (pTokens >= 1000) {
+              const curHit = Math.min(1, cTokens / pTokens);
+              cacheDropped = prevMainHit >= 0.5 && curHit < 0.1;
+              prevMainHit = curHit;
+            }
+          }
           spent();
 
           // The upstream (a gateway, or the model's own server) sometimes closes a stream early without an error. Ask the
@@ -1140,6 +1263,22 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               await waitForSubagents();
               if (ac.signal.aborted) break;
               continue;
+            } else if (isCloud && notes && said.trim()) {
+              const finishEntry = toolset?.entries.get('finish');
+              const gate = finishEntry ? await finishEntry.run({ summary: said }, ac.signal) : { ok: true, text: said };
+              if (!gate.ok) {
+                apiMessages.push(
+                  { role: 'assistant' as const, content: said, ...thoughtOf(rounds.at(-1)!, thoughts && stepProvider.id === provider.id) },
+                  { role: 'user', content: reminder(gate.text) },
+                );
+                rounds.push({ content: '', calls: [] });
+                send('round', {});
+                continue;
+              }
+              const extra = gate.text.startsWith(said) ? gate.text.slice(said.length) : '';
+              if (extra) add(extra, '');
+              finish = 'stop';
+              break;
             } else if (nudges < MAX_NUDGES) {
               nudges++;
               apiMessages.push(...(said ? [{ role: 'assistant' as const, content: said, ...thoughtOf(rounds.at(-1)!, thoughts && stepProvider.id === provider.id) }] : []), { role: 'user', content: reminder(NUDGE) });
@@ -1200,7 +1339,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             let key = approvalKey(toolset!, c);
             // a command the approval mode or an "Always" lets through is still asked, this once, when the decision model
             // rates it risky (models/decision.ts); never the other way round
-            if (agent && c.name === 'run_command' && commandOf(c).trim() && (!key || isAlwaysAllowed(key)) && (await riskyCommand(commandOf(c), conv, ac.signal, commandCwd(c, folders)))) {
+            if (agent && (c.name === 'run_command' || c.name === 'app_smoke_run') && commandOf(c).trim() && (!key || isAlwaysAllowed(key)) && (await riskyCommand(commandOf(c), conv, ac.signal, commandCwd(c, folders)))) {
               key = `${PLAN_KEY}risky:${c.args}`;
               c.risky = true;
             }
@@ -1285,7 +1424,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             if (error) break;
           }
           if (shown.length) apiMessages.push({ role: 'user', content: shown });
-          if (agent) pruneOldImages(apiMessages, 2);
+          if (agent) pruneOldImages(apiMessages, 2, isCloud ? 8 : 2);
           if (ac.signal.aborted || error) break;
           // the folder as this step left it, for Go back to it (a step that only read has nothing to go back to)
           if (snapped && round.calls.some((c) => !READ_ONLY_TOOL.test(c.name)))
@@ -1370,17 +1509,20 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       setLeaf(conv.id, parentId);
     } else {
       const stats = {
+        providerId: provider.id,
         context: splitContext({ ...parts, chat: chatNow() }, usage?.prompt_tokens),
         promptTokens: usage?.prompt_tokens,
         completionTokens: completionTokens || undefined,
         billed: billed.prompt ? { ...billed, provider: provider.id } : undefined, // for its cost (model prices, on the client)
         usd: usd || undefined, // each request at its own model's price: a subagent's at the subagent's, not the run model's
+        savedUsd: savedUsd || undefined,
+        ...(lastMain && { lastCache: { prompt: lastMain.prompt, cached: lastMain.cached, at: lastMain.at, ...(cacheDropped && { dropped: true }) } }),
         tokensPerSec: completionTokens && genSec > 0 ? completionTokens / genSec : undefined,
         ttftMs: ttft,
         thinkMs: rounds.reduce((n, r) => n + (r.thinkMs ?? 0), 0) || undefined,
         totalMs,
         // the level it answered at, as the model takes it (none: the model has no reasoning control), shown by its name
-        effort: effort === 'ultra' ? effort : capEffort(info?.reasoning, effort),
+        effort: effectiveEffort(info, effort, provider.kind),
         sources: (() => {
           if (!project.sources) return agentCites(content, cites);
           const checked = checkCites(content, cites);
@@ -1394,7 +1536,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         'UPDATE messages SET content = ?, reasoning = ?, stats_json = ?, steps_json = ?, attachments_json = ? WHERE id = ?',
         content, reasoning, JSON.stringify(stats), steps, JSON.stringify(created(rounds)), assistantId,
       );
-      if (compacted) keepOnlySummary(conv.id, assistantId); // the summary replaces the chat: its messages are deleted
+      if (compacted) {
+        keepOnlySummary(conv.id, assistantId); // the summary replaces the chat: its messages are deleted
+        for (const k of convTopLevel.keys()) if (k.startsWith(`${conv.id}:`)) convTopLevel.delete(k);
+      }
     }
     if (error) send('error', { message: error });
   }

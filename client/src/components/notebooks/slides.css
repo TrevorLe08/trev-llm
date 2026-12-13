@@ -32,16 +32,17 @@
 .ds .num { display: inline-flex; align-items: center; justify-content: center; width: 2.2em; height: 2.2em; border-radius: 50%; background: var(--accent); color: var(--onNum, var(--bg)); font-weight: 800; flex-shrink: 0; }
 .ds .pill { display: inline-block; padding: .2em .8em; border-radius: 1em; background: var(--soft); }
 .ds .arrow { color: var(--accent); width: 2.4em; height: 2.4em; flex-shrink: 0; }
-.ds .hl { outline: .22em solid var(--accent); outline-offset: .15em; }
+.ds .hl { border-color: var(--accent); box-shadow: inset 0 0 0 .14em var(--accent), var(--shadow); }
 .ds .flip { flex-direction: row-reverse; }
-.ds .body { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-top: 1.2em; }
+.ds .body { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 1em -.25em 0; padding: .25em; }
 .ds .slot { position: relative; overflow: hidden; background: var(--soft); }
 .ds .slot > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .ds pre.code { background: #0f172a; color: #e2e8f0; border-radius: .8em; padding: 1.1em 1.3em; line-height: 1.6; white-space: pre; overflow: hidden; }
 .ds pre.code .line { display: block; margin: 0 -1.3em; padding: 0 1.3em; }
 .ds pre.code .line.on { background: #facc1533; border-left: .25em solid #facc15; padding-left: 1.05em; }
 .ds svg.draw { overflow: visible; }
-.ds .callout { display: flex; align-items: center; gap: .7em; border-radius: .6em; padding: .45em .8em; font-size: 1.1em; background: var(--card); border: var(--cardBorder); border-left: .35em solid var(--c); color: var(--ink); }
+.ds .callout { position: relative; overflow: hidden; display: flex; align-items: center; gap: .7em; border-radius: .6em; padding: .45em .8em .45em 1.05em; font-size: 1.1em; background: var(--card); border: var(--cardBorder); color: var(--ink); }
+.ds .callout::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: .32em; background: var(--c); }
 .ds .callout .dot { display: flex; align-items: center; justify-content: center; width: 1.9em; height: 1.9em; border-radius: 50%; background: var(--c); color: #fff; flex-shrink: 0; }
 
 /* layouts */

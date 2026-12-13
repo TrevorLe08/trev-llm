@@ -33,7 +33,14 @@ let last = 0;
 // The whole tree: a dev server is a child of the shell that started it.
 function kill(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
-  if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
+  if (process.platform === 'win32') {
+    const r = spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
+    if (r.status !== 0) {
+      try {
+        child.kill();
+      } catch {}
+    }
+  }
   else {
     const pid = child.pid;
     try {
@@ -228,6 +235,46 @@ export async function stopBackground(dirs: string | string[], id: unknown) {
   for (let i = 0; i < 30 && j.code === null; i++) await sleep(100); // its close event
   const text = await readBackground(dirs, id);
   return was ? `Stopped. ${text}` : `It had already ended. ${text}`;
+}
+
+// Removes a background command from the folder list (optionally stopping a running one first).
+export async function removeBackground(dirs: string | string[], id: unknown, opts?: { stopRunning?: boolean }) {
+  const j = find(dirs, id);
+  const wasRunning = j.code === null;
+  if (wasRunning) {
+    if (!opts?.stopRunning) throw new Error(`${j.id} is still running: stop it with command_stop first or pass force: true.`);
+    kill(j.child);
+    for (let i = 0; i < 30 && j.code === null; i++) await sleep(100);
+  }
+  jobs.delete(j.id);
+  return `${wasRunning ? 'Stopped and removed' : 'Removed'} ${j.id} (${j.command}).`;
+}
+
+// Removes finished, failed, or all background commands for the folder(s).
+export async function pruneBackground(
+  dirs: string | string[],
+  filter: 'finished' | 'failed' | 'all' = 'finished',
+  opts?: { stopRunning?: boolean },
+): Promise<{ removed: string[]; skippedRunning: string[] }> {
+  const removed: string[] = [];
+  const skippedRunning: string[] = [];
+  for (const j of mine(dirs)) {
+    const isRunning = j.code === null;
+    const isFailed = j.code !== null && j.code !== 0;
+    if (filter === 'failed' && !isFailed) continue;
+    if (filter === 'finished' && isRunning) continue;
+    if (isRunning) {
+      if (!opts?.stopRunning) {
+        skippedRunning.push(j.id);
+        continue;
+      }
+      kill(j.child);
+      for (let i = 0; i < 30 && j.code === null; i++) await sleep(100);
+    }
+    jobs.delete(j.id);
+    removed.push(j.id);
+  }
+  return { removed, skippedRunning };
 }
 
 // The address a dev server says it serves on, from what it printed: the first one on this computer ("Local:

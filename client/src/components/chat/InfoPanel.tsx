@@ -5,8 +5,8 @@ import { ChevronDown, PanelRightClose, Plug, Puzzle } from 'lucide-react';
 import { toggleFold, useStore } from '@/state/store.ts';
 import { compact } from '@/state/chat.ts';
 import { useModels, usePrices, useSelectedModel } from '@/state/models.ts';
-import { conversationQuery, notebookQuery, projectQuery, skillsQuery } from '@/api/queries.ts';
-import { fmtUsd, replyCost } from '@/lib/cost.ts';
+import { conversationQuery, notebookQuery, projectQuery, providersQuery, skillsQuery } from '@/api/queries.ts';
+import { cacheHitRate, fmtPct, fmtUsd, replyCacheSaved, replyCost } from '@/lib/cost.ts';
 import type { Attachment, Message, Stats } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import { FileChip } from '@/components/chat/FileChip.tsx';
 import FileTree from '@/components/projects/FileTree.tsx';
 import FileViewer from '@/components/projects/FileViewer.tsx';
 import { useStudioSpend } from '@/components/notebooks/StudioTokens.tsx';
+import CacheWarmthBadge from '@/components/chat/CacheWarmthBadge.tsx';
 
 // A part of the panel; its heading hides or shows it, remembered like the sidebar's sections.
 function Section({ id, title, extra, children }: { id: string; title: string; extra?: ReactNode; children: ReactNode }) {
@@ -169,9 +170,21 @@ export default function InfoPanel({ conversationId, notebook: inPanel, sources: 
   const studio = useStudioSpend(notebookId ?? '', conversationId ?? '');
   // What the replies on screen cost, for those whose model has a price (Models page → its Settings)
   const prices = usePrices();
+  const { data: providers = [] } = useQuery(providersQuery);
+  const activeProviderId = useStore((s) => s.providerId);
   // the reply being written counts as it goes (the server's 'spent' after each request)
-  const liveUsd = useStore((s) => (conversationId && s.streaming?.conversationId === conversationId ? s.streaming.spent?.usd : undefined));
+  const liveSpent = useStore((s) => (conversationId && s.streaming?.conversationId === conversationId ? s.streaming.spent : undefined));
+  const liveUsd = liveSpent?.usd;
   const costs = [...messages.flatMap((m) => (m.role === 'assistant' ? (replyCost(m.stats, m.model, prices) ?? []) : [])), ...(liveUsd ? [liveUsd] : [])];
+  const chatPrompt = messages.reduce((s, m) => s + (m.role === 'assistant' ? (m.stats?.billed?.prompt ?? 0) : 0), 0) + (liveSpent?.prompt ?? 0);
+  const chatCached = messages.reduce((s, m) => s + (m.role === 'assistant' ? (m.stats?.billed?.cached ?? 0) : 0), 0) + (liveSpent?.cached ?? 0);
+  const chatHit = cacheHitRate(chatPrompt, chatCached);
+  const chatSavedSum =
+    messages.reduce((s, m) => s + (m.role === 'assistant' ? (replyCacheSaved(m.stats, m.model, prices) ?? 0) : 0), 0) + (liveSpent?.savedUsd ?? 0);
+  const latestCacheMsg = messages.findLast((m) => m.role === 'assistant' && m.stats?.lastCache);
+  const latestCacheAt = liveSpent?.at ?? latestCacheMsg?.stats?.lastCache?.at;
+  const cacheProviderId = (liveSpent ? activeProviderId : (latestCacheMsg?.stats?.providerId ?? latestCacheMsg?.stats?.billed?.provider)) || activeProviderId;
+  const cacheProvider = providers.find((p) => p.id === cacheProviderId);
 
   const sections = (
     <>
@@ -197,6 +210,15 @@ export default function InfoPanel({ conversationId, notebook: inPanel, sources: 
           <p className="text-xs text-muted-foreground">
             This chat cost <span className="font-medium text-foreground">{fmtUsd(costs.reduce((a, b) => a + b, 0))}</span> over {costs.length} priced repl{costs.length === 1 ? 'y' : 'ies'}.
           </p>
+        )}
+        {chatPrompt > 0 && (chatCached > 0 || cacheProvider?.kind === 'anthropic') && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
+            <span>
+              Cache <span className="font-medium text-foreground">{fmtPct(chatHit ?? 0)}</span> hit
+              {chatSavedSum > 0 && <span className="text-emerald-600 dark:text-emerald-400"> · saved {fmtUsd(chatSavedSum)}</span>}
+            </span>
+            <CacheWarmthBadge providerKind={cacheProvider?.kind} lastAt={latestCacheAt} hasCached={chatCached > 0} />
+          </div>
         )}
       </Section>
 

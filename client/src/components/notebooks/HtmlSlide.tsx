@@ -1,4 +1,4 @@
-import { forwardRef, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { forwardRef, Fragment, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { DynamicIcon, iconNames, type IconName } from 'lucide-react/dynamic';
 import type { SlideItem, StudioSlide } from '@/types.ts';
 import { cn } from '@/lib/utils';
@@ -504,20 +504,21 @@ function Venn({ cols }: { cols: { heading: string; items: string[] }[] }) {
 
 function Quiz({ items, code, flip }: { items: SlideItem[]; code?: string; flip: boolean }) {
   const right = (x: SlideItem) => /✓\s*$/.test(x.text || x.head);
+  const twoCols = !code && items.length >= 4;
   return (
     <div className={cn('row grow', flip && 'flip')} style={{ alignItems: 'center', gap: '1.6em' }}>
       {code && (
-        <pre className="code" style={{ flex: 1.2, fontSize: `${Math.min(1.35, 16 / Math.max(...code.split('\n').map((l) => l.length), 1) * 2.2)}em` }}>
+        <pre className="code" style={{ flex: 1.15, minWidth: 0, fontSize: `${Math.min(1.35, 16 / Math.max(...code.split('\n').map((l) => l.length), 1) * 2.2)}em` }}>
           {code}
         </pre>
       )}
-      <div className="grow" style={{ display: 'grid', gridTemplateColumns: items.length > 2 || code ? '1fr 1fr' : '1fr', gap: '.8em' }}>
+      <div className="grow" style={{ display: 'grid', gridTemplateColumns: twoCols ? '1fr 1fr' : '1fr', alignContent: 'center', gap: '.8em' }}>
         {items.map((x, i) => (
-          <div key={i} className={cn('card center', right(x) && 'hl')} style={{ padding: '1em', gap: '.6em', fontSize: '1.4em', fontWeight: 700, background: right(x) ? 'var(--soft)' : undefined }}>
-            <span className="pill" style={right(x) ? { background: 'var(--accent)', color: 'var(--onNum, var(--bg))' } : undefined}>
+          <div key={i} className={cn('card', right(x) && 'hl')} style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-start', textAlign: 'left', padding: '.85em 1.1em', gap: '.75em', fontSize: code ? '1.25em' : '1.35em', fontWeight: 700, background: right(x) ? 'var(--soft)' : undefined }}>
+            <span className="pill" style={{ flexShrink: 0, ...(right(x) ? { background: 'var(--accent)', color: 'var(--onNum, var(--bg))' } : undefined) }}>
               {'ABCD'[i]}
             </span>
-            <span>
+            <span style={{ minWidth: 0 }}>
               <T>{[x.head, x.text].filter(Boolean).join(' ')}</T>
             </span>
           </div>
@@ -529,14 +530,14 @@ function Quiz({ items, code, flip }: { items: SlideItem[]; code?: string; flip: 
 
 function Takeaways({ items }: { items: SlideItem[] }) {
   return (
-    <div className="row grow" style={{ gap: '2em', alignItems: 'flex-start', marginTop: '1em' }}>
+    <div className="row grow" style={{ gap: '1.4em', alignItems: 'flex-start', marginTop: '1em' }}>
       {items.map((x, i) => (
         <div key={i} className="grow" style={{ borderTop: '.25em solid var(--accent)', paddingTop: '.8em' }}>
           <div style={{ fontSize: '5em', fontWeight: 900, lineHeight: 1, color: 'var(--accent)' }}>{i + 1}</div>
           <p style={{ fontSize: '1.5em', lineHeight: 1.4, marginTop: '.3em' }}>
             {x.head && (
-              <b>
-                <T>{x.head}</T>{' '}
+              <b style={{ display: 'block', marginBottom: '.2em' }}>
+                <T>{x.head}</T>
               </b>
             )}
             <T>{x.text}</T>
@@ -677,31 +678,40 @@ function Body({ s, flip }: { s: StudioSlide; flip: boolean }) {
   if (b?.k === 'columns' && s.layout === 'venn') return <Venn cols={b.cols} />;
   if (b?.k === 'columns')
     return (
-      <div className="row grow" style={{ alignItems: 'center', gap: '1.4em' }}>
-        {b.cols.map((c, i) => (
-          <div key={i} className="row grow" style={{ alignItems: 'center', gap: '1.4em' }}>
-            {i > 0 && b.cols.length === 2 && (
-              <div className="center">
-                <span className="num" style={{ width: '3em', height: '3em', fontSize: '1.1em' }}>
-                  VS
-                </span>
-              </div>
-            )}
-            <div className={cn('card grow', MARK.test(c.heading) && 'hl')} style={{ padding: '1.1em 1.4em' }}>
-              <h3 style={{ fontSize: '1.7em', fontWeight: 700, marginBottom: '.5em' }}>
-                <T>{c.heading}</T>
-              </h3>
-              {c.items.map((x, k) => (
-                <p key={k} style={{ fontSize: '1.5em', lineHeight: 1.5, display: 'flex', gap: '.5em' }}>
-                  <span style={{ color: 'var(--accent)' }}>▸</span>
-                  <span>
-                    <T>{x}</T>
+      <div className="grow col" style={{ justifyContent: 'center' }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: b.cols.length === 2 ? '1fr auto 1fr' : `repeat(${b.cols.length}, 1fr)`,
+            alignItems: 'stretch',
+            gap: b.cols.length === 2 ? '1em' : '1.1em',
+          }}
+        >
+          {b.cols.map((c, i) => (
+            <Fragment key={i}>
+              {i === 1 && b.cols.length === 2 && (
+                <div className="center">
+                  <span className="num" style={{ width: '2.8em', height: '2.8em', fontSize: '1.05em' }}>
+                    VS
                   </span>
-                </p>
-              ))}
-            </div>
-          </div>
-        ))}
+                </div>
+              )}
+              <div className={cn('card', MARK.test(c.heading) && 'hl')} style={{ padding: '1em 1.25em', minWidth: 0 }}>
+                <h3 style={{ fontSize: '1.55em', fontWeight: 700, marginBottom: '.45em', lineHeight: 1.2 }}>
+                  <T>{c.heading}</T>
+                </h3>
+                {c.items.map((x, k) => (
+                  <p key={k} style={{ fontSize: '1.35em', lineHeight: 1.45, display: 'flex', gap: '.45em' }}>
+                    <span style={{ color: 'var(--accent)', flexShrink: 0 }}>▸</span>
+                    <span style={{ minWidth: 0 }}>
+                      <T>{x}</T>
+                    </span>
+                  </p>
+                ))}
+              </div>
+            </Fragment>
+          ))}
+        </div>
       </div>
     );
   if (b?.k === 'steps') {
@@ -985,17 +995,18 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
     const takeaways = s.layout === 'takeaways';
     const pics = s.layout === 'pictures' && s.body?.k === 'items' ? s.body.items.map((_, k) => (k ? (s.more?.[k - 1] ? url(k) : null) : picture)) : null;
     const side = picture && !pics && !['picture', 'cycle', 'hub', 'roadmap', 'venn', 'timeline', 'change', 'chart'].includes(s.layout ?? '');
+    const multiCol = s.body?.k === 'columns' || takeaways;
     inner = (
       <div className={cn('s', takeaways && 'inv')}>
         <div className="paper" />
         <Title s={s} big={takeaways} />
-        <div className={cn('row grow', flip && 'flip')} style={{ gap: '2em', minHeight: 0 }}>
+        <div className={cn('row grow', flip && 'flip')} style={{ gap: side && multiCol ? '1.5em' : '2em', minHeight: 0 }}>
           <Fit className="grow">
             {pics ? <Pictures items={(s.body as { items: SlideItem[] }).items} urls={pics} /> : <Body s={s} flip={flip} />}
-            {callouts}
           </Fit>
-          {side && <img src={picture} alt="" className="card" style={{ width: '40%', aspectRatio: '4 / 3', objectFit: 'cover', alignSelf: 'center', marginTop: '1.2em' }} />}
+          {side && <img src={picture} alt="" className="card" style={{ width: multiCol ? '34%' : '40%', aspectRatio: '4 / 3', objectFit: 'cover', alignSelf: 'center', marginTop: '1.2em' }} />}
         </div>
+        {callouts}
         {foot}
       </div>
     );

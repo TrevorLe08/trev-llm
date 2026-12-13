@@ -201,7 +201,7 @@ const Cells = z.object({
 // app draws its `code` and $…$ maths (client Rich), as in the other Studio views.
 const CELL_FORMAT =
   'A value is one line of Markdown: `backticks` around code (a name or keyword from code, a short line of code; never a code block); maths in LaTeX inside $…$, never bare text: ' +
-  '$f = 2 \\times 10^{9}\\,\\text{Hz}$, $T_0 = 0{,}5\\,\\text{ns}$, $2^{n}$, not 2 x 10^9 Hz, T₀ or 2^n (a Vietnamese decimal comma as {,}); inside the JSON every backslash is doubled. ' +
+  '$f = 2 \\times 10^{9}\\,\\text{Hz}$, $T_0 = 0.5\\,\\text{ns}$, $2^{n}$, not 2 x 10^9 Hz, T₀ or 2^n (use {,} for decimal commas when writing in a language that uses them); inside the JSON every backslash is doubled. ' +
   PLAIN_WORDS +
   ' "quote" stays plain words copied from the source. ';
 export const rowAsk = (question: string, cols: { name: string }[], language?: string) =>
