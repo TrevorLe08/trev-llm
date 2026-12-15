@@ -66,6 +66,8 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 
 Đây là một web app chạy trên chính máy bạn (server Node.js và trang React), mở trong cửa sổ riêng. App không tự mang theo model: bạn nối nó với model mình muốn, từ llama.cpp chạy trên GPU tới OpenAI, Gemini, Claude, OpenRouter hay cổng trung gian như 9router.
 
+> **Phát triển với sự hỗ trợ của AI:** Dự án này được thiết kế và xây dựng với phần lớn hỗ trợ lập trình từ **Claude** và **Gemini**.
+
 > AI có thể sai. Hãy dùng trích dẫn để kiểm lại, nhất là trước khi thi.
 
 <p align="right">(<a href="#readme-top">lên đầu trang</a>)</p>
@@ -74,7 +76,7 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 
 | | |
 |---|---|
-| 📚 **Notebooks** | Không gian học kiểu NotebookLM: tối đa 300 nguồn (PDF, Word, PowerPoint, Excel, text, ảnh), trả lời có trích dẫn số trang được đối chiếu với đoạn nguồn, tìm theo từ khóa và theo nghĩa, tóm tắt cả cuốn sách, tìm nguồn mới trên web hoặc trong cơ sở dữ liệu học thuật |
+| 📚 **Notebooks** | Không gian học kiểu Gemini Notebook: tối đa 300 nguồn (PDF, Word, PowerPoint, Excel, text, ảnh), trả lời có trích dẫn số trang được đối chiếu với đoạn nguồn, tìm theo từ khóa và theo nghĩa, tóm tắt cả cuốn sách, tìm nguồn mới trên web hoặc trong cơ sở dữ liệu học thuật |
 | 🔎 **Sách scan & slide** | PDF scan được đọc cục bộ bằng Tesseract native không tốn token, kèm role **Vision OCR** tuỳ chọn cho trang mờ/chữ viết tay và `source_clip` cắt/hiển thị sơ đồ, slide vẽ bằng shape ngay trong chat |
 | 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic (11 style, từ gọn tới chi tiết), slide (10 kiểu, Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng từng slide), podcast, cùng bảng so sánh và báo cáo nghiên cứu trên nhiều nguồn |
 | 🎬 **Video** | Video giảng giải có thuyết minh, xuất MP4: slide theo 10 kiểu kèm ảnh minh hoạ, một người đọc, từ Brief (~1 phút) tới Long (~9 phút), các slide chuyển cảnh mờ dần sang nhau; ffmpeg ghép ngay trên máy trong vài giây |
@@ -101,10 +103,11 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 
 ## Công nghệ
 
-- **Client:** [React 19](https://react.dev), [Vite](https://vite.dev), [Tailwind CSS v4](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com) (Radix), [TanStack Query](https://tanstack.com/query), [zustand](https://zustand.docs.pmnd.rs), font [Geist](https://vercel.com/font)
-- **Server:** [Node.js 24](https://nodejs.org) với SQLite có sẵn (`node:sqlite`, FTS5 để tìm), [Express 5](https://expressjs.com), [zod](https://zod.dev)
+- **Client:** [React 19](https://react.dev), [Vite](https://vite.dev), [Tailwind CSS v4](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com) (Radix), [TanStack Query](https://tanstack.com/query), [zustand](https://zustand.docs.pmnd.rs), [TipTap](https://tiptap.dev), [xterm.js](https://xtermjs.org), [Shiki](https://shiki.style), [KaTeX](https://katex.org), [AntV Infographic](https://github.com/antvis/Infographic), font [Geist](https://vercel.com/font)
+- **Server:** [Node.js 24](https://nodejs.org) với SQLite có sẵn (`node:sqlite`, FTS5 để tìm), [Express 5](https://expressjs.com), [zod](https://zod.dev), `@lydell/node-pty`, [Puppeteer](https://pptr.dev) (`puppeteer-core`), [Chart.js](https://www.chartjs.org), [D3](https://d3js.org)
 - **Model:** [OpenAI SDK](https://github.com/openai/openai-node), [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript), [Google Gen AI SDK](https://github.com/googleapis/js-genai), [llama.cpp](https://github.com/ggml-org/llama.cpp), [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk)
-- **Tài liệu:** [unpdf](https://github.com/unjs/unpdf) (PDF.js), [Tesseract.js](https://tesseract.projectnaptha.com), [docx](https://docx.js.org), [PptxGenJS](https://gitbrent.github.io/PptxGenJS), [PDFKit](https://pdfkit.org)
+- **Tài liệu & Media:** [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) cài trên máy, [Tesseract.js](https://tesseract.projectnaptha.com), [unpdf](https://github.com/unjs/unpdf) (PDF.js), [docx](https://docx.js.org), [PptxGenJS](https://gitbrent.github.io/PptxGenJS), [PDFKit](https://pdfkit.org) và [FFmpeg](https://ffmpeg.org) (xuất video MP4)
+- **Desktop:** [Tauri v2](https://v2.tauri.app) (Rust + bộ cài NSIS & webview gốc)
 
 <p align="right">(<a href="#readme-top">lên đầu trang</a>)</p>
 
@@ -348,11 +351,15 @@ Logo các model lấy từ [LobeHub Icons](https://github.com/lobehub/lobe-icons
 
 ## Lời cảm ơn
 
-- [llama.cpp](https://github.com/ggml-org/llama.cpp), chạy model trên GPU ở nhà
-- 9router, một địa chỉ cho nhiều model
-- [Google NotebookLM](https://notebooklm.google), ý tưởng của Notebooks và Studio
-- [Tesseract.js](https://tesseract.projectnaptha.com) và [PDF.js](https://mozilla.github.io/pdf.js)
-- [shadcn/ui](https://ui.shadcn.com) và [LobeHub Icons](https://github.com/lobehub/lobe-icons)
+- **Claude Opus 5.5**, **Claude Fable 5.2** và **Gemini 4 Neon**, vì đã hỗ trợ lập trình xuyên suốt quá trình phát triển dự án
+- [llama.cpp](https://github.com/ggml-org/llama.cpp), chạy model `.gguf` trên GPU ở nhà
+- [9Router](https://github.com/decolua/9router), một cổng chung cho nhiều model cloud
+- [Gemini Notebook](https://notebook.google/) (trước đây là NotebookLM), nguồn cảm hứng cho Notebooks và Studio
+- [Tauri](https://v2.tauri.app), cho bộ cài desktop Windows và webview gốc
+- [Model Context Protocol](https://modelcontextprotocol.io), kết nối công cụ và MCP server ngoài
+- [Tesseract OCR](https://github.com/tesseract-ocr/tesseract), [Tesseract.js](https://tesseract.projectnaptha.com) và [unpdf](https://github.com/unjs/unpdf) ([PDF.js](https://mozilla.github.io/pdf.js)) để OCR cục bộ và đọc PDF
+- [TipTap](https://tiptap.dev), [xterm.js](https://xtermjs.org), [Puppeteer](https://pptr.dev), [FFmpeg](https://ffmpeg.org) và [AntV Infographic](https://github.com/antvis/Infographic)
+- [shadcn/ui](https://ui.shadcn.com), [Lucide](https://lucide.dev), [LobeHub Icons](https://github.com/lobehub/lobe-icons) và [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
 - [Best-README-Template](https://github.com/othneildrew/Best-README-Template), bố cục của README này
 
 <p align="right">(<a href="#readme-top">lên đầu trang</a>)</p>

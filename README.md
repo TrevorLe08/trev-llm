@@ -67,6 +67,8 @@ and hand multi-step study work to an agent, with local models or the cloud model
 
 It is a web app served from your own computer (a Node.js server and a React page), opened in its own window. It comes with no model of its own: you connect the models you want, from llama.cpp on your GPU to OpenAI, Gemini, Claude, OpenRouter or a gateway such as 9router.
 
+> **Built with AI assistance:** This project is designed and maintained with heavy coding assistance from **Claude** and **Gemini**.
+
 > AI can be wrong. Use the citations to check what it says, especially before an exam.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -75,7 +77,7 @@ It is a web app served from your own computer (a Node.js server and a React page
 
 | | |
 |---|---|
-| 📚 **Notebooks** | NotebookLM-style study spaces: up to 300 sources (PDF, Word, PowerPoint, Excel, text, pictures), answers with page citations that are checked against the passages, search by keyword and by meaning, summaries of whole books, new sources found on the web or in academic databases |
+| 📚 **Notebooks** | Gemini Notebook-style study spaces: up to 300 sources (PDF, Word, PowerPoint, Excel, text, pictures), answers with page citations that are checked against the passages, search by keyword and by meaning, summaries of whole books, new sources found on the web or in academic databases |
 | 🔎 **Scanned books & slides** | Scanned PDFs are read locally with native Tesseract OCR at zero token cost, with an optional **Vision OCR** role for hard pages/handwriting and `source_clip` rendering for vector slides & flowcharts |
 | 🧠 **Studio** | Study guide (with summary, key points, FAQ and tables), flashcards, quiz (with an Extend mode that writes new problems), mind map, infographic (11 styles, Concise to Detailed), slides (10 looks, Presenter or Detailed, full-screen Present, revise one slide), podcast, and a compare table and research report across sources |
 | 🎬 **Videos** | Narrated explainer videos as MP4: slides in 10 looks with drawn pictures, one narrator, from Brief (~1 min) to Long (~9 min), each slide fading into the next; encoded on your computer by ffmpeg in seconds |
@@ -102,10 +104,11 @@ It is a web app served from your own computer (a Node.js server and a React page
 
 ## Built with
 
-- **Client:** [React 19](https://react.dev), [Vite](https://vite.dev), [Tailwind CSS v4](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com) (Radix), [TanStack Query](https://tanstack.com/query), [zustand](https://zustand.docs.pmnd.rs), the [Geist](https://vercel.com/font) font
-- **Server:** [Node.js 24](https://nodejs.org) with its built-in SQLite (`node:sqlite`, FTS5 for search), [Express 5](https://expressjs.com), [zod](https://zod.dev)
+- **Client:** [React 19](https://react.dev), [Vite](https://vite.dev), [Tailwind CSS v4](https://tailwindcss.com), [shadcn/ui](https://ui.shadcn.com) (Radix), [TanStack Query](https://tanstack.com/query), [zustand](https://zustand.docs.pmnd.rs), [TipTap](https://tiptap.dev), [xterm.js](https://xtermjs.org), [Shiki](https://shiki.style), [KaTeX](https://katex.org), [AntV Infographic](https://github.com/antvis/Infographic), the [Geist](https://vercel.com/font) font
+- **Server:** [Node.js 24](https://nodejs.org) with its built-in SQLite (`node:sqlite`, FTS5 for search), [Express 5](https://expressjs.com), [zod](https://zod.dev), `@lydell/node-pty`, [Puppeteer](https://pptr.dev) (`puppeteer-core`), [Chart.js](https://www.chartjs.org), [D3](https://d3js.org)
 - **Models:** the [OpenAI SDK](https://github.com/openai/openai-node), the [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript), the [Google Gen AI SDK](https://github.com/googleapis/js-genai), [llama.cpp](https://github.com/ggml-org/llama.cpp), the [Model Context Protocol SDK](https://github.com/modelcontextprotocol/typescript-sdk)
-- **Documents:** [unpdf](https://github.com/unjs/unpdf) (PDF.js), [Tesseract.js](https://tesseract.projectnaptha.com), [docx](https://docx.js.org), [PptxGenJS](https://gitbrent.github.io/PptxGenJS), [PDFKit](https://pdfkit.org)
+- **Documents & Media:** native [Tesseract OCR](https://github.com/tesseract-ocr/tesseract), [Tesseract.js](https://tesseract.projectnaptha.com), [unpdf](https://github.com/unjs/unpdf) (PDF.js), [docx](https://docx.js.org), [PptxGenJS](https://gitbrent.github.io/PptxGenJS), [PDFKit](https://pdfkit.org), and [FFmpeg](https://ffmpeg.org) (for MP4 video export)
+- **Desktop:** [Tauri v2](https://v2.tauri.app) (Rust + NSIS installer & native webview)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -350,11 +353,15 @@ Model logos come from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MI
 
 ## Acknowledgments
 
-- [llama.cpp](https://github.com/ggml-org/llama.cpp), for running models on a home GPU
-- 9router, one address for many models
-- [Google NotebookLM](https://notebooklm.google), the idea behind notebooks and Studio
-- [Tesseract.js](https://tesseract.projectnaptha.com) and [PDF.js](https://mozilla.github.io/pdf.js)
-- [shadcn/ui](https://ui.shadcn.com) and [LobeHub Icons](https://github.com/lobehub/lobe-icons)
+- **Claude Opus 5.5**, **Claude Fable 5.2**, and **Gemini 4 Neon**, for AI development assistance throughout the project
+- [llama.cpp](https://github.com/ggml-org/llama.cpp), for running local `.gguf` models on a home GPU
+- [9Router](https://github.com/decolua/9router), one gateway for multiple cloud models
+- [Gemini Notebook](https://notebook.google/) (formerly NotebookLM), the inspiration behind Notebooks and Studio
+- [Tauri](https://v2.tauri.app), for the Windows desktop installer and native webview
+- [Model Context Protocol](https://modelcontextprotocol.io), for connecting external tools and servers
+- [Tesseract OCR](https://github.com/tesseract-ocr/tesseract), [Tesseract.js](https://tesseract.projectnaptha.com), and [unpdf](https://github.com/unjs/unpdf) ([PDF.js](https://mozilla.github.io/pdf.js)) for local OCR and PDF reading
+- [TipTap](https://tiptap.dev), [xterm.js](https://xtermjs.org), [Puppeteer](https://pptr.dev), [FFmpeg](https://ffmpeg.org), and [AntV Infographic](https://github.com/antvis/Infographic)
+- [shadcn/ui](https://ui.shadcn.com), [Lucide](https://lucide.dev), [LobeHub Icons](https://github.com/lobehub/lobe-icons), and [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
 - [Best-README-Template](https://github.com/othneildrew/Best-README-Template), the layout of this README
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
