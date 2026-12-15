@@ -10,16 +10,16 @@ import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, effectiveEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter, isMisroutedProgressNote } from '../models/reasoning.ts';
-import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deniedText, isAlwaysAllowed, runTool, waitDecision, withEntries, type Entry, type Round, type ToolCall } from '../tools/index.ts';
+import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deniedText, isAlwaysAllowed, runTool, waitDecision, withEntries, type Entry, type Round, type ToolCall, type Toolset } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
-import { AUTO_COMPACT_RATIO, aboutUser, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
+import { AUTO_COMPACT_RATIO, aboutUser, autoCompactRatio, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
 import { videoTool } from './videos.ts';
 import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
-import { sendAssistantThoughts, vendorOf } from '../models/vendors.ts';
+import { providerCapabilities } from '../models/vendors.ts';
 import { checkCites, flagSuspectCites, getNotebook, notebookContext, notebookTools, withFound, type Cite, type NotebookPlan } from './notebooks.ts';
-import { draftOf, fileBudget, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
+import { draftOf, fileBudget, fn, getProject, projectContext, projectTools, withProjectImages } from './projects.ts';
 import { waitPhase } from './phase.ts';
 import { checkPaidRequest, guardOf } from './paid-guard.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
@@ -35,7 +35,8 @@ import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT, UI_PROMPT_LAZY, uiFormatTool } from
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
 import { PLAN_COMMAND } from '../agent/commands.ts';
-import { AFTER_DROP, AGENT_SUMMARY, CLOUD_DROP_KEEP, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, reminder, resolveCommandCwd, today, topLevelFiles, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
+import { AFTER_DROP, AGENT_SUMMARY, CLOUD_DROP_KEEP, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, readOnlyGit, reminder, resolveCommandCwd, today, topLevelFiles, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
+import { mightBlockTool, runPostToolHooks, runPreToolHooks } from '../agent/hooks.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { findSourcesTool } from './web-research.ts';
 import { appAgentTools, appPrompt, appHelpTool, appLine } from '../agent/app.ts';
@@ -122,7 +123,91 @@ const RETRY_MS = Number(process.env.AGENT_RETRY_MS ?? 2000);
 const REPEATS = 3; // the same call with the same result this many times: the model is told it goes in circles (DeepSeek Harness's repeat-tool-reminder)
 const RESUMMARIZE = 5; // steps before a long run may be summarized again: a summary that did not make it short enough is not written on every step
 // Model-facing: a tool call whose arguments stopped mid-JSON because the reply hit max_tokens.
-const PLAN_EVERY = 12; // steps between the planning rounds of a long run
+const PLAN_EVERY = 12; // steps between the planning rounds of a long run (single-model local thinking fallback)
+const MAX_REPLAN = 4; // max enter_plan_mode handbacks per reply before escalating to ask_user
+const PLAN_MODE_TOOLS = new Set(['exit_plan_mode', 'enter_plan_mode']);
+const PLAN_READ_ONLY_TOOLS = new Set([
+  'exit_plan_mode',
+  'enter_plan_mode',
+  'todo_write',
+  'finish',
+  'ask_user',
+  'ws_list',
+  'ws_read',
+  'ws_search',
+  'project_list',
+  'project_search',
+  'project_read',
+  'project_view_image',
+  'source_search',
+  'source_read',
+  'source_view_page',
+  'source_clip',
+  'nb_overview',
+  'nb_read',
+  'nb_search',
+  'nb_find_sources',
+  'app_overview',
+  'app_help',
+  'skill_read',
+  'ui_format',
+  'mcp_schema',
+  'web_search',
+  'web_fetch',
+  'browser_open',
+  'browser_snapshot',
+  'browser_find',
+  'browser_inspect',
+  'screenshot',
+  'command_output',
+  'command_wait',
+  'command_stop',
+  'command_remove',
+  'sub_agent_wait',
+  'sub_agent_close',
+]);
+
+const DUAL_PHASE_PROMPT = `# Dual-phase workflow (Plan <-> Execute)
+This run separates planning and execution between two models:
+- Plan mode (read-only, planning model):
+  - Pure questions, code reviews, or explanations needing no changes: answer directly with finish (do not call exit_plan_mode).
+  - Small settled edits or follow-ups: call exit_plan_mode right away with a concise plan.
+  - Complex tasks: investigate read-only (ws_list, ws_search, ws_read, read-only git commands, or sub_agent in mode "read"), resolve all design choices (ask_user only for real user forks), then call exit_plan_mode({ plan }) with:
+    1. Ordered steps and exact file paths ([NEW] / [MODIFY] / [DELETE]) and symbols.
+    2. Cross-file contracts (for multi-file edits): function/method signatures, parameter types and units (e.g. seconds vs progress, radians vs degrees, world vs local), execution/pipeline order, and state ownership.
+    3. Verification commands/checks and expected results.
+    4. Pitfalls and a short "Re-plan if:" list.
+  - Mutating tools (writes, edits, non-read-only commands, write subagents) are refused in plan mode. For /plan tasks awaiting user approval, present the plan via ask_user instead of exit_plan_mode.
+- Execution mode (execution model):
+  - Carry out the plan in order without re-planning, and run all specified verification checks before finish.
+  - Call enter_plan_mode({ reason }) only if the same step fails twice, a plan assumption turns out false, or a new design decision is needed.`;
+
+function planModeBlockReason(c: ToolCall, toolset: Toolset, folders: string[] | null, mustPlan: boolean): string | null {
+  if (PLAN_READ_ONLY_TOOLS.has(c.name)) return null;
+  if (c.name === 'sub_agent') {
+    let mode = 'read';
+    try {
+      const parsed = JSON.parse(c.args || '{}') as { mode?: unknown };
+      if (parsed.mode === 'write') mode = 'write';
+    } catch {
+      return null; // let sub_agent report malformed JSON
+    }
+    if (mode === 'write') {
+      return 'Refused in plan mode: write subagents are disabled while planning. Use mode "read" to investigate, or call exit_plan_mode to hand off execution.';
+    }
+    return null;
+  }
+  if (c.name === 'run_command') {
+    const cwd = commandCwd(c, folders) ?? folders?.[0] ?? '';
+    if (readOnlyGit(commandOf(c), cwd)) return null;
+    return 'Refused in plan mode: only read-only workspace tools and read-only git commands are allowed while planning. Put build, test, or shell commands in your plan and call exit_plan_mode to run them.';
+  }
+  if (c.name.startsWith('mcp__')) {
+    if (toolset.entries.get(c.name)?.readOnly === true) return null;
+    return `Refused in plan mode: mutating MCP tool "${c.name}" cannot run while planning. Finish your read-only investigation and call exit_plan_mode.`;
+  }
+  return `Refused in plan mode: "${c.name}" can change files or state. Finish your read-only investigation and call ${mustPlan ? 'ask_user (with the full plan in "plan") for user approval' : 'exit_plan_mode with the complete plan to hand off to the execution model'}.`;
+}
 const CUT_CALL = 'Your reply hit the output limit, so this call arrived cut off and was not run. Send less in one call: write the first part of a long file with ws_write, then add the rest with ws_write append: true.';
 const parses = (json: string) => {
   try {
@@ -223,6 +308,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     'UPDATE conversations SET provider_id = ?, model = ?, leaf_id = ?, updated_at = ? WHERE id = ?',
     provider.id, s.model, assistantId, Date.now(), conv.id,
   );
+  conv.provider_id = provider.id;
   let cfg = cfgFor(s.model);
   saveCfg(cfg); // what this chat was answered with, kept for reference
 
@@ -332,9 +418,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     cachedInfos ??= await listModels(provider).catch(() => []);
     const i = cachedInfos.find((m) => m.id === compactModel);
     const ctx = i?.loaded[0]?.contextLength ?? i?.maxContext ?? undefined;
+    const compactRatio = autoCompactRatio(cfgFor(compactModel).params.auto_compact_pct);
     const cloudCompact = provider.location === 'cloud' && provider.kind !== 'llamacpp';
-    if (!shouldAutoCompact({ ctx, lastUsed, lastChat, estHistory, isAgent, agentFallback: agentBudget(undefined, cloudCompact) * AUTO_COMPACT })) return path;
-    send('phase', { label: `Context reached ${Math.round(AUTO_COMPACT_RATIO * 100)}%: auto-compacting earlier messages…` });
+    if (!shouldAutoCompact({ ctx, lastUsed, lastChat, estHistory, isAgent, agentFallback: agentBudget(undefined, cloudCompact) * AUTO_COMPACT, ratio: compactRatio })) return path;
+    send('phase', { label: `Context reached ${Math.round(compactRatio * 100)}%: auto-compacting earlier messages…` });
     try {
       const said = answerOnly();
       const r = await streamRound(
@@ -529,6 +616,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       }
     };
     const planTarget = agent ? (agent.planModel ? { provider, model: agent.planModel } : resolveAgentModel(planChoice(), conv)) : null;
+    let dualPhase = false;
+    let phase: 'plan' | 'execute' = 'execute';
+    let replanCount = 0;
     // Subagents run on the per-run subModel or Models → Agent's subagent model (a cheaper one can do the work the run
     // hands out, edits too), else on the run's own model.
     const subTarget = agent ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
@@ -563,10 +653,84 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const invokedSkills = new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : [])));
     // A model on this computer gets the ```ui shapes from ui_format when it draws: its context is small and nothing is
     // billed for the extra round; a cloud model keeps them in its cached prompt, which costs it little.
-    const uiLazy = !!s.ui && !compact && !agent && conv.agent_dir === null && (provider.location === 'local' || provider.kind === 'llamacpp');
-    const isCloud = provider.location === 'cloud' && provider.kind !== 'llamacpp';
+    const caps = providerCapabilities(provider);
+    const uiLazy = !!s.ui && !compact && !agent && conv.agent_dir === null && caps.isLocal;
+    const isCloud = caps.isCloud;
     let getCurrentRounds: () => Round[] = () => [];
     const liveCalls = () => getCurrentRounds().flatMap((r) => r.calls);
+    const planModeTools = (): [string, Entry][] =>
+      agent && planTarget
+        ? [
+            [
+              'exit_plan_mode',
+              {
+                def: fn(
+                  'exit_plan_mode',
+                  'Finish read-only planning and hand off execution to the chat model. Pass the complete, ordered implementation plan.',
+                  {
+                    plan: {
+                      type: 'string',
+                      description:
+                        'Ordered implementation plan with exact file paths ([NEW]/[MODIFY]/[DELETE]), Cross-file contracts (function signatures, parameter types/units, pipeline order, state ownership) for multi-file edits, verification commands with expected outputs, pitfalls, and a short "Re-plan if:" list.',
+                    },
+                  },
+                  ['plan'],
+                ),
+                approvalKey: () => null,
+                run: async (a) => {
+                  if (!dualPhase || phase !== 'plan') {
+                    return { ok: false, text: 'Already in execution mode. Carry out the plan, or call enter_plan_mode if you need the planner to re-plan.' };
+                  }
+                  if (mustPlan) {
+                    return { ok: false, text: 'This /plan task requires user approval first. Call ask_user with the complete plan in "plan" and Proceed / Change the plan options instead of exit_plan_mode.' };
+                  }
+                  const plan = String(a.plan ?? '').trim();
+                  if (!plan) return { ok: false, text: 'plan is required: provide the complete ordered implementation plan before exiting plan mode.' };
+                  phase = 'execute';
+                  send('phase', { key: 'execute', label: `Plan ready — executing with ${model}…` });
+                  return {
+                    ok: true,
+                    text: `Plan mode is off. Handing off to the execution model (${model}) now. Carry out the plan step by step in order, run all verification checks before finish, and call enter_plan_mode only if a step fails twice, an assumption turns out wrong, or a new design decision is needed.`,
+                  };
+                },
+              },
+            ],
+            [
+              'enter_plan_mode',
+              {
+                def: fn(
+                  'enter_plan_mode',
+                  'Hand control back to the planning model when execution is blocked, a step failed twice, a plan assumption was wrong, or a new design decision is required.',
+                  {
+                    reason: {
+                      type: 'string',
+                      description: 'What has been completed and verified, what failed or changed, and what needs a planning decision.',
+                    },
+                  },
+                  ['reason'],
+                ),
+                approvalKey: () => null,
+                run: async (a) => {
+                  if (!dualPhase || phase !== 'execute') {
+                    return { ok: false, text: 'Already in plan mode. Finish investigating read-only, then call exit_plan_mode (or finish/ask_user).' };
+                  }
+                  const reason = String(a.reason ?? '').trim();
+                  if (!reason) return { ok: false, text: 'reason is required: explain what you completed, what failed or changed, and what needs re-planning.' };
+                  if (replanCount >= MAX_REPLAN) {
+                    return { ok: false, text: `Re-plan limit (${MAX_REPLAN}) reached for this run. Call ask_user to report the blocker to the user instead.` };
+                  }
+                  replanCount++;
+                  phase = 'plan';
+                  send('phase', { key: 'plan', label: `Re-planning with ${planTarget.model}…` });
+                  return {
+                    ok: true,
+                    text: `[plan review] Returned to plan mode (${planTarget.model}). Review the execution report above, inspect any needed files read-only, and call exit_plan_mode with the remaining or corrected plan (or finish if already complete and verified).`,
+                  };
+                },
+              },
+            ],
+          ]
+        : [];
     const toolset = withEntries(
       // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
       withTools ? await (nbChat ? buildToolset(false, invokedSkills, false, undefined, false, localOnly) : buildToolset(agent ? { approval: liveApproval, mustPlan: mustPlan, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web, localOnly)) : null,
@@ -578,6 +742,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               hideCommands: (ids) => void updateAgentHidden(conv.id, 'hiddenCommands', ids),
               cloud: isCloud,
             }),
+            ...planModeTools(),
             screenshotTool(folders, () => info?.vision !== false, web, liveApproval), // to see the pages it made (and of the web)
             // and to click through them: when the task asks for it, or a browser was already used in this chat
             // any message of the chat: after a plan, the user's "Proceed" names no page, though the task did
@@ -716,15 +881,20 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     );
     const useTools = !!toolset?.defs.length;
     // tools that only show a picture, left out for a model that cannot see one: known only once the model is (Auto picks
-    // it after the tools are built). A call to one anyway is still answered: "This model cannot see images".
-    const defs = () => toolset!.defs.filter((d) => info?.vision !== false || !('function' in d && SEES.has(d.function.name)));
+    // it after the tools are built). Dual-phase handoff tools are omitted when planTarget matches the chat model.
+    const defs = () =>
+      toolset!.defs.filter(
+        (d) =>
+          !('function' in d) ||
+          ((info?.vision !== false || !SEES.has(d.function.name)) && (dualPhase || !PLAN_MODE_TOOLS.has(d.function.name))),
+      );
     // Only messages after the latest /compact summary are sent; the summary goes into the system message.
     const { summary, rest } = afterSummary(history);
     const earlier = earlierText(summary);
     // The system message is built per request: with Auto, the picked model's own prompt applies.
     // thinking goes back only where tools are on (DeepSeek ignores it otherwise) and the provider accepts it
     // (OpenAI/strict gateways like Groq, Mistral, xAI, NIM refuse it, and Claude/Gemini send their own parts in `extra`)
-    const thoughts = useTools && sendAssistantThoughts(provider);
+    const thoughts = useTools && caps.sendAssistantThoughts;
     const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id, thoughts, !!agent, { currentId: provider.id, switched: switchedProvider, keepFullTools: isCloud && !!agent });
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
@@ -738,7 +908,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       return `The user's Trev (project) "${trevObj.name}" is attached: read its files with project_list, project_search and project_read.${trevInstructions ? `\nIts instructions:\n${trevInstructions}` : ''}`;
     };
     // the run's notes to the user (AgentOptions.notes): cloud models only, never one on this computer (Ollama, llama.cpp)
-    const notes = !!agent?.notes && provider.location !== 'local' && provider.kind !== 'llamacpp';
+    const notes = !!agent?.notes && caps.supportsAgentNotes;
     const nbNote = nbTools ? notebooksPrompt(agent.notebooks) : hasAnyNb ? 'Turn on "My notebooks" on the Agent page if a task needs your notebooks.' : NO_NOTEBOOKS;
     const topKey = `${conv.id}:${dirs.join('|')}`;
     const { core: agentText, context: agentContext } = agent
@@ -777,7 +947,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       const date = agent ? agentContext : `Today is ${today()}.`;
       // where it runs first (an agent's appPrompt in agentText says it): the same words each time, so cached
       const here = agent ? '' : appLine(conv.notebook_id ? 'notebook' : conv.project_id ? 'trev' : 'chat');
-      const text = [here, useTools ? TOOL_RULE : '', agentText, useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
+      const text = [here, useTools ? TOOL_RULE : '', agentText, dualPhase ? DUAL_PHASE_PROMPT : '', useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const tp = toolParts(useTools ? toolset : null);
@@ -967,6 +1137,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         }
         let wrapUp = false; // tool limit reached: one last round, tools off, to write the answer
         let limit = ''; // which limit, for the label and the model
+        dualPhase = !!agent && !!planTarget && (planTarget.provider.id !== provider.id || planTarget.model.trim() !== model.trim());
+        phase = dualPhase && !planApproved ? 'plan' : 'execute';
+        replanCount = 0;
+        let lastStepKey = '';
         let nudges = 0; // agent rounds in a row without a tool call
         let summarizedAt = -Infinity; // the step at which a long agent run was last replaced by its summary
         let todoNudgedAt = 0; // rounds when the agent was last reminded of its checklist
@@ -1005,7 +1179,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const subModel = target?.model ?? subTarget?.model ?? model; // a cheaper or faster one may do the reading
           const subTargetInfo = (target?.info as ModelInfo | undefined) ?? (subTarget ? subInfo : info);
           const subEffort = (target?.effort as Effort | undefined) ?? effort;
-          const subThoughts = sendAssistantThoughts(subProvider);
+          const subThoughts = providerCapabilities(subProvider).sendAssistantThoughts;
           const subParams = subProvider.id === provider.id && subModel === model ? cfg.params : settingsFor(subProvider.id, subModel).params;
           const r = await streamRound(
             subProvider,
@@ -1058,6 +1232,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             apiMessages.push(...midRun(said));
             rounds.at(-1)!.said = said;
             for (const text of said) send('said', { text });
+            if (dualPhase && phase === 'execute') {
+              phase = 'plan';
+              send('phase', { key: 'plan', label: `Reviewing your message with ${planTarget!.model}…` });
+            }
           }
           // reports of subagents that worked in the background while it went on
           const reports = subJobs.take();
@@ -1125,16 +1303,21 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           // when the user said something meanwhile; and every PLAN_EVERY steps of a long run, to see it still heads the right
           // way. Layer 5: a run without thinking still thinks on them; Gemma 4 E4B thinking on every round is several times slower.
           const before = rounds.at(-2)?.calls ?? [];
-          const planRound =
+          const legacyPlanRound =
             !!agent &&
             !wrapUp &&
             (step === 1 ||
               heard ||
               (step - 1) % PLAN_EVERY === 0 ||
               before.some((c) => c.status === 'error' && (!ENDS_RUN.includes(c.name) || c.name === 'finish')));
+          const inPlanPhase = dualPhase && phase === 'plan' && !wrapUp;
+          const planRound = dualPhase ? inPlanPhase : legacyPlanRound;
           const planning = planRound && effort === 'none';
-          const stepProvider = planRound && planTarget ? planTarget.provider : provider;
-          const stepModel = planRound && planTarget ? planTarget.model : model;
+          const stepProvider = inPlanPhase ? planTarget!.provider : provider;
+          const stepModel = inPlanPhase ? planTarget!.model : model;
+          const stepKey = `${stepProvider.id}:${stepModel}`;
+          if (lastStepKey && stepKey !== lastStepKey) prevMainHit = 0;
+          lastStepKey = stepKey;
           const stepInfo = stepProvider.id === provider.id && stepModel === model ? info : (stepProvider.id === provider.id ? infos : planInfos)?.find((i) => i.id === stepModel);
           // Layer 6: on local models, intermediate steps think one level less than the picked effort to save latency;
           // cloud models keep the full picked effort on every step.
@@ -1328,13 +1511,32 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           apiMessages.push({ role: 'assistant', content: round.content || null, tool_calls: toolCallParams(round.calls), ...thoughtOf(round, thoughts && stepProvider.id === provider.id) });
           const shown: ChatCompletionContentPart[] = []; // images tools opened, for a message after the results
           // a read that asks nothing: one that needs an OK is never started early with the reads before it
+          const roundPhase = phase;
           const isRead = (x: ToolCall) => {
+            if (dualPhase && roundPhase === 'plan' && planModeBlockReason(x, toolset!, folders, mustPlan)) return false;
+            if (agent && hasFolders && mightBlockTool(dirs, x.name)) return false;
             const k = toolset!.entries.get(x.name)?.parallel ? approvalKey(toolset!, x) : 'no';
             return !k || isAlwaysAllowed(k);
           };
           const early = new Map<string, ReturnType<typeof runTool>>(); // calls already started, by id
           for (const [i, c] of round.calls.entries()) {
             if (ac.signal.aborted) break;
+            const blocked = dualPhase && roundPhase === 'plan' ? planModeBlockReason(c, toolset!, folders, mustPlan) : null;
+            if (blocked) {
+              Object.assign(c, { status: 'error' as const, result: blocked, ms: 0 });
+              send('tool', c);
+              apiMessages.push({ role: 'tool', tool_call_id: c.id, content: blocked });
+              continue;
+            }
+            if (agent && hasFolders) {
+              const pre = await runPreToolHooks(dirs, c, ac.signal);
+              if (pre.blocked) {
+                Object.assign(c, { status: 'error' as const, result: pre.reason!, ms: 0 });
+                send('tool', c);
+                apiMessages.push({ role: 'tool', tool_call_id: c.id, content: pre.reason! });
+                continue;
+              }
+            }
             let toModel: string | undefined; // a background subagent's "started": its call stays running for its report
             let key = approvalKey(toolset!, c);
             // a command the approval mode or an "Always" lets through is still asked, this once, when the decision model
@@ -1389,12 +1591,17 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                 recentWindow[wLen - 3].sig === recentWindow[wLen - 1].sig &&
                 recentWindow[wLen - 3].norm === recentWindow[wLen - 1].norm &&
                 recentWindow[wLen - 4].sig !== recentWindow[wLen - 3].sig;
+              const fallbackAsk = dualPhase && roundPhase === 'execute' ? 'call enter_plan_mode to hand back to the planner, or call ask_user' : 'or call ask_user';
               if (agent && n >= REPEATS) {
-                text += `\n\n[You made this exact call ${n} times and got the same result each time. Do not make it again: take another approach, or call ask_user.]`;
+                text += `\n\n[You made this exact call ${n} times and got the same result each time. Do not make it again: take another approach, ${fallbackAsk}.]`;
               } else if (agent && streak >= REPEATS) {
-                text += `\n\n[${c.name} has failed ${streak} times in a row. Stop repeating variations: inspect the exact error, check inputs/environment, switch approach, or call ask_user.]`;
+                text += `\n\n[${c.name} has failed ${streak} times in a row. Stop repeating variations: inspect the exact error, check inputs/environment, switch approach, ${fallbackAsk}.]`;
               } else if (agent && oscillating) {
-                text += '\n\n[You are alternating between the same two calls with the same results. Break the loop: try a different approach or call ask_user.]';
+                text += `\n\n[You are alternating between the same two calls with the same results. Break the loop: try a different approach, ${fallbackAsk}.]`;
+              }
+              if (agent && hasFolders && r.ok && !r.running) {
+                const hookNote = await runPostToolHooks(dirs, c, ac.signal);
+                if (hookNote) text = `${text}\n\n${hookNote}`;
               }
               if (r.args) c.args = r.args; // todo_write's whole list in place of its move: the saved and shown call (the model's own goes on in apiMessages)
               if (r.running) toModel = text; // sub.ts patches the call with the report when it comes
@@ -1402,12 +1609,15 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               if (!r.ok && !ENDS_RUN.includes(c.name)) check.fails = (check.fails ?? 0) + 1; // finish asks what they taught (agent/tools.ts)
               if (r.ok && /^(browser_\w+|screenshot)$/.test(c.name)) check.tried = (check.tried ?? 0) + 1; // a page looked at: finish takes it as a check of the code before it
               // what a browser call left on the page, for the user to watch: not sent to the model
-              if (r.picture && !r.image) c.shot = saveUpload(`${c.name}.jpeg`, { bytes: Buffer.from(r.picture), mime: 'image/jpeg' });
+              if (r.shot) c.shot = r.shot;
+              if (r.picture && !r.image && !c.shot) c.shot = saveUpload(`${c.name}.jpeg`, { bytes: Buffer.from(r.picture), mime: 'image/jpeg' });
               if (r.pointer) c.pointer = r.pointer;
               if (r.image) {
                 shown.push({ type: 'text', text: `${c.name} result:` }, r.image);
-                const pic = /^data:(image\/[\w+.-]+);base64,(.+)$/.exec(r.image.image_url.url); // kept for the page too
-                if (pic) c.shot = saveUpload(`${c.name}.${pic[1].slice(6)}`, { bytes: Buffer.from(pic[2], 'base64'), mime: pic[1] });
+                if (!c.shot) {
+                  const pic = /^data:(image\/[\w+.-]+);base64,(.+)$/.exec(r.image.image_url.url); // kept for the page too
+                  if (pic) c.shot = saveUpload(`${c.name}.${pic[1].slice(6)}`, { bytes: Buffer.from(pic[2], 'base64'), mime: pic[1] });
+                }
               }
               if (r.file) c.file = r.file;
               const stepGuard = guardOf(stepProvider);

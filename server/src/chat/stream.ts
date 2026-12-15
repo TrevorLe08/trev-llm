@@ -4,7 +4,7 @@ import { get, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { BINDING_BETA, bindsThinking, claudeClient, finishOf, ownBlocks, toClaude, type ClaudeExtra } from '../models/anthropic.ts';
 import { GeminiTurn, googleClient, toGemini, type GeminiExtra } from '../models/gemini.ts';
 import { EFFORTS, effortRefused, lowerEffort, openaiClient, type Effort } from '../models/providers.ts';
-import { supportsStreamOptions, vendorOf } from '../models/vendors.ts';
+import { providerCapabilities } from '../models/vendors.ts';
 import { logUsage, snapshotUse, type Use } from '../core/usage.ts';
 import { estMessages, estTokens } from './context.ts';
 import { checkPaidRequest } from './paid-guard.ts';
@@ -125,6 +125,19 @@ export const cutOff = (r: StreamedRound) => (r.finish === 'length' || r.finish =
 // so a level never fails a request; the level it took is kept for that model (until the app restarts), so the next
 // request starts there instead of being refused again.
 const tookEffort = new Map<string, Effort | null>(); // provider and model -> the highest level it took (null: none at all)
+const autoOnlyToolChoice = new Set<string>(); // `${providerId}:${model}` where upstream refused non-'auto' tool_choice
+
+/** Returns true when a provider rejected `tool_choice` (e.g. Meta upstream only accepting `'auto'`). */
+export function toolChoiceRefused(err: unknown): boolean {
+  const e = err as { status?: unknown; message?: string } | null;
+  const status = typeof e?.status === 'number' ? e.status : undefined;
+  const msg = e?.message ?? (err instanceof Error ? err.message : String(err ?? ''));
+  return (status === 400 || status === 422 || status === undefined) && /tool_choice/i.test(msg) && /(only.*auto|not[\w\s]*supported|unsupported|invalid|must be|cannot be)/i.test(msg);
+}
+
+/** Clears cached tool_choice restrictions (used by unit tests). */
+export const clearToolChoiceCache = () => autoOnlyToolChoice.clear();
+
 export async function streamRound(
   provider: ProviderRow,
   body: ChatCompletionCreateParamsStreaming,
@@ -160,6 +173,9 @@ export async function streamRound(
     b = (took === null ? rest : { ...b, reasoning_effort: took }) as typeof b;
     clamped = true;
   }
+  if (autoOnlyToolChoice.has(at) && b.tool_choice && b.tool_choice !== 'auto') {
+    b = { ...b, tool_choice: 'auto' };
+  }
   for (let answered = false, lowered = false; ; ) {
     try {
       const round = await streamOnce(provider, b, signal, () => ((answered = true), onChunk()), onDelta, use, onCall);
@@ -169,6 +185,11 @@ export async function streamRound(
       }
       return round;
     } catch (err) {
+      if (!answered && !signal.aborted && toolChoiceRefused(err) && b.tool_choice && b.tool_choice !== 'auto') {
+        b = { ...b, tool_choice: 'auto' };
+        autoOnlyToolChoice.add(at);
+        continue;
+      }
       const lower = !answered && !signal.aborted && effortRefused(err) ? lowerEffort(b) : null;
       if (!lower) throw err;
       b = lower;
@@ -208,8 +229,9 @@ async function streamOnce(
   let silent: string | undefined;
   let timer: NodeJS.Timeout | undefined;
   let quiet = ''; // the first-words limit passed: an error even where the SDK ends the read quietly (nothing is lost)
+  const caps = providerCapabilities(provider, body.model);
   const first =
-    provider.location === 'local'
+    !caps.firstTokenTimeout
       ? undefined
       : setTimeout(() => {
           silent = quiet = `${provider.name} sent nothing for ${Math.round(FIRST_MS / 60_000)} minutes after the request`;
@@ -233,7 +255,7 @@ async function streamOnce(
   const openClaude = (safe: boolean) =>
     claudeClient(provider).messages.stream(toClaude(body, safe), { signal: cut.signal, ...(!safe && bindsThinking(body.model) && { headers: { 'anthropic-beta': BINDING_BETA } }) });
   try {
-    if (vendorOf(provider) === 'anthropic') claude = openClaude(false);
+    if (caps.vendor === 'anthropic') claude = openClaude(false);
     if (gemini) {
       const req = toGemini(body);
       const stream = await googleClient(provider).models.generateContentStream({ ...req, config: { ...req.config, abortSignal: cut.signal } });
@@ -313,9 +335,9 @@ async function streamOnce(
       // DeepSeek thinks unless told not to, and refuses a forced tool call while thinking (400): a gateway passing it on
       // anyway gets made-up calls such as web_search("..."). Asked freely, a reply without a call is nudged (generate.ts).
       // shortcut: told apart by model name, so a DeepSeek model renamed by a gateway is still forced.
-      const free = body.tool_choice === 'required' && /deepseek/i.test(body.model) ? { ...body, tool_choice: 'auto' as const } : body;
+      const free = body.tool_choice === 'required' && !caps.supportsForcedToolChoice ? { ...body, tool_choice: 'auto' as const } : body;
       let reqBody: ChatCompletionCreateParamsStreaming = free;
-      if (!supportsStreamOptions(provider) && 'stream_options' in reqBody) {
+      if (!caps.supportsStreamOptions && 'stream_options' in reqBody) {
         const { stream_options: _drop, ...rest } = reqBody;
         reqBody = rest as ChatCompletionCreateParamsStreaming;
       }

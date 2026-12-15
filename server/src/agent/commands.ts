@@ -41,6 +41,8 @@ Call ask_user with the whole plan in "plan" (Markdown) and one question: "Procee
 What changes for the user when this is done, and what is out of scope.
 ## Approach
 The main technical choices and why, from what you read in the project.
+## Cross-file contracts
+When changes span multiple files or modules, lock down the shared boundaries: function/method signatures, parameter types and units (e.g. seconds vs normalized progress, radians vs degrees, world vs local coords), execution/pipeline order, and state ownership. Leave out for single-file changes.
 ## Assumptions
 What you decided without asking, so the user can correct it.
 ## Needs your attention

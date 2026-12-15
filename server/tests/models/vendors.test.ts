@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { apiParams } from '../../src/chat/schema.ts';
-import { geminiLimits, isChatModel, isChatModelFor, modelId, sendAssistantThoughts, supportsStreamOptions, vendorHeaders, vendorOf } from '../../src/models/vendors.ts';
+import { geminiLimits, isChatModel, isChatModelFor, modelId, providerCapabilities, sendAssistantThoughts, supportsStreamOptions, vendorHeaders, vendorOf } from '../../src/models/vendors.ts';
 
 const at = (base_url: string, kind: 'openai' | 'llamacpp' = 'openai') => ({ kind, base_url });
 
@@ -109,4 +109,34 @@ test('isChatModelFor filters non-chat, inactive, and non-text models per provide
   const openrouter = at('https://openrouter.ai/api/v1');
   assert.equal(isChatModelFor(openrouter, 'black-forest-labs/flux.2-pro', { architecture: { output_modalities: ['image'] } }), false);
   assert.equal(isChatModelFor(openrouter, 'openai/gpt-5', { architecture: { output_modalities: ['text'] } }), true);
+});
+
+test('providerCapabilities centralizes locality, timeout, thoughts, stream_options, forced tool choice, and agent notes', () => {
+  const localLlama = providerCapabilities({ kind: 'llamacpp', base_url: '', location: 'local' }, 'qwen3-8b');
+  assert.equal(localLlama.isLocal, true);
+  assert.equal(localLlama.isCloud, false);
+  assert.equal(localLlama.firstTokenTimeout, false);
+  assert.equal(localLlama.supportsAgentNotes, false);
+  assert.equal(localLlama.sendAssistantThoughts, true);
+  assert.equal(localLlama.supportsForcedToolChoice, true);
+
+  const localOllama = providerCapabilities({ kind: 'openai', base_url: 'http://localhost:11434/v1', location: 'local' }, 'deepseek-r1');
+  assert.equal(localOllama.isLocal, true);
+  assert.equal(localOllama.isCloud, false);
+  assert.equal(localOllama.firstTokenTimeout, false);
+  assert.equal(localOllama.supportsAgentNotes, false);
+  assert.equal(localOllama.supportsForcedToolChoice, false);
+
+  const mistral = providerCapabilities({ kind: 'openai', base_url: 'https://api.mistral.ai/v1', location: 'cloud' }, 'mistral-large-latest');
+  assert.equal(mistral.isCloud, true);
+  assert.equal(mistral.firstTokenTimeout, true);
+  assert.equal(mistral.supportsStreamOptions, false);
+  assert.equal(mistral.sendAssistantThoughts, false);
+  assert.equal(mistral.supportsForcedToolChoice, true);
+  assert.equal(mistral.supportsAgentNotes, true);
+
+  const anthropic = providerCapabilities({ kind: 'anthropic', base_url: 'https://api.anthropic.com', location: 'cloud' }, 'claude-4.5-sonnet');
+  assert.equal(anthropic.vendor, 'anthropic');
+  assert.equal(anthropic.sendAssistantThoughts, false);
+  assert.equal(anthropic.supportsStreamOptions, true);
 });

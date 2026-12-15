@@ -164,6 +164,26 @@ CREATE TABLE IF NOT EXISTS agent_projects (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS subagent_sessions (
+  chat_id TEXT NOT NULL,
+  helper_id TEXT NOT NULL,
+  data_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (chat_id, helper_id)
+);
+CREATE INDEX IF NOT EXISTS subagent_sessions_chat ON subagent_sessions(chat_id, updated_at DESC);
+CREATE TRIGGER IF NOT EXISTS subagent_sessions_drop AFTER DELETE ON conversations BEGIN
+  DELETE FROM subagent_sessions WHERE chat_id = old.id;
+END;
+CREATE TABLE IF NOT EXISTS web_research_jobs (
+  notebook_id TEXT PRIMARY KEY,
+  status TEXT NOT NULL,
+  job_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS web_research_jobs_drop AFTER DELETE ON notebooks BEGIN
+  DELETE FROM web_research_jobs WHERE notebook_id = old.id;
+END;
 `);
 export const SCHEMA_VERSION = 7;
 export const PROVIDER_MODEL_TABLES = [

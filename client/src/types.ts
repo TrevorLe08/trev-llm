@@ -85,12 +85,23 @@ export interface Params {
   stop?: string[];
   json_schema?: string;
   reasoning_effort?: 'none' | 'low' | 'medium' | 'high';
+  auto_compact_pct?: number;
+}
+
+export interface OcrStatus {
+  status: 'queued' | 'running' | 'done' | 'error';
+  error: string | null;
+  done: number;
+  total: number;
+  low: number;
+  vision?: { status: 'running' | 'error'; done: number; total: number; error: string | null };
 }
 
 export interface Attachment {
   id: string;
   name: string;
   mime: string;
+  ocr?: boolean;
 }
 
 // "Check citations" under a notebook answer (server/src/chat/cite-check.ts): each sentence that cites [n], and whether its passages back it.
@@ -264,6 +275,8 @@ export interface Worktree {
 }
 // The Git tab's view of one (GET /conversations/:id/git)
 export type WorktreeStatus = Worktree & {
+  kind?: 'worktree' | 'repo';
+  detached?: boolean;
   missing?: true;
   files: { path: string; added: number; removed: number; binary?: boolean }[];
   added: number;
@@ -571,7 +584,7 @@ export interface NotebookView {
     url?: string; // found on the web: the page it was read from
     abstractOnly?: boolean; // a paper whose full text was not found openly: only its abstract
     tokens: number;
-    ocr?: { status: 'queued' | 'running' | 'done' | 'error'; error: string | null; done: number; total: number; low: number }; // a scan read by OCR: pages read, pages to read, pages read poorly
+    ocr?: OcrStatus; // a scan read by OCR: pages read, pages to read, pages read poorly
     summary?: { status: 'queued' | 'running' | 'done' | 'error'; done: number; total: number; tokens: number; error: string | null; stale: boolean }; // made by a model, once: sections summarised, sections to summarise, tokens spent; stale: the text changed since
   }[];
 }
@@ -593,14 +606,14 @@ export interface Project {
 export interface ProjectView {
   project: Project;
   // path: inside the project, e.g. src/a.ts; ai: created by the AI in a chat (listed apart, not sent whole)
-  files: { id: string; name: string; path: string; mime: string; size: number; ai: boolean; tokens: number; exports: string[] }[]; // exports: formats a file the AI wrote can be exported as (docx, pdf, md)
+  files: { id: string; name: string; path: string; mime: string; size: number; ai: boolean; tokens: number; exports: string[]; ocr?: OcrStatus }[]; // exports: formats a file the AI wrote can be exported as (docx, pdf, md)
   folders: string[]; // folders the user made (they may be empty)
   tokens: number;
 }
 
 // System prompt + params saved for one model ('*', '*' = the defaults for every model).
 // The Usage page (server core/usage.ts): every model call's tokens, added up since the start of a range.
-export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'video' | 'speech' | 'title' | 'decision' | 'test';
+export type UsageKind = 'chat' | 'compact' | 'search' | 'studio' | 'summary' | 'embed' | 'image' | 'video' | 'speech' | 'ocr' | 'title' | 'decision' | 'test';
 export interface UsageSums {
   requests: number;
   input: number | null; // null: no call in the range

@@ -16,6 +16,7 @@ export const Params = z
     frequency_penalty: z.number().min(-2).max(2),
     stop: z.array(z.string()).max(4).transform((a) => a.filter(Boolean)),
     reasoning_effort: z.enum(['none', 'low', 'medium', 'high']),
+    auto_compact_pct: z.number().int().min(10).max(90),
     json_schema: z.string().refine((s) => {
       try {
         return typeof JSON.parse(s) === 'object';
@@ -66,7 +67,7 @@ export const SendBody = Settings.extend({
 
 // Only llama.cpp understands its own samplers (top_k, min_p, repeat_penalty); strict upstreams behind 9router would reject them.
 // OpenAI, Gemini and Claude used directly get the fields in the form each takes (models/vendors.ts).
-export function apiParams({ top_k, min_p, repeat_penalty, json_schema, stop, ...std }: Params, provider: Pick<ProviderRow, 'kind' | 'base_url'>) {
+export function apiParams({ top_k, min_p, repeat_penalty, json_schema, stop, auto_compact_pct: _autoCompact, ...std }: Params, provider: Pick<ProviderRow, 'kind' | 'base_url'>) {
   const { kind } = provider;
   return vendorParams(vendorOf(provider), {
     ...std,

@@ -41,6 +41,40 @@ export function supportsStreamOptions(p: Pick<ProviderRow, 'kind' | 'base_url'>)
   return apiHostOf(p) !== 'api.mistral.ai';
 }
 
+export interface ProviderCapabilities {
+  vendor: Vendor | null;
+  host: string | null;
+  isLocal: boolean;
+  isCloud: boolean;
+  firstTokenTimeout: boolean;
+  sendAssistantThoughts: boolean;
+  supportsStreamOptions: boolean;
+  supportsForcedToolChoice: boolean;
+  supportsAgentNotes: boolean;
+}
+
+/** Resolves normalized vendor, locality, streaming, and tool/thought capabilities for a provider and model. */
+export function providerCapabilities(
+  p: Pick<ProviderRow, 'kind' | 'base_url'> & { location?: ProviderRow['location'] },
+  model = '',
+): ProviderCapabilities {
+  const vendor = vendorOf(p);
+  const host = apiHostOf(p);
+  const isLocal = p.kind === 'llamacpp' || p.location === 'local';
+  const isCloud = !isLocal;
+  return {
+    vendor,
+    host,
+    isLocal,
+    isCloud,
+    firstTokenTimeout: !isLocal,
+    sendAssistantThoughts: sendAssistantThoughts(p),
+    supportsStreamOptions: supportsStreamOptions(p),
+    supportsForcedToolChoice: !/deepseek/i.test(model),
+    supportsAgentNotes: isCloud,
+  };
+}
+
 // Anthropic's model list is its native API, which reads the key from x-api-key (chat completions take the Bearer one).
 export const vendorHeaders = (v: Vendor | null, apiKey: string): Record<string, string> | undefined =>
   v === 'anthropic' && apiKey ? { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' } : undefined;

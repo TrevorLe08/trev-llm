@@ -7,14 +7,84 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import express, { type ErrorRequestHandler } from 'express';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { z } from 'zod';
 
 // "The web": a search page that stands in for DuckDuckGo's (three results a search, one of them a junk site and one the
 // same page under another address), and the pages it names, each with a menu, a sidebar and its words in <main>.
 const searched: string[] = [];
 const read: string[] = [];
+let mcpSearchPayload: string | null = null;
 const slug = (q: string) => q.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-const site = http.createServer((req, res) => {
+const site = http.createServer(async (req, res) => {
   const u = new URL(req.url!, 'http://x');
+  if (u.pathname === '/mcp') {
+    const srv = new McpServer({ name: 'tavily-mock', version: '1.0.0' });
+    srv.registerTool('tavily_search', { description: 'search', inputSchema: { query: z.string() } }, async () => ({
+      content: [{ type: 'text', text: mcpSearchPayload ?? '[]' }],
+    }));
+    const t = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await srv.connect(t);
+    return void (await t.handleRequest(req, res));
+  }
+  if (u.pathname === '/s2/paper/search') {
+    return void res.writeHead(200, { 'content-type': 'application/json' }).end(
+      JSON.stringify({
+        data: [
+          {
+            title: 'Paywalled Transformer Study',
+            authors: [{ name: 'An Nguyen' }],
+            year: 2025,
+            venue: 'IEEE Access',
+            externalIds: { DOI: '10.1109/test.1' },
+            url: `${base()}/blocked.html`,
+            openAccessPdf: null,
+            abstract: 'This study evaluates Vietnamese retrieval benchmarks with dense embeddings and shows 18% MRR improvement.',
+            citationCount: 12,
+          },
+          {
+            title: 'Open Retrieval Paper',
+            authors: [{ name: 'Binh Tran' }],
+            year: 2025,
+            venue: 'ACL',
+            externalIds: {},
+            url: `${base()}/p/open-paper.html`,
+            openAccessPdf: { url: `${base()}/open.pdf` },
+            abstract: 'An open paper.',
+            citationCount: 5,
+          },
+        ],
+      }),
+    );
+  }
+  if (u.pathname === '/arxiv') {
+    return void res.writeHead(200, { 'content-type': 'application/xml' }).end('<feed xmlns="http://www.w3.org/2005/Atom"></feed>');
+  }
+  if (u.pathname === '/open.pdf') {
+    const s = 'BT /F1 12 Tf 72 720 Td (Full open PDF text of paper two.) Tj ET';
+    const objs = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [4 0 R] /Count 1 >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>',
+      `<< /Length ${s.length} >>\nstream\n${s}\nendstream`,
+    ];
+    let out = '%PDF-1.4\n';
+    const at: number[] = [];
+    objs.forEach((o, i) => {
+      at.push(out.length);
+      out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    });
+    const xref = out.length;
+    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+    out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    return void res.writeHead(200, { 'content-type': 'application/pdf' }).end(Buffer.from(out, 'latin1'));
+  }
+  if (u.pathname === '/blocked.html') {
+    read.push(u.pathname);
+    return void res.writeHead(403, { 'content-type': 'text/plain' }).end('Forbidden');
+  }
   if (u.pathname === '/html/') {
     const q = u.searchParams.get('q') ?? '';
     searched.push(q);
@@ -45,6 +115,7 @@ type Msg = { role: string; content: string };
 let suggestAsks = 0;
 const planAsks: string[] = [];
 let plan = { title: 'Học máy', questions: [1, 2, 3].map((i) => ({ question: `Câu ${i}?`, searches: [`q${i}a`, `q${i}b`] })) };
+const reportPrompts: string[] = [];
 const reply = (m: Msg[]) => {
   const ask = m.at(-1)!.content;
   if (ask.includes('Choose up to')) return { summary: 'Các trang nói về học máy.', picks: [{ n: 2, about: 'the second' }, { n: 1, about: 'the first' }, { n: 99 }] };
@@ -53,7 +124,7 @@ const reply = (m: Msg[]) => {
   if (ask.includes('Plan a research report')) return (planAsks.push(ask), plan);
   if (ask.includes('short searches for a search engine')) return { queries: ['machine learning basics', 'hoc may co ban'] };
   if (ask.includes('Which of the questions')) return { searches: ['gap one', 'gap two', 'gap three'] };
-  if (ask.includes('Write a research report')) return { report: `Học máy giúp máy học từ dữ liệu [1].\n\n## Câu 1?\n\n${'Một câu dài về học máy. '.repeat(10)}[3]\n\n## Conclusion\n\nHết.` };
+  if (ask.includes('Write a research report')) return (reportPrompts.push(ask), { report: `Học máy giúp máy học từ dữ liệu [1].\n\n## Câu 1?\n\n${'Một câu dài về học máy. '.repeat(10)}[3]\n\n## Conclusion\n\nHết.` });
   return { error: 'unexpected' };
 };
 const mock = http.createServer((req, res) => {
@@ -75,7 +146,10 @@ await once(mock.listen(0, '127.0.0.1'), 'listening');
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 process.env.DDG_GAP_MS = '0';
+process.env.ARXIV_GAP_MS = '0';
 process.env.DDG_URL = `${base()}/html/`;
+process.env.S2_URL = `${base()}/s2`;
+process.env.ARXIV_URL = `${base()}/arxiv`;
 process.env.WEB_SOURCE_ALLOW = `127.0.0.1:${(site.address() as AddressInfo).port}`;
 const { db, get, run } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
@@ -101,7 +175,7 @@ const call = async (method: string, url: string, body?: unknown) => {
   const r = await fetch(api + url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, data: await r.json() };
 };
-type Item = { url: string; title: string; engine: string; about?: string; cited?: boolean };
+type Item = { url: string; title: string; engine: string; about?: string; cited?: boolean; abstractOnly?: boolean; content?: string };
 type Job = { status: string; step: number; steps: number; label: string; summary: string; items: Item[]; searched: string[]; report?: { title: string; text: string }; error?: string };
 const nb = (await call('POST', '/notebooks', { name: 'ML' })).data.notebook.id as string;
 async function research(body: object) {
@@ -281,5 +355,64 @@ test('deep research on a request too vague to plan asks once; the answer, or non
   planAsks.length = 0;
   assert.equal((await research({ query: 'Apple', answers: '', ...model })).status, 'done'); // "Research anyway"
   assert.doesNotMatch(planAsks[0], /\{"ask"|the person said/);
+  await call('DELETE', `/notebooks/${nb}/web/research`);
+});
+
+test('deep research reuses pre-fetched search content directly (>=4k) and as fallback on 403, and /web/import falls back to content', async () => {
+  const { saveSearchConfig, searchConfig } = await import('../../src/tools/search.ts');
+  const prevConfig = searchConfig();
+  run("INSERT OR REPLACE INTO mcp_servers (id, name, transport, url, enabled) VALUES ('tav', 'Tavily', 'http', ?, 1)", `${base()}/mcp`);
+  saveSearchConfig({
+    ...prevConfig,
+    web: [{ type: 'mcp', id: 'tav:tavily_search', server: 'tav', tool: 'tavily_search', param: 'query', enabled: true, daily: null, hide: true }],
+  });
+
+  const longDirect = `${'This full technical article explains CPU cache coherence protocols and MESI states in detail. '.repeat(60)}\n\n${'Additional benchmark metrics demonstrate consistent speedup across multi-core workloads. '.repeat(30)}`;
+  const fallbackBody = `${'Fallback article text retrieved straight from the search engine snippet cache when the origin blocks crawlers with HTTP 403. '.repeat(10)}\n\n${'Every paragraph contains real multi-word sentences so thinness filtering accepts it. '.repeat(8)}`;
+  mcpSearchPayload = JSON.stringify({
+    results: [
+      { title: 'Preloaded MESI Guide', url: `${base()}/never-fetched.html`, raw_content: longDirect },
+      { title: 'Blocked 403 Article', url: `${base()}/blocked.html`, content: fallbackBody },
+    ],
+  });
+  read.length = 0;
+  reportPrompts.length = 0;
+
+  const j = await research({ query: 'MESI cache coherence', kind: 'web', mode: 'deep', providerId: 'lm', model: 'main' });
+  assert.equal(j.status, 'done', j.error ?? '');
+  assert.equal(read.includes('/never-fetched.html'), false, 'long pre-fetched content should skip redundant HTTP fetch');
+  assert.equal(read.includes('/blocked.html'), true, 'shorter content still attempts fetch and falls back on 403');
+  assert.match(reportPrompts[0], /MESI states in detail/);
+  assert.match(reportPrompts[0], /Fallback article text retrieved straight from the search engine/);
+
+  // Direct import with content fallback on a 403 URL succeeds, whereas thin content fails.
+  const okImport = await call('POST', `/notebooks/${nb}/web/import`, {
+    items: [
+      { url: `${base()}/blocked.html`, title: 'Tavily Fallback Source', engine: 'Tavily', content: fallbackBody },
+      { url: `${base()}/blocked.html`, title: 'Too Thin Fallback', engine: 'Tavily', content: 'Too short.' },
+    ],
+  });
+  assert.equal(okImport.status, 200, JSON.stringify(okImport.data));
+  assert.equal(okImport.data.failed.length, 1);
+  const imported = (okImport.data.view.sources as { name: string; url?: string; id: string }[]).find((s) => s.url === `${base()}/blocked.html`);
+  assert.ok(imported, 'Expected 403 URL with valid content fallback to be imported');
+  assert.match(get<{ text: string }>('SELECT text FROM attachments WHERE id = ?', imported.id)!.text, /Fallback article text retrieved straight/);
+
+  await (await import('../../src/tools/mcp.ts')).disconnect('tav');
+  saveSearchConfig(prevConfig);
+  await call('DELETE', `/notebooks/${nb}/web/research`);
+});
+
+test('deep research flags paywalled papers as abstractOnly in prompts, Sources list, and items', async () => {
+  reportPrompts.length = 0;
+  const j = await research({ query: 'Vietnamese retrieval benchmark', kind: 'academic', mode: 'deep', providerId: 'lm', model: 'main' });
+  assert.equal(j.status, 'done', j.error ?? '');
+  assert.match(reportPrompts[0], /\[ABSTRACT ONLY\]/);
+  assert.match(reportPrompts[0], /never infer methods, datasets, or numbers beyond what the abstract states/);
+  assert.match(j.report!.text, /\*\(abstract only\)\*/);
+  const paywalled = j.items.find((i) => i.title === 'Paywalled Transformer Study');
+  const open = j.items.find((i) => i.title === 'Open Retrieval Paper');
+  assert.equal(paywalled?.abstractOnly, true);
+  assert.ok(!open?.abstractOnly);
   await call('DELETE', `/notebooks/${nb}/web/research`);
 });

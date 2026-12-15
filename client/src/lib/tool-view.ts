@@ -91,6 +91,16 @@ export function toolParts(c: ToolCall): ToolPart[] {
     const at = c.status === 'done' ? Number(/\blines? (\d+)/.exec(c.result ?? '')?.[1]) || undefined : undefined;
     return [{ lang, ...diff(a.old_str, a.new_str, at) }, ...(c.status === 'done' ? [] : result())];
   }
+  if (Array.isArray(a.edits) && a.edits.length) {
+    const parts: ToolPart[] = a.edits
+      .filter((e): e is { old_str?: unknown; new_str?: unknown } => !!e && typeof e === 'object')
+      .map((e, idx, arr) => ({
+        ...(arr.length > 1 ? { label: `Edit ${idx + 1}/${arr.length}` } : {}),
+        lang,
+        ...diff(String(e.old_str ?? ''), String(e.new_str ?? '')),
+      }));
+    return [...parts, ...(c.status === 'done' ? [] : result())];
+  }
   if (act.kind === 'run') return [{ lang: shell(), text: act.target }, ...result()];
   if (act.kind === 'edit' && typeof a.content === 'string') return [{ lang, text: a.content.replace(/\r?\n$/, ''), start: 1 }, ...result()];
   const read = act.kind === 'read' && c.status === 'done' ? numbered(c.result ?? '') : null;

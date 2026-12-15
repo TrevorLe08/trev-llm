@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { all, get, run, tx, type AgentProjectRow, type ConversationRow } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { activeJob } from '../core/jobs.ts';
-import { allMessages, attachmentIdsOf, dropUnusedAttachments, flushDeleted, shotIdsOf } from '../chat/store.ts';
+import { allMessages, attachmentIdsOf, contentUploadIdsOf, dropUnusedAttachments, flushDeleted, shotIdsOf } from '../chat/store.ts';
 import { closeBrowser } from '../agent/browser.ts';
 import { dropSnapshots } from '../agent/snapshot.ts';
 import { agentFolders } from '../agent/tools.ts';
@@ -117,7 +117,7 @@ agentProjects.delete('/:id', (req, res) => {
   }
   const files = convs.flatMap(({ id }) => {
     const msgs = allMessages(id);
-    return [...attachmentIdsOf(msgs), ...shotIdsOf(msgs)];
+    return [...attachmentIdsOf(msgs), ...shotIdsOf(msgs), ...contentUploadIdsOf(msgs)];
   });
   tx(() => {
     run('DELETE FROM conversations WHERE agent_project_id = ?', p.id);

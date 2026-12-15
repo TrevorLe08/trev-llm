@@ -17,7 +17,8 @@ const { requireUnlocked } = await import('../../src/core/auth.ts');
 const { auth } = await import('../../src/routes/auth.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { projects } = await import('../../src/routes/projects.ts');
-const { assertMayUse, setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
+const { assertMayUse, isLocalConversation, mayUseHelper, setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
+const { resolveAgentModel } = await import('../../src/agent/models.ts');
 
 const app = express()
   .use(express.json())
@@ -121,4 +122,26 @@ test('app lock: a password locks the API until this browser unlocks it', async (
   assert.equal((await call('PUT', '/auth/password', { current: 'nope', next: null }, set.cookie)).status, 401);
   assert.equal((await call('PUT', '/auth/password', { current: 'hunter22', next: null }, set.cookie)).data.enabled, false);
   assert.equal((await call('GET', '/conversations')).status, 200);
+});
+
+test('mayUseHelper: local conversation blocks cloud helpers while keeping local helpers active', () => {
+  const cloud = { id: '9router', name: '9router', kind: 'openai' as const, base_url: 'http://localhost:20128/v1', api_key: '', location: 'cloud' as const, icon: '' };
+  const local = { id: 'llamacpp', name: 'llama.cpp', kind: 'llamacpp' as const, base_url: '', api_key: '', location: 'local' as const, icon: '' };
+
+  run("INSERT INTO conversations (id, title, provider_id, created_at, updated_at) VALUES ('conv-helper-switch', 'Helper', 'llamacpp', 0, 0)");
+  const conv = { id: 'conv-helper-switch', provider_id: 'llamacpp' } as never;
+
+  assert.equal(isLocalConversation(conv), true);
+  assert.equal(mayUseHelper(cloud, conv), false);
+  assert.equal(mayUseHelper(local, conv), true);
+
+  // resolveAgentModel respects mayUseHelper for local conversations
+  assert.equal(resolveAgentModel({ providerId: '9router', model: 'gpt-5' }, conv), null);
+  assert.equal(resolveAgentModel({ providerId: 'llamacpp', model: 'qwen-local' }, conv)?.provider.id, 'llamacpp');
+
+  // Switching the conversation's provider in DB to cloud immediately re-enables cloud helpers
+  run("UPDATE conversations SET provider_id = '9router' WHERE id = 'conv-helper-switch'");
+  assert.equal(isLocalConversation(conv), false);
+  assert.equal(mayUseHelper(cloud, conv), true);
+  assert.equal(resolveAgentModel({ providerId: '9router', model: 'gpt-5' }, conv)?.provider.id, '9router');
 });

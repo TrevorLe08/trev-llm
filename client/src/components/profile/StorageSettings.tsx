@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Cpu, Download, Globe, HardDrive, MessagesSquare, RotateCcw, Trash2, TriangleAlert } from 'lucide-react';
+import { ChevronRight, Cpu, Download, Globe, HardDrive, MessagesSquare, RotateCcw, ScanText, Trash2, TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
@@ -28,8 +28,10 @@ type Storage = {
   config: string;
   canRestart: boolean;
 };
-type Junk = { key: string; label: string; detail: string; bytes: number; count: number };
+type Junk = { key: string; label: string; detail: string; bytes: number; count: number; optional?: boolean };
 const storageQuery = { queryKey: ['storage'], queryFn: () => api<Storage>('/settings/storage') };
+type OcrEngineInfo = { engine: 'native' | 'wasm'; bin: string | null; version: string | null; langs: string[]; customPath: string | null };
+const ocrQuery = { queryKey: ['ocr-engine'], queryFn: () => api<OcrEngineInfo>('/settings/ocr') };
 const junkQuery = { queryKey: ['storage', 'junk'], queryFn: () => api<Junk[]>('/settings/cleanup') };
 const size = (n: number) => (n < 1024 ** 2 ? `${Math.ceil(n / 1024)} KB` : n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${(n / 1024 ** 3).toFixed(2)} GB`);
 
@@ -106,6 +108,8 @@ export function StorageSettings() {
 
       <AppBrowser />
 
+      <OcrEngine />
+
       <section className="space-y-2">
         <h2 className="text-sm font-medium">All chats</h2>
         <p className="text-xs text-muted-foreground">Every chat in one list: plain chats, Trev and notebook chats, and agent tasks. Open, rename, or tick several and delete them together.</p>
@@ -122,6 +126,63 @@ export function StorageSettings() {
 }
 
 // The app's own Chromium (api/chromium.ts): downloaded only when the user says so, here or when a feature asks.
+function OcrEngine() {
+  const { data: o } = useQuery(ocrQuery);
+  const [bin, setBin] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setBin(o?.customPath ?? ''), [o?.customPath]);
+
+  const save = async (next: string | null) => {
+    setSaving(true);
+    try {
+      const updated = await api<OcrEngineInfo>('/settings/ocr', 'PUT', { path: next });
+      queryClient.setQueryData(ocrQuery.queryKey, updated);
+      toast.success(next ? 'Tesseract path saved.' : 'Reset to automatic OCR detection.');
+    } catch (e) {
+      showError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="space-y-2.5">
+      <h2 className="flex items-center gap-2 text-sm font-medium">
+        <ScanText className="size-4 shrink-0 text-muted-foreground" /> OCR engine
+      </h2>
+      <p className="text-xs text-muted-foreground">
+        Scanned PDFs use native Tesseract when installed (much faster than the built-in WASM worker). Install via{' '}
+        <code>winget install UB-Mannheim.TesseractOCR</code> on Windows or <code>apt install tesseract-ocr</code> on Linux.
+      </p>
+      {o && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className={cn('rounded-full border px-2.5 py-0.5 font-medium', o.engine === 'native' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground')}>
+            {o.engine === 'native' ? `Native Tesseract v${o.version}` : 'Built-in Tesseract.js (WASM)'}
+          </span>
+          {o.bin && <code className="truncate text-muted-foreground">{o.bin}</code>}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          value={bin}
+          onChange={(e) => setBin(e.target.value)}
+          placeholder="Optional path to tesseract executable…"
+          className="max-w-md bg-card font-mono text-xs dark:bg-card"
+          aria-label="Custom Tesseract executable path"
+        />
+        <Button variant="outline" size="sm" onClick={() => void save(bin.trim() || null)} disabled={saving || bin.trim() === (o?.customPath ?? '')}>
+          Save
+        </Button>
+        {o?.customPath && (
+          <Button variant="ghost" size="sm" onClick={() => void save(null)} disabled={saving}>
+            Reset
+          </Button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function AppBrowser() {
   const { data: c, error, refetch, isFetching } = useQuery(chromiumQuery);
   const pct = c?.status === 'downloading' && c.total ? Math.floor((c.done / c.total) * 100) : 0;
@@ -257,10 +318,11 @@ function FolderChoice(p: { what: 'data' | 'llama'; icon: React.ReactNode; title:
 // What the app keeps that nothing uses any more (server core/cleanup.ts): pick, see the size, delete for good.
 function CleanUp() {
   const { data: junk, isFetching, refetch } = useQuery(junkQuery);
-  const [off, setOff] = useState<string[]>([]);
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
+  const isChecked = (j: Junk) => toggled[j.key] ?? !j.optional;
   const some = junk?.filter((j) => j.count > 0) ?? [];
-  const picked = some.filter((j) => !off.includes(j.key));
+  const picked = some.filter(isChecked);
   const total = picked.reduce((n, j) => n + j.bytes, 0);
 
   const clean = async () => {
@@ -292,7 +354,7 @@ function CleanUp() {
           {isFetching ? <Spinner kind="busy" /> : <RotateCcw />} Look again
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">What the app keeps that nothing uses any more. Chats, notebooks, projects and the files they use are never touched.</p>
+      <p className="text-xs text-muted-foreground">Unused files and optional saved state. Chats, notebooks, projects and the files they use are never touched.</p>
       {!junk ? (
         <Spinner kind="busy" />
       ) : !some.length ? (
@@ -303,12 +365,15 @@ function CleanUp() {
             {some.map((j) => (
               <li key={j.key}>
                 <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-accent/40">
-                  <Checkbox className="mt-0.5" checked={!off.includes(j.key)} onCheckedChange={(v) => setOff((o) => (v ? o.filter((k) => k !== j.key) : [...o, j.key]))} />
+                  <Checkbox className="mt-0.5" checked={isChecked(j)} onCheckedChange={(v) => setToggled((t) => ({ ...t, [j.key]: !!v }))} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm">{j.label}</span>
                     <span className="block break-words text-xs text-muted-foreground">{j.detail}</span>
                   </span>
-                  <span className="shrink-0 text-sm tabular-nums text-muted-foreground">{size(j.bytes)}</span>
+                  <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
+                    {j.key !== 'database' && j.count > 0 ? `${j.count} ${j.count === 1 ? 'item' : 'items'} · ` : ''}
+                    {size(j.bytes)}
+                  </span>
                 </label>
               </li>
             ))}

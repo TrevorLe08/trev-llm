@@ -46,11 +46,12 @@ export interface Round {
 type Args = Record<string, unknown>;
 // image: shown to the model in a message after the tool results (a tool result itself can only be text).
 // picture: a JPEG for the user only (the step's thumbnail and the run panel's Browser tab), never sent to the model.
-export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; picture?: Uint8Array; pointer?: ToolCall['pointer']; file?: ToolCall['file']; args?: string; running?: boolean }; // args: what the call is kept as (todo_write's resolved list); running: it goes on in the background (sub_agent)
+export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; shot?: string; picture?: Uint8Array; pointer?: ToolCall['pointer']; file?: ToolCall['file']; args?: string; running?: boolean }; // args: what the call is kept as (todo_write's resolved list); running: it goes on in the background (sub_agent)
 export interface Entry {
   def: ChatCompletionTool;
   approvalKey: (args: Args) => string | null; // null = safe, runs without asking
   parallel?: boolean; // it only reads and never asks: calls next to each other in one turn run at the same time (generate.ts)
+  readOnly?: boolean; // explicit read-only hint for plan-mode gating even when approval is 'all'
   // `update`: a long call says how far it is (fields of its ToolCall, sent to the page at once)
   run: (args: Args, signal: AbortSignal, update?: (patch: Partial<ToolCall>) => void) => Promise<ToolResult>;
 }
@@ -129,6 +130,7 @@ export async function buildToolset(
             mcpNames.add(name);
             entries.set(name, {
               def: { type: 'function', function: { name, description: `[MCP ${s.name}] ${t.description ?? ''}`.slice(0, 1024), parameters: t.inputSchema } },
+              readOnly: t.annotations?.readOnlyHint === true,
               approvalKey: () => asks(name, t.annotations?.readOnlyHint === true),
               run: async (args, signal) => {
                 const r = await client.callTool({ name: t.name, arguments: args }, undefined, { signal, timeout: 300_000 });

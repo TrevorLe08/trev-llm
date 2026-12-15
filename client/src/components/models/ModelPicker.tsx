@@ -101,7 +101,7 @@ const ADD = '\u0000add'; // the "Add a sub provider" entry of the provider list
 // a sub provider as a choice: its fields go along, so the notes can say where it sends (the key stays on the server)
 const subChoice = (e: SubProvider): ModelChoice => ({ providerId: EP + e.id, model: '', custom: { api: e.api, baseUrl: e.baseUrl, apiKey: '', hasKey: e.hasKey } });
 
-export type PickerTab = 'embedding' | 'image' | 'video' | 'voice' | 'title' | 'decision' | 'agent';
+export type PickerTab = 'embedding' | 'image' | 'video' | 'voice' | 'ocr' | 'title' | 'decision' | 'agent';
 
 // Every provider; the cloud ones cannot be picked in local-only mode. With `tab`: the sub providers too, and a way to add one.
 export function ProviderSelect({ value, label, onChange, tab }: { value: string; label: string; onChange: (id: string) => void; tab?: PickerTab }) {
@@ -250,7 +250,7 @@ export default function ModelPicker({
     retry: false,
   });
   const infoList = meta ?? (provider ? queryClient.getQueryData(modelsQuery(value.providerId).queryKey) : undefined) ?? [];
-  const options = buildModelOptions(models, infoList, { filterHidden: tab === 'agent' || tab === 'title', keep: value.model });
+  const options = buildModelOptions(models, infoList, { filterHidden: tab === 'agent' || tab === 'title' || tab === 'ocr', keep: value.model });
   const free = typing || (!!value.providerId && !isFetching && !models.length);
   const remove = (e: SubProvider) =>
     guard(async () => {

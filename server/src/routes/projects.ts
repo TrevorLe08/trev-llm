@@ -16,14 +16,18 @@ import { getProvider } from '../models/providers.ts';
 import { AUTO } from '../models/auto.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
-import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
+import { attachmentIdsOf, contentUploadIdsOf, dropUnusedAttachments, flushDeleted, shotIdsOf } from '../chat/store.ts';
+import { stopVisionOcr } from '../rag/ocr-vision.ts';
+import { ocrStatusMap } from './uploads.ts';
 
 export const projects = Router();
 
 // The project page: its settings, files and how much of the prompt they take.
 function view(id: string) {
   const project = getProject(id);
-  const files = projectFiles(id).map((f) => ({ id: f.id, name: f.name, path: f.path, mime: f.mime, size: f.size, ai: !!f.ai, tokens: Math.round(estTokens(f.text ?? '')), exports: f.ai ? exportsOf(f.path) : [] }));
+  const raw = projectFiles(id);
+  const jobs = ocrStatusMap(raw.map((f) => f.id));
+  const files = raw.map((f) => ({ id: f.id, name: f.name, path: f.path, mime: f.mime, size: f.size, ai: !!f.ai, tokens: Math.round(estTokens(f.text ?? '')), exports: f.ai ? exportsOf(f.path) : [], ...(jobs.get(f.id) && { ocr: jobs.get(f.id) }) }));
   // what may be sent whole: the files the AI created are only listed
   const tokens = Math.round(estTokens(project.description) + estTokens(project.instructions)) + files.reduce((n, f) => n + (f.ai ? 0 : f.tokens), 0);
   return { project, files, folders: projectFolders(id), tokens };
@@ -137,6 +141,7 @@ projects.post('/:id/files', (req, res) => {
 
 projects.delete('/:id/files/:attachmentId', (req, res) => {
   const p = getProject(req.params.id);
+  stopVisionOcr(req.params.attachmentId);
   const f = projectFiles(p.id).find((x) => x.id === req.params.attachmentId);
   let old: string[] = [];
   tx(() => {
@@ -404,11 +409,15 @@ projects.post('/:id/files/remove-folder', (req, res) => {
 // Deletes the project and every chat in it (the UI asks first, naming how many chats go).
 projects.delete('/:id', (req, res) => {
   const p = getProject(req.params.id);
+  for (const f of projectFiles(p.id)) stopVisionOcr(f.id);
   for (const { id } of all<{ id: string }>('SELECT id FROM conversations WHERE project_id = ?', p.id)) activeJob(id)?.ac.abort();
+  const msgs = all<{ attachments_json: string; steps_json: string | null; content: string }>('SELECT m.attachments_json, m.steps_json, m.content FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.project_id = ?', p.id);
   const files = [
     ...projectFiles(p.id).map((f) => f.id),
     ...all<{ attachment_id: string }>('SELECT attachment_id FROM file_versions WHERE project_id = ?', p.id).map((v) => v.attachment_id), // rows go with the project
-    ...attachmentIdsOf(all('SELECT m.attachments_json FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.project_id = ?', p.id)),
+    ...attachmentIdsOf(msgs),
+    ...shotIdsOf(msgs),
+    ...contentUploadIdsOf(msgs),
   ];
   tx(() => {
     run('DELETE FROM conversations WHERE project_id = ? AND agent_dir IS NULL', p.id);

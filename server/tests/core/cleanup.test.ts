@@ -50,3 +50,35 @@ test('clean up: stray uploads, history of deleted chats, old folders left by a m
   assert.ok(existsSync(path.join(UPLOAD_DIR, 'kept')) && existsSync(path.join(UPLOAD_DIR, 'just-now')) && existsSync(path.join(data, 'agent-git', 'c1')) && existsSync(notApp));
   assert.deepEqual(readConfig().leftBehind, [notApp, data]);
 });
+
+test('clean up: persisted SQLite subagent history and web research results are optional, selectable, and cascade on parent delete', () => {
+  run("INSERT INTO conversations (id, title, created_at, updated_at) VALUES ('c-sub', 'chat', 0, 0)");
+  run("INSERT INTO conversations (id, title, created_at, updated_at) VALUES ('c-sub-del', 'del', 0, 0)");
+  run("INSERT INTO subagent_sessions (chat_id, helper_id, data_json, updated_at) VALUES ('c-sub', 'h1', ?, 1)", JSON.stringify({ messages: [{ role: 'user', content: 'hi' }], writeMode: false, scope: '', allowedScopes: [], usage: { prompt: 0, cached: 0, out: 0, usd: 0 } }));
+  run("INSERT INTO subagent_sessions (chat_id, helper_id, data_json, updated_at) VALUES ('c-sub-del', 'h2', ?, 2)", JSON.stringify({ messages: [], writeMode: false, scope: '', allowedScopes: [], usage: { prompt: 0, cached: 0, out: 0, usd: 0 } }));
+
+  run("INSERT INTO notebooks (id, name, created_at, updated_at) VALUES ('nb-1', 'nb', 0, 0)");
+  run("INSERT INTO notebooks (id, name, created_at, updated_at) VALUES ('nb-del', 'del', 0, 0)");
+  run("INSERT INTO web_research_jobs (notebook_id, status, job_json, updated_at) VALUES ('nb-1', 'done', ?, 1)", JSON.stringify({ id: 'w1', query: 'rag', kind: 'web', mode: 'fast', status: 'done', step: 3, steps: 3, label: 'Done', summary: 'ok', items: [], searched: [], notes: [] }));
+  run("INSERT INTO web_research_jobs (notebook_id, status, job_json, updated_at) VALUES ('nb-del', 'done', ?, 2)", JSON.stringify({ id: 'w2', query: 'llm', kind: 'web', mode: 'fast', status: 'done', step: 3, steps: 3, label: 'Done', summary: 'ok', items: [], searched: [], notes: [] }));
+
+  // Trigger cascades when parent conversation / notebook is deleted
+  run("DELETE FROM conversations WHERE id = 'c-sub-del'");
+  run("DELETE FROM notebooks WHERE id = 'nb-del'");
+
+  const junk = Object.fromEntries(findJunk().map((j) => [j.key, j]));
+  assert.equal(junk['subagent-state'].optional, true);
+  assert.equal(junk['subagent-state'].count, 1);
+  assert.ok(junk['subagent-state'].bytes > 0);
+  assert.equal(junk['web-research-state'].optional, true);
+  assert.equal(junk['web-research-state'].count, 1);
+  assert.ok(junk['web-research-state'].bytes > 0);
+
+  const res = cleanUp(['subagent-state', 'web-research-state', 'database']);
+  assert.deepEqual(res.failed, []);
+  assert.ok(res.freed >= junk['subagent-state'].bytes + junk['web-research-state'].bytes);
+
+  const after = Object.fromEntries(findJunk().map((j) => [j.key, j]));
+  assert.equal(after['subagent-state'].count, 0);
+  assert.equal(after['web-research-state'].count, 0);
+});

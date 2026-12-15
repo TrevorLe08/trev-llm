@@ -1,11 +1,12 @@
 import type { ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpDown, Bot, Brain, ChevronRight, Clapperboard, Database, GitBranch, Image as ImageIcon, Sparkles, Tag, Volume2 } from 'lucide-react';
+import { ArrowUpDown, Bot, Brain, ChevronRight, Clapperboard, Database, GitBranch, Image as ImageIcon, ScanText, Sparkles, Tag, Volume2 } from 'lucide-react';
 import { embeddingQuery, modelIconsQuery, modelPricesQuery, providersQuery } from '@/api/queries.ts';
 import { agentModelsQuery } from '@/components/models/AgentModelsPanel.tsx';
 import { decisionQuery } from '@/components/models/DecisionPanel.tsx';
 import { rerankQuery } from '@/components/models/EmbeddingPanel.tsx';
 import { imageQuery } from '@/components/models/ImagePanel.tsx';
+import { ocrModelQuery } from '@/components/models/OcrModelPanel.tsx';
 import { videoQuery } from '@/components/models/VideoPanel.tsx';
 import ModelIcon from '@/components/models/ModelIcon.tsx';
 import { choiceTarget, EP, subProvidersQuery, type ModelChoice, type PickerTab } from '@/components/models/ModelPicker.tsx';
@@ -36,10 +37,11 @@ export function useConfiguredRolesCount() {
   const { data: image } = useQuery(imageQuery);
   const { data: video } = useQuery(videoQuery);
   const { data: voice } = useQuery(voiceQuery);
+  const { data: ocr } = useQuery(ocrModelQuery);
   const { data: title } = useQuery(titleQuery);
   const { data: decision } = useQuery(decisionQuery);
   const { data: agent } = useQuery(agentModelsQuery);
-  const list = [embed?.choice, rerank?.choice, image?.choice, video?.choice, voice?.choice, title?.choice, decision?.choice, agent?.plan];
+  const list = [embed?.choice, rerank?.choice, image?.choice, video?.choice, voice?.choice, ocr?.choice, title?.choice, decision?.choice, agent?.plan];
   return { configured: list.filter(Boolean).length, total: list.length };
 }
 
@@ -55,6 +57,7 @@ export default function RolesOverview({ onOpen }: { onOpen: (tab: PickerTab, opt
   const { data: image } = useQuery(imageQuery);
   const { data: video } = useQuery(videoQuery);
   const { data: voice } = useQuery(voiceQuery);
+  const { data: ocr } = useQuery(ocrModelQuery);
   const { data: title } = useQuery(titleQuery);
   const { data: decision } = useQuery(decisionQuery);
   const { data: agent } = useQuery(agentModelsQuery);
@@ -105,6 +108,15 @@ export default function RolesOverview({ onOpen }: { onOpen: (tab: PickerTab, opt
       desc: 'Read notebook podcasts aloud',
       icon: Volume2,
       choice: voice?.choice,
+    },
+    {
+      id: 'ocr',
+      tab: 'ocr',
+      title: 'Vision OCR',
+      desc: 'Re-read low-confidence scanned pages',
+      icon: ScanText,
+      choice: ocr?.choice,
+      offLabel: 'Same as chat',
     },
     {
       id: 'title',

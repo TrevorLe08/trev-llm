@@ -11,7 +11,7 @@ import type { ProviderRow } from '../../src/core/db.ts';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { all, db, run } = await import('../../src/core/db.ts');
-const { cutOff, extractDeltaParts, mergeOpenAiUsage, streamRound } = await import('../../src/chat/stream.ts');
+const { clearToolChoiceCache, cutOff, extractDeltaParts, mergeOpenAiUsage, streamRound, toolChoiceRefused } = await import('../../src/chat/stream.ts');
 const { GeminiTurn } = await import('../../src/models/gemini.ts');
 after(() => {
   db.close();
@@ -320,5 +320,68 @@ test('streamRound skips failed/pre-aborted attempts, logs retries once, and pres
     assert.deepEqual(round6.calls[0], { id: 'call_1', name: 'read_file', args: '{"path":"a.ts"}' });
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test('toolChoiceRefused matches Meta/OpenRouter 400 errors and streamRound falls back to tool_choice: auto and remembers it', async () => {
+  const metaErr = Object.assign(
+    new Error('400 {"error":{"message":"only \\"auto\\" is supported for `tool_choice`. \\"none\\", \\"required\\", and named function choices are not currently supported","param":"tool_choice","type":"invalid_request_error"}}'),
+    { status: 400 },
+  );
+  assert.equal(toolChoiceRefused(metaErr), true);
+  assert.equal(toolChoiceRefused(Object.assign(new Error('400 invalid model'), { status: 400 })), false);
+  assert.equal(toolChoiceRefused(Object.assign(new Error('500 internal error for tool_choice'), { status: 500 })), false);
+
+  clearToolChoiceCache();
+  const sent: Record<string, unknown>[] = [];
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      sent.push(body);
+      if (body.tool_choice && body.tool_choice !== 'auto') {
+        res.writeHead(400, { 'Content-Type': 'application/json' }).end(
+          JSON.stringify({
+            error: {
+              message: 'only "auto" is supported for `tool_choice`. "none", "required", and named function choices are not currently supported',
+              param: 'tool_choice',
+              type: 'invalid_request_error',
+            },
+          }),
+        );
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.end('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"finish","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  const prov = { id: 'or-meta', name: 'OpenRouter', kind: 'openai', base_url: baseUrl, api_key: 'k', location: 'cloud', icon: '' } as ProviderRow;
+  const body = {
+    model: 'meta/muse-ember-1.1:free',
+    messages: [{ role: 'user', content: 'hi' }],
+    stream: true,
+    tools: [{ type: 'function', function: { name: 'finish', parameters: { type: 'object', properties: {} } } }],
+    tool_choice: 'required',
+  } as ChatCompletionCreateParamsStreaming;
+
+  try {
+    // First call hits 400 with tool_choice: 'required', retries with 'auto' and succeeds.
+    const r1 = await streamRound(prov, body, new AbortController().signal, () => {}, () => {}, { kind: 'chat' });
+    assert.equal(r1.calls.length, 1);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].tool_choice, 'required');
+    assert.equal(sent[1].tool_choice, 'auto');
+
+    // Second call on the same provider:model proactively starts with 'auto' (1 request).
+    const r2 = await streamRound(prov, body, new AbortController().signal, () => {}, () => {}, { kind: 'chat' });
+    assert.equal(r2.calls.length, 1);
+    assert.equal(sent.length, 3);
+    assert.equal(sent[2].tool_choice, 'auto');
+  } finally {
+    clearToolChoiceCache();
+    server.close();
   }
 });

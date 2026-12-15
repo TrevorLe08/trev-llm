@@ -1,12 +1,18 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Code2, Download, Eye, FileCode2, FileInput, Info, Maximize2, MessageSquare, MoreHorizontal, Pencil, RotateCcw, TriangleAlert, Type, Undo2, WandSparkles, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Code2, Download, Eye, FileCode2, FileInput, Info, Maximize2, MessageSquare, MoreHorizontal, Pencil, RotateCcw, Sparkles, TriangleAlert, Type, Undo2, WandSparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
+import { projectQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import { cn } from '@/lib/utils';
+import { choiceTarget } from '@/components/models/ModelPicker.tsx';
+import { ocrModelQuery } from '@/components/models/OcrModelPanel.tsx';
+import { AUTO } from '@/state/models.ts';
+import { confirmCloudSend, useCloudBlock, useDestination } from '@/state/privacy.ts';
 import { addProjectImage, fileToSource, restoreFileVersion, saveProjectFile } from '@/state/projects.ts';
-import type { ProjectView, StudioSlide } from '@/types.ts';
+import { guard, showError, useStore } from '@/state/store.ts';
+import type { ProjectView, Provider, StudioSlide } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -138,6 +144,43 @@ export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSli
   const [discardKey, setDiscardKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [raw, setRaw] = useState(false); // a document edited as its Markdown text, not in the editor
+  const [ocrStarting, setOcrStarting] = useState(false);
+  const model = useStore((s) => s.model);
+  const providerId = useStore((s) => s.providerId);
+  const { provider, blocked } = useDestination(projectId);
+  const cloudRule = useCloudBlock(projectId);
+  const { data: ocrRole } = useQuery(ocrModelQuery);
+  const { data: providers = [] } = useQuery(providersQuery);
+  const ocrVision = !file.ai ? file.ocr?.vision : undefined;
+  const ocrLow = !file.ai && file.ocr?.status === 'done' ? file.ocr.low : 0;
+  useEffect(() => {
+    if (!file.ai && file.ocr) void queryClient.invalidateQueries({ queryKey: ['project-file', projectId, shown] });
+  }, [file.ai, file.ocr, file.tokens, ocrVision?.status, projectId, shown]);
+  const roleChoice = ocrRole?.choice ?? null;
+  const roleTarget = roleChoice ? choiceTarget(roleChoice, providers) : null;
+  const roleProvider: Provider | undefined = roleChoice
+    ? (providers.find((p) => p.id === roleChoice.providerId) ??
+      (roleTarget
+        ? { id: roleChoice.providerId, name: roleTarget.name, kind: 'openai', base_url: '', hasKey: true, location: roleTarget.location, category: roleTarget.location === 'local' ? 'local' : 'cloud', icon: '' }
+        : undefined))
+    : undefined;
+  const rereadVision = async () => {
+    if (roleChoice) {
+      if (roleTarget?.location === 'cloud' && cloudRule) return showError(`${cloudRule}: ${roleTarget.name} is a cloud provider.`);
+      if (!(await confirmCloudSend(roleProvider, 1, projectId))) return;
+    } else {
+      if (!model || model === AUTO) return showError('Pick a vision model in the chat box (or set one under Models → Roles → Vision OCR).');
+      if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
+      if (!(await confirmCloudSend(provider, 1, projectId))) return;
+    }
+    setOcrStarting(true);
+    try {
+      const r = await guard(() => api(`/uploads/${file.id}/ocr-vision`, 'POST', roleChoice ? {} : { providerId, model }));
+      if (r) void queryClient.invalidateQueries({ queryKey: projectQuery(projectId).queryKey });
+    } finally {
+      setOcrStarting(false);
+    }
+  };
   const [code, setCode] = useState(false); // a page: its source instead of the page
   useEffect(() => {
     setDraft(null);
@@ -320,6 +363,33 @@ export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSli
           )}
         </div>
       )}
+      {!file.ai && (ocrVision?.status === 'running' ? (
+        <div className={cn('flex items-center gap-2 border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400', chrome ? 'border-x-0 border-t-0' : 'rounded-lg')}>
+          <Spinner kind="make" className="size-3.5 shrink-0" />
+          <span>Re-reading poor pages with vision ({ocrVision.done}/{ocrVision.total})…</span>
+        </div>
+      ) : (ocrLow > 0 || ocrVision?.status === 'error') && (
+        <div className={cn('flex flex-wrap items-center gap-2 border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-400', chrome ? 'border-x-0 border-t-0' : 'rounded-lg')}>
+          <TriangleAlert className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {ocrVision?.status === 'error'
+              ? `Vision OCR failed: ${ocrVision.error}`
+              : `${ocrLow} ${ocrLow === 1 ? 'page had' : 'pages had'} low OCR confidence.`}
+          </span>
+          {ocrLow > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2.5 text-xs"
+              disabled={ocrStarting}
+              title={roleChoice ? `Re-read with ${roleChoice.model}` : 'Re-read using the active chat model'}
+              onClick={() => void rereadVision()}
+            >
+              <Sparkles className="size-3.5" /> Re-read with vision
+            </Button>
+          )}
+        </div>
+      ))}
       <div
         ref={preview}
         data-selectable

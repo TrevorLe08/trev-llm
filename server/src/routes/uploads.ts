@@ -4,12 +4,15 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, copyFileSync, existsSync, openSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs';
 import { getDocumentProxy } from 'unpdf';
 import path from 'node:path';
-import { get, run, UPLOAD_DIR, type AttachmentRow } from '../core/db.ts';
-import { HttpError } from '../core/http.ts';
+import { z } from 'zod';
+import { all, get, run, UPLOAD_DIR, type AttachmentRow } from '../core/db.ts';
+import { HttpError, isSafeId } from '../core/http.ts';
 import { MAX_TEXT, OFFICE_EXT, OFFICE_MIME, TEXT_EXT, garbled, joinPages, officeText, pdfPages, pdfText } from '../core/documents.ts';
+import { estTokens } from '../chat/context.ts';
 import { buildFile } from '../chat/office.ts';
 import { attachment } from '../chat/slides.ts';
 import { startOcr } from '../rag/ocr.ts';
+import { resolveOcrTarget, startVisionOcr, visionState } from '../rag/ocr-vision.ts';
 
 export const uploads = Router();
 
@@ -81,11 +84,12 @@ function detectedImageMime(file: string): string | null {
 uploads.post('/', upload.array('files', 10), async (req, res) => {
   const files = (req.files as Express.Multer.File[]) ?? [];
   const out: Awaited<ReturnType<typeof ingest>>[] = [];
+  const ocrMode: boolean | 'pdf' = req.query.ocr === '1' ? true : req.query.ocr === 'pdf' ? 'pdf' : false;
   // busboy decodes filenames as latin1; browsers send utf8.
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     try {
-      out.push(await ingest(f.filename, Buffer.from(f.originalname, 'latin1').toString('utf8'), f.mimetype, f.size, req.query.ocr === '1'));
+      out.push(await ingest(f.filename, Buffer.from(f.originalname, 'latin1').toString('utf8'), f.mimetype, f.size, ocrMode));
     } catch (err) {
       for (const rest of files.slice(i + 1)) {
         try {
@@ -123,8 +127,8 @@ export async function uploadFile(file: string, ocr = true) {
 }
 
 // Reads an upload saved as UPLOAD_DIR/<id> and records it; the file is deleted when it cannot be read.
-// ocr: for a notebook source, where scans are read by OCR rather than refused.
-export async function ingest(id: string, name: string, type: string, size: number, ocr: boolean) {
+// ocr: true reads scanned PDFs and images (notebooks); 'pdf' reads scanned/garbled PDFs only (chat & Trevs).
+export async function ingest(id: string, name: string, type: string, size: number, ocr: boolean | 'pdf') {
   const file = path.join(UPLOAD_DIR, id);
   const office = OFFICE_EXT.test(name) ? OFFICE_MIME[name.slice(name.lastIndexOf('.') + 1).toLowerCase()] : undefined;
   let mime = office ?? (IMAGE.test(type) || type === 'application/pdf' ? type : 'text/plain');
@@ -149,8 +153,10 @@ export async function ingest(id: string, name: string, type: string, size: numbe
     unlinkSync(file);
     throw err instanceof HttpError ? err : new HttpError(400, `Could not read the contents of ${name}`);
   }
-  // For a notebook source, an image, a PDF that is mostly scanned pages or one with garbled pages is read by OCR in the background (rag/ocr.ts).
-  const toOcr = ocr && (scanned.length * 2 > (starts?.length ?? 0) || !!broken?.length);
+  const ocrPdf = ocr === true || ocr === 'pdf';
+  const ocrImage = ocr === true;
+  // A notebook source reads scans and images; chat/Trev uploads read scanned or garbled PDFs while keeping images for vision.
+  const toOcr = mime === 'application/pdf' ? ocrPdf && (scanned.length * 2 > (starts?.length ?? 0) || !!broken?.length) : ocrImage && scanned.length > 0;
   // A document with nothing to read (a scan, or only pictures) would reach the AI as an empty file; say so instead.
   if (text !== null && !text.trim() && mime !== 'text/plain' && !toOcr) {
     unlinkSync(file);
@@ -207,6 +213,61 @@ uploads.get('/:id/download', (req, res) => {
   res.attachment(a.name);
   res.set({ 'Content-Type': 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
   res.sendFile(path.join(UPLOAD_DIR, a.id));
+});
+
+export type OcrStatusDto = {
+  status: string;
+  error: string | null;
+  done: number;
+  total: number;
+  low: number;
+  vision?: ReturnType<typeof visionState>;
+};
+
+/** Returns OCR job + low-confidence counts + active vision progress for the given attachment IDs. */
+export function ocrStatusMap(ids: string[]): Map<string, OcrStatusDto> {
+  const out = new Map<string, OcrStatusDto>();
+  if (!ids.length) return out;
+  const placeholders = ids.map(() => '?').join(', ');
+  for (const j of all<{ attachment_id: string; status: string; error: string | null; pages: string; done: number; low: number }>(
+    `SELECT j.attachment_id, j.status, j.error, j.pages,
+       (SELECT count(*) FROM ocr_pages p WHERE p.attachment_id = j.attachment_id) AS done,
+       (SELECT count(*) FROM ocr_pages p WHERE p.attachment_id = j.attachment_id AND p.confidence < 60) AS low
+     FROM ocr_jobs j WHERE j.attachment_id IN (${placeholders})`,
+    ...ids,
+  )) {
+    const vision = visionState(j.attachment_id);
+    out.set(j.attachment_id, {
+      status: j.status,
+      error: j.error,
+      done: j.done,
+      total: (JSON.parse(j.pages) as number[]).length,
+      low: j.low,
+      ...(vision && { vision }),
+    });
+  }
+  return out;
+}
+
+export const ocrStatusOf = (id: string) => ocrStatusMap([id]).get(id) ?? null;
+
+uploads.get('/:id/ocr', (req, res) => {
+  if (!isSafeId(req.params.id)) throw new HttpError(400, 'Invalid file id');
+  const a = get<AttachmentRow>('SELECT * FROM attachments WHERE id = ?', req.params.id);
+  if (!a) throw new HttpError(404, 'File not found');
+  res.json({ ocr: ocrStatusOf(a.id), tokens: Math.round(estTokens(a.text ?? '')) });
+});
+
+uploads.post('/:id/ocr-vision', async (req, res) => {
+  if (!isSafeId(req.params.id)) throw new HttpError(400, 'Invalid file id');
+  const a = get<AttachmentRow>('SELECT * FROM attachments WHERE id = ?', req.params.id);
+  if (!a) throw new HttpError(404, 'File not found');
+  const { providerId, model, pages } = z
+    .object({ providerId: z.string().optional(), model: z.string().min(1).optional(), pages: z.array(z.number().int().min(1)).max(50).optional() })
+    .parse(req.body ?? {});
+  const target = resolveOcrTarget({ providerId, model });
+  await startVisionOcr(a.id, target.provider, target.model, { pages });
+  res.json({ ocr: ocrStatusOf(a.id) });
 });
 
 // Only images and videos are served back (to show them); serving uploaded HTML from our origin would be an XSS hole.

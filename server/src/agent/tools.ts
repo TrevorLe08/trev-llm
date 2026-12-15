@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { DATA_DIR } from '../core/db.ts';
@@ -10,6 +10,7 @@ import { estTokens } from '../chat/context.ts';
 import { runProcess, withoutSecrets } from '../tools/skills.ts';
 import { officeText, pdfText } from '../core/documents.ts';
 import { adoptBackground, listBackground, pruneBackground, readBackground, removeBackground, runningIn, startBackground, stopBackground, untilOf } from './background.ts';
+import { runPreFinishHooks } from './hooks.ts';
 import type { ChildProcess } from 'node:child_process';
 import { ownApp } from './screenshot.ts';
 import { smokeRun } from './smoke.ts';
@@ -55,6 +56,9 @@ export const ULTRA_SPLIT =
   '- Keep small or tightly coupled changes on yourself, and after writing subagents finish, review their changes and run an overall build/test before calling finish.';
 
 const SKIP = new Set(['.git', 'node_modules', '.venv', '__pycache__', 'dist', 'build', '.next']);
+const NODE_MODULES_ROOT_ERR = 'Refused to scan all of node_modules (thousands of dependency files). Pass a specific package path instead, e.g. node_modules/<package>.';
+const isBareNodeModules = (roots: { dir: string }[], full: string) =>
+  path.basename(full).toLowerCase() === 'node_modules' && !roots.some((r) => path.resolve(r.dir) === path.resolve(full));
 const MAX_LIST = 300; // entries ws_list returns
 const TOP_ENTRIES = 50; // entries of the folder's top level in the agent prompt
 const READ_LINES = 300; // lines ws_read returns by default
@@ -288,7 +292,7 @@ const endedInBackground = (out: string) => {
 };
 
 // A command as this computer's shell runs it.
-const shell = (command: string): [string, string[]] =>
+export const shell = (command: string): [string, string[]] =>
   process.platform === 'win32' ? ['powershell', ['-NoProfile', '-NonInteractive', '-Command', `${PS_UTF8} ${psAnd(command)}\n${PS_EXIT}`]] : ['sh', ['-c', command]];
 // Without the app's own PORT: dev tools set it for Trev's page, and a project that listens on process.env.PORT then took
 // that port (a test's server came up on 7331, beside the app). A PORT the user set for themselves stays.
@@ -819,6 +823,8 @@ export function agentTools(folders: string | string[] | null, approval: Approval
   let todoLeft = check.todoLeft ?? 0; // steps of the plan not ticked, as todo_write last had them
   let todoReminded = false;
   let lessonAsked = false; // finish asked once for what the failed calls taught, or the rules file was written
+  let preFinishReminded = false;
+  const changedFiles = new Set<string>();
   // Files this run has read or written. An existing file outside it is not replaced whole (Claude Code and DeepSeek
   // Harness both refuse a write to a file the model has not seen): ws_write then says to read it first.
   const known = (check.known ??= new Set<string>());
@@ -832,6 +838,8 @@ export function agentTools(folders: string | string[] | null, approval: Approval
   };
   const wrote = (rootDir: string, file: string, display: string) => {
     known.add(file);
+    changedFiles.add(rel(rootDir, file));
+    preFinishReminded = false;
     if (CODE.test(file)) {
       unchecked = display;
       triedAtChange = check.tried ?? 0;
@@ -868,6 +876,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
             return ok(out.join('\n') + (out.length >= MAX_LIST ? `\n…[stopped at ${MAX_LIST}: list a sub-folder]` : '') || (glob ? `No file matches ${glob}.` : '(empty)'));
           }
           const { root, full } = inWorkspace(roots, a.path ?? '.', false);
+          if (isBareNodeModules(roots, full)) return { ok: false, text: NODE_MODULES_ROOT_ERR };
           const prefix = multi ? `${root.name}/` : '';
           const list = (
             glob
@@ -952,6 +961,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
             multi && (!rawPath || rawPath === '.')
               ? roots.map((r) => ({ root: r, from: r.dir }))
               : [(() => { const w = inWorkspace(roots, a.path ?? '.', false); return { root: w.root, from: w.full }; })()];
+          if (targets.some((t) => isBareNodeModules(roots, t.from))) return { ok: false, text: NODE_MODULES_ROOT_ERR };
           for (const { root, from } of targets) {
             const prefix = multi ? `${root.name}/` : '';
             for (const f of walk(root.dir, from, MAX_WALK)) {
@@ -1025,14 +1035,27 @@ export function agentTools(folders: string | string[] | null, approval: Approval
       {
         def: fn(
           'ws_edit',
-          'Replace one exact piece of a file with new text. old_str must appear exactly once in the file: copy it from ws_read, without the line numbers. new_str replaces old_str whole: to add a line before or after one, put that line in new_str too (e.g. old_str "int main() {", new_str "// entry point\\nint main() {"). To change every place old_str appears (renaming something), set replace_all.',
+          'Replace one exact piece of a file with new text, or apply multiple edits atomically via `edits`. old_str must appear exactly once in the file (copy from ws_read without line numbers), or set replace_all. When passing `edits: [{ old_str, new_str, replace_all? }]`, all edits are applied sequentially in memory and written once — if any fails, nothing on disk is changed.',
           {
             path: { type: 'string' },
-            old_str: { type: 'string', description: 'The exact text to replace' },
-            new_str: { type: 'string', description: 'What goes in its place' },
+            old_str: { type: 'string', description: 'The exact text to replace (single-edit mode)' },
+            new_str: { type: 'string', description: 'What goes in its place (single-edit mode)' },
             replace_all: { type: 'boolean', description: 'Replace every place old_str appears (default: it must appear once)' },
+            edits: {
+              type: 'array',
+              description: 'Multiple sequential replacements applied atomically (if any fails, nothing is written). Use instead of old_str/new_str when editing several places in one file.',
+              items: {
+                type: 'object',
+                properties: {
+                  old_str: { type: 'string' },
+                  new_str: { type: 'string' },
+                  replace_all: { type: 'boolean' },
+                },
+                required: ['old_str', 'new_str'],
+              },
+            },
           },
-          ['path', 'old_str', 'new_str'],
+          ['path'],
         ),
         approvalKey: writeKey,
         run: async (a) => {
@@ -1041,9 +1064,121 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           // not UTF-8 (an older encoding): written back, every letter it could not read would become \uFFFD
           if (!Buffer.from(text, 'utf8').equals(readFileSync(file))) return { ok: false, text: `${display} is not UTF-8 text: ws_edit would damage its other letters. Change it with run_command (a tool that keeps its encoding), or rewrite it whole with ws_write if UTF-8 is fine.` };
           let now = text;
-          const done = editText(text, String(a.old_str ?? ''), String(a.new_str ?? ''), (t) => writeFileSync(file, (now = t)), a.replace_all === true || a.replace_all === 'true');
+          let done: string;
+          if (Array.isArray(a.edits)) {
+            if (!a.edits.length) return { ok: false, text: 'edits must be a non-empty array.' };
+            const parsedEdits = a.edits.map((item) => {
+              const e = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+              return {
+                old_str: String(e.old_str ?? ''),
+                new_str: String(e.new_str ?? ''),
+                replace_all: e.replace_all === true || e.replace_all === 'true',
+              };
+            });
+            done = editTextBatch(text, parsedEdits, (t) => writeFileSync(file, (now = t)));
+          } else {
+            if (a.old_str === undefined || a.new_str === undefined) {
+              return { ok: false, text: 'Provide old_str and new_str, or a non-empty edits array.' };
+            }
+            done = editText(text, String(a.old_str ?? ''), String(a.new_str ?? ''), (t) => writeFileSync(file, (now = t)), a.replace_all === true || a.replace_all === 'true');
+          }
           wrote(root.dir, file, display);
           return ok(`Edited ${display}: ${done}${syntaxNote(file, now)}`);
+        },
+      },
+    ],
+    [
+      'ws_delete',
+      {
+        def: fn(
+          'ws_delete',
+          'Delete a file or directory inside the workspace. Deleting a directory requires `recursive: true`.',
+          {
+            path: { type: 'string', description: 'File or folder path to delete' },
+            recursive: { type: 'boolean', description: 'Required to delete a folder and all its contents (default false)' },
+          },
+          ['path'],
+        ),
+        approvalKey: (a) =>
+          a.recursive === true || a.recursive === 'true'
+            ? mustPlan
+              ? `${PLAN_KEY}agent:${scopeKey}:delete`
+              : approvalOf(approval) === 'all'
+                ? null
+                : `agent:${scopeKey}:delete`
+            : writeKey(),
+        run: async (a) => {
+          const { root, full: file, display } = inWorkspace(roots, a.path, true, false);
+          if (file === root.dir) return { ok: false, text: 'Refused: cannot delete the workspace root folder.' };
+          let st;
+          try {
+            st = lstatSync(file);
+          } catch {
+            return { ok: false, text: `${display} does not exist.` };
+          }
+          const isDir = st.isDirectory();
+          if (isDir && !(a.recursive === true || a.recursive === 'true')) {
+            return { ok: false, text: `${display} is a directory. Pass recursive: true to delete a folder and its contents.` };
+          }
+          rmSync(file, { recursive: isDir, force: false });
+          known.delete(file);
+          changedFiles.add(rel(root.dir, file));
+          preFinishReminded = false;
+          if (isDir || CODE.test(file)) {
+            unchecked = display;
+            triedAtChange = check.tried ?? 0;
+            reminded = false;
+          }
+          return ok(`Deleted ${display}`);
+        },
+      },
+    ],
+    [
+      'ws_move',
+      {
+        def: fn(
+          'ws_move',
+          'Move or rename a file or folder inside the workspace. Creates destination parent folders if needed; refuses overwriting an existing destination unless `overwrite: true`.',
+          {
+            from: { type: 'string', description: 'Existing source file or folder path' },
+            to: { type: 'string', description: 'Destination path' },
+            overwrite: { type: 'boolean', description: 'Overwrite destination if it already exists (default false)' },
+          },
+          ['from', 'to'],
+        ),
+        approvalKey: writeKey,
+        run: async (a) => {
+          const src = inWorkspace(roots, a.from, true, false);
+          const dst = inWorkspace(roots, a.to, true, true);
+          if (src.full === src.root.dir) return { ok: false, text: 'Refused: cannot move the workspace root folder.' };
+          if (!existsSync(src.full)) return { ok: false, text: `${src.display} does not exist.` };
+          if (src.full === dst.full) return ok(`No change: ${src.display} is already at ${dst.display}.`);
+          const overwrite = a.overwrite === true || a.overwrite === 'true';
+          if (existsSync(dst.full) && !overwrite) {
+            return { ok: false, text: `${dst.display} already exists. Pass overwrite: true to replace it.` };
+          }
+          if (lstatSync(src.full).isDirectory()) {
+            const inside = path.relative(src.full, dst.full);
+            if (inside !== '' && !inside.startsWith('..') && !path.isAbsolute(inside)) {
+              return { ok: false, text: `Refused: cannot move directory ${src.display} inside itself.` };
+            }
+          }
+          mkdirSync(path.dirname(dst.full), { recursive: true });
+          if (existsSync(dst.full)) rmSync(dst.full, { recursive: true, force: true });
+          try {
+            renameSync(src.full, dst.full);
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException).code === 'EXDEV') {
+              cpSync(src.full, dst.full, { recursive: true });
+              rmSync(src.full, { recursive: true, force: true });
+            } else {
+              throw err;
+            }
+          }
+          known.delete(src.full);
+          changedFiles.add(rel(src.root.dir, src.full));
+          wrote(dst.root.dir, dst.full, dst.display);
+          return ok(`Moved ${src.display} → ${dst.display}`);
         },
       },
     ],
@@ -1342,7 +1477,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         // Gemini 4 finished a lesson with "I explained chapter 1": the lesson itself was only in nb_ask's result
         def: fn('finish', 'End the task. The user reads this, not your tool results: provide your full, detailed answer (do not compress a review, explanation, or report into a short summary).', { summary: { type: 'string' } }, ['summary']),
         approvalKey: () => null,
-        run: async (a) => {
+        run: async (a, signal) => {
           // Each of these sends the model back once, all that apply in one answer; a second finish goes through.
           const why: string[] = [];
           const checks = unchecked ? projectChecks(dirs).names : [];
@@ -1375,6 +1510,13 @@ export function agentTools(folders: string | string[] | null, approval: Approval
             why.push(
               `${check.fails} tool calls failed in this run. If one of them taught you something that saves a later run in this folder (the right build or test command, a flag, a path, a trap), add it to ${rulesName(roots[0].dir)} under a "Lessons" heading, as one line: "When <what you see>: <what to do> (seen: <the error>)". Keep that list under 10 lines. If nothing is worth keeping, call finish again.`,
             );
+          }
+          if (hasFolder && changedFiles.size > 0 && !preFinishReminded) {
+            const pf = await runPreFinishHooks(dirs, [...changedFiles], signal);
+            if (!pf.ok) {
+              preFinishReminded = true;
+              why.push(...pf.failures);
+            }
           }
           if (why.length) return { ok: false, text: `Not finished: ${why.join('\nAlso: ')}` };
           const left = hasFolder ? runningIn(dirs) : [];
@@ -1590,6 +1732,30 @@ export function editText(text: string, oldStr: string, newStr: string, save: (t:
   if (at.length > 1) throw new Error(`old_str appears ${at.length} times (lines ${at.map(lineOf).join(', ')}): add the lines around it so it appears once, or set replace_all to change them all`);
   save(text.slice(0, at[0]) + conv(newStr) + text.slice(at[0] + from.length));
   return `line ${lineOf(at[0])}\n${diff(oldStr, newStr)}`;
+}
+
+export function editTextBatch(
+  text: string,
+  edits: { old_str: string; new_str: string; replace_all?: boolean }[],
+  save: (t: string) => void,
+  reader = 'ws_read',
+) {
+  if (!edits.length) throw new Error('edits must be a non-empty array');
+  let cur = text;
+  const notes: string[] = [];
+  for (let i = 0; i < edits.length; i++) {
+    const e = edits[i];
+    try {
+      const summary = editText(cur, String(e.old_str ?? ''), String(e.new_str ?? ''), (next) => {
+        cur = next;
+      }, e.replace_all === true, reader);
+      notes.push(`#${i + 1}: ${summary.split('\n')[0]}`);
+    } catch (err) {
+      throw new Error(`Edit #${i + 1} of ${edits.length} failed (no changes were written): ${(err as Error).message}`);
+    }
+  }
+  save(cur);
+  return `${edits.length} edits ${lineChange(text, cur)}\n${notes.join('\n')}`;
 }
 
 // What an edit removed (-) and put in (+), so the model sees it: Gemma 4 E4B "added" a comment by replacing the

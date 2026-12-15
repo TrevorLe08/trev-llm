@@ -135,15 +135,27 @@ function mark(e: Engine, err: Fail | Error) {
   return `failed (${msg.split('\n')[0].slice(0, 120)})`;
 }
 
-export type Found = { title: string; url: string; snippet: string; paper?: Paper };
+export const MAX_SEARCH_CONTENT = 8_000;
+export const MIN_SEARCH_CONTENT = 400;
+export type Found = { title: string; url: string; snippet: string; content?: string; paper?: Paper };
 const MAX_LINKS = 10;
+
+function cleanContent(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  return v
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 // The pages an MCP search tool's text names: its JSON's objects with a url (or link, href), else Markdown links and
 // addresses on their own, the line above taken as the title ("Title: …" / "URL: …" / "Content: …" as many tools write).
 // shortcut: guesses from the shapes search tools commonly answer in; a tool with another shape gives no links (the agent still reads its text)
 export function linksIn(text: string): Found[] {
   const out = new Map<string, Found>();
   const label = (v: unknown) => String(v ?? '').replace(/^[\s#>*\d.)-]*(?:(?:title|url|content|snippet|description|summary)\s*:\s*)?/i, '').replace(/\s+/g, ' ').trim();
-  const add = (url: unknown, title: unknown, snippet: unknown) => {
+  const add = (url: unknown, title: unknown, snippet: unknown, rawContent?: unknown) => {
     if (typeof url !== 'string' || !/^https?:\/\/\S+$/i.test(url) || out.has(url)) return;
     let host: string;
     try {
@@ -152,7 +164,13 @@ export function linksIn(text: string): Found[] {
       return;
     }
     const t = label(title);
-    out.set(url, { url, title: (t && !/https?:\/\//i.test(t) ? t : host).slice(0, 300), snippet: label(snippet).slice(0, 500) });
+    const cleaned = cleanContent(rawContent);
+    out.set(url, {
+      url,
+      title: (t && !/https?:\/\//i.test(t) ? t : host).slice(0, 300),
+      snippet: label(snippet).slice(0, 500),
+      ...(cleaned.length >= MIN_SEARCH_CONTENT && { content: cleaned.slice(0, MAX_SEARCH_CONTENT) }),
+    });
   };
   try {
     const walk = (v: unknown): void => {
@@ -160,15 +178,27 @@ export function linksIn(text: string): Found[] {
       if (!v || typeof v !== 'object') return;
       const o = v as Record<string, unknown>;
       const url = o.url ?? o.link ?? o.href;
-      if (typeof url === 'string') add(url, o.title ?? o.name, o.snippet ?? o.description ?? o.content ?? o.text ?? o.summary);
-      else Object.values(o).forEach(walk);
+      if (typeof url === 'string') {
+        const rawBody = o.raw_content ?? o.content ?? o.text ?? o.full_text ?? o.markdown ?? o.body;
+        add(url, o.title ?? o.name, o.snippet ?? o.description ?? o.summary ?? rawBody, rawBody);
+      } else Object.values(o).forEach(walk);
     };
     walk(JSON.parse(text));
   } catch {
     const lines = text.split('\n');
+    const bodyAfter = (from: number) => {
+      const block: string[] = [];
+      for (let j = from + 1; j < lines.length && j <= from + 40; j++) {
+        if (/https?:\/\/|^\s*(?:title|url)\s*:/i.test(lines[j])) break;
+        block.push(lines[j]);
+      }
+      if (!block.length) return undefined;
+      block[0] = block[0].replace(/^\s*(?:content|text|description|snippet|summary)\s*:\s*/i, '');
+      return block.join('\n');
+    };
     lines.forEach((line, i) => {
-      for (const m of line.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)) add(m[2], m[1], lines[i + 1]);
-      for (const m of line.matchAll(/https?:\/\/[^\s)<>"'\]]+/g)) add(m[0].replace(/[.,;]+$/, ''), lines[i - 1], lines[i + 1]);
+      for (const m of line.matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)) add(m[2], m[1], lines[i + 1], bodyAfter(i));
+      for (const m of line.matchAll(/https?:\/\/[^\s)<>"'\]]+/g)) add(m[0].replace(/[.,;]+$/, ''), lines[i - 1], lines[i + 1], bodyAfter(i));
     });
   }
   return [...out.values()].slice(0, MAX_LINKS);

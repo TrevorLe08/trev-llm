@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Popover } from 'radix-ui';
-import { Check, ChevronDown, ChevronRight, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Sparkles, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Sparkles, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
 import type { NotebookView, PosterStyle, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
+import { fmtUsd } from '@/lib/cost.ts';
 import { posterStyle, STYLES as POSTERS } from '@/lib/infographic.ts';
+import { modelLabel } from '@/lib/model-name.ts';
+import { estimateStudioRun } from '@/lib/studio-estimate.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -16,6 +19,9 @@ import { voiceLabel, voiceQuery, voicesQuery } from '@/components/models/VoicePa
 import { imageQuery } from '@/components/models/ImagePanel.tsx';
 import { LOOKS, lookName, type Look } from '@/components/notebooks/HtmlSlide.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
+import { AUTO, usePrices, useSelectedModel } from '@/state/models.ts';
+import { useDestination } from '@/state/privacy.ts';
+import { useStore } from '@/state/store.ts';
 
 // One thing Studio makes, as its tile shows it, and what its dialog asks (components/notebooks/Studio.tsx).
 // count: the noun for "Number of …" when it can be fewer or more; difficulty: asks how hard; topic: the label of the
@@ -93,8 +99,6 @@ const EXTRAS: Record<StudioExtra, { label: string; icon: LucideIcon; text: strin
 type QuestionType = NonNullable<StudioOptions['questionTypes']>[number];
 const QUESTION_TYPES: Record<QuestionType, string> = { single: 'Single answer', multi: 'Multiple answers', cloze: 'Fill in with pieces', match: 'Match pairs' };
 const DEFAULT_TYPES: QuestionType[] = ['single', 'multi'];
-const READS = 12_000; // tokens of sources Studio sends at most (server chat/studio.ts: STUDIO_ROOM)
-const BIG = 8000; // tokens: a source above this gets summaries (the server's MIN_SOURCE)
 
 // A row of choices joined into one pill; the chosen one has a tick.
 function Choice<T extends string>({ value, options, onChange, label, def }: { value: T; options: Record<T, string>; onChange: (v: T) => void; label: string; def: T }) {
@@ -175,9 +179,23 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
   const [voices, setVoices] = useState<string[]>([]);
   const { data: voice } = useQuery({ ...voiceQuery, enabled: !!(k.podcast || k.narrator) });
   const { data: voiceList = [] } = useQuery({ ...voicesQuery(voice?.choice?.model ?? ''), enabled: !!(k.podcast || k.narrator) && !!voice?.choice });
+  const model = useStore((s) => s.model);
+  const { provider } = useDestination();
+  const modelInfo = useSelectedModel();
+  const prices = usePrices();
   const chosen = sources.filter((s) => picked.includes(s.id));
-  const tokens = chosen.reduce((n, s) => n + s.tokens, 0);
-  const reads = k.reads && chosen.some((s) => s.tokens > BIG && (s.summary?.status !== 'done' || s.summary.stale)) ? k.reads : READS;
+  const est = estimateStudioRun({
+    sources: chosen,
+    overview: !!k.reads,
+    topic,
+    thinking,
+    provider,
+    model,
+    modelInfo,
+    prices,
+  });
+  const tierLabel = provider?.category === 'paid' ? 'Paid' : provider?.location === 'local' ? 'Local' : 'Cloud';
+  const modelText = !model ? 'No model' : model === AUTO ? 'Auto' : modelLabel(model, modelInfo?.name);
 
   const create = async () => {
     setBusy(true);
@@ -538,13 +556,37 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
             </p>
           </div>
         </MoreOptions>
+        <div className="space-y-1.5 rounded-xl border bg-muted/30 px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="font-medium text-foreground">
+              {modelText}
+              {provider && (
+                <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">{tierLabel}</span>
+              )}
+            </span>
+            <span className="text-muted-foreground">Thinking: {THINKING[thinking]}</span>
+            {picked.length > 0 && (
+              <span className="ml-auto text-muted-foreground tabular-nums">
+                ~{fmtTokens(est.estInputTokens)} input tokens · {est.modeLabel}
+                {est.sourceTokens > est.budget && ` (of ${fmtTokens(est.sourceTokens)} total)`}
+                {est.estInputUsd !== undefined && ` · ~${fmtUsd(est.estInputUsd)} input`}
+              </span>
+            )}
+          </div>
+          {!picked.length ? (
+            <p className="text-muted-foreground">Pick at least one source.</p>
+          ) : (
+            est.warnings.map((w) => (
+              <p key={w} className="flex items-start gap-1.5 text-amber-600 dark:text-amber-400">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                <span>{w}</span>
+              </p>
+            ))
+          )}
+        </div>
         <DialogFooter className="items-center border-t pt-4 sm:justify-between">
           <p className="text-xs text-muted-foreground">
-            {!picked.length
-              ? 'Pick at least one source.'
-              : tokens <= reads
-                ? `Reads all of them, ~${fmtTokens(tokens)} tokens`
-                : `~${fmtTokens(tokens)} tokens of sources: reads about ${fmtTokens(reads)} of them, ${topic.trim() ? 'the passages most about what you typed' : 'passages spread over each'}`}
+            {picked.length > 0 && `Using ${picked.length} of ${sources.length} source${sources.length === 1 ? '' : 's'}.`}
           </p>
           <Button onClick={() => void create()} disabled={busy || !picked.length}>
             Create

@@ -204,10 +204,17 @@ test('cross-provider planChoice runs step 1 on plan provider and strips foreign 
     sub: null,
   });
 
-  onPlan = () => ({
-    thinking: 'foreign thought',
-    call: { name: 'ws_list', args: {}, extra: { google: { thoughtSignature: 'sig-123' } } },
-  });
+  let planStep = 0;
+  onPlan = () => {
+    planStep++;
+    if (planStep === 1) {
+      return {
+        thinking: 'foreign thought',
+        call: { name: 'ws_list', args: {}, extra: { google: { thoughtSignature: 'sig-123' } } },
+      };
+    }
+    return { call: { name: 'exit_plan_mode', args: { plan: '1. Finish cleanly.' } } };
+  };
   onMain = () => ({
     call: { name: 'finish', args: { summary: 'all clear' } },
   });
@@ -215,8 +222,8 @@ test('cross-provider planChoice runs step 1 on plan provider and strips foreign 
   const conv = await createRun({ approval: 'all' });
   const res = await sendRun(conv.id, 'List files and finish');
   assert.equal(res.status, 200);
-  assert.equal(planSeen.length, 1);
-  assert.equal(planSeen[0].model, 'plan-m');
+  assert.equal(planSeen.length, 2);
+  assert.equal(planSeen.every((b) => b.model === 'plan-m'), true);
   assert.equal(mainSeen.length, 1);
   assert.equal(mainSeen[0].model, 'main-m');
 

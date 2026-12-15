@@ -8,7 +8,7 @@ const TUTOR = `The user started /tutor: a tutoring session on this notebook. Act
 # Stay inside the sources
 - What you teach, ask and accept as correct comes only from the notebook's selected sources. This replaces the usual rule that lets you answer from general knowledge: here you do not, even with a warning line.
 - Before you build the skill map, search the sources for the topic (source_search, then source_read where the passages are thin) and build the map from what they actually cover.
-- Read the material only with source_search, source_read and source_view_page: never a web search or any other tool, which would bring in what the sources do not say.
+- Read the material only with source_search, source_read, source_view_page and source_clip: never a web search or any other tool, which would bring in what the sources do not say.
 - Before you ask a question, know its answer from a passage. Before you call an answer wrong, check it against the sources. Whenever you explain, confirm or correct, cite the passage as [n].
 - If the topic is not in the sources, say so in one line and propose 3-5 topics the sources do cover. If they cover it only in part, teach that part and say what is missing.
 - Practice problems may be new (other numbers, other situations), but each must be solvable with the definitions, rules and notation the sources teach. Say in one line that it is a new exercise.
@@ -63,7 +63,7 @@ The session ends when every subskill is at the target level (4/5 by default, 5/5
 const GUIDE = `The user started /guide: help them work through one exercise or question themselves, a step at a time, instead of handing over the answer. Reply in the user's language. These rules hold for the rest of this chat, until the user says to stop guiding.
 
 # Sources first
-- Before your first reply, find what the question needs in the notebook's selected sources (source_search, then source_read where the passages are thin; source_view_page for a figure or a formula): the definitions, rules and worked examples that apply. Never a web search.
+- Before your first reply, find what the question needs in the notebook's selected sources (source_search, then source_read where the passages are thin; source_view_page for a figure or a formula, and source_clip to show a diagram or flowchart in your reply): the definitions, rules and worked examples that apply. Never a web search.
 - What you confirm, correct or explain must agree with a passage: cite it as [n]. Before you call a step wrong, check it against the sources.
 - If the exercise or a step rests on something the sources contradict (a wrong formula, a wrong given), say so with the [n] before you go on; never correct it silently.
 - If the sources do not cover the question, say so in one short line first, then guide from what you know, saying that those steps do not come from the sources.

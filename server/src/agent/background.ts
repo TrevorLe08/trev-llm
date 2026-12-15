@@ -1,4 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { get, run } from '../core/db.ts';
 import { noAnsi } from '../tools/skills.ts';
 
 // Commands an agent left running (a dev server, a watcher), as Claude Code's background Bash and DeepSeek Harness's
@@ -28,7 +29,34 @@ interface Bg {
   wake: Set<() => void>; // reads waiting for output or the end
 }
 const jobs = new Map<string, Bg>();
-let last = 0;
+let last: number | null = null;
+
+function nextJobId(): string {
+  if (last === null) {
+    try {
+      const row = get<{ value: string }>("SELECT value FROM app_settings WHERE key = 'bg_job_seq'");
+      const n = Number(row?.value ?? 0);
+      last = Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+    } catch {
+      last = 0;
+    }
+  }
+  last += 1;
+  try {
+    run(
+      "INSERT INTO app_settings (key, value) VALUES ('bg_job_seq', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      String(last),
+    );
+  } catch {
+    // best effort if DB is closed during shutdown
+  }
+  return `bg${last}`;
+}
+
+/** Resets cached background ID counter so tests can simulate a server restart reading `app_settings`. */
+export function resetBackgroundSeqForTest() {
+  last = null;
+}
 
 // The whole tree: a dev server is a child of the shell that started it.
 function kill(child: ChildProcess) {
@@ -119,7 +147,7 @@ export function adoptBackground(dir: string, command: string, child: ChildProces
 
 function track(dir: string, command: string, child: ChildProcess, shown: string, signal?: AbortSignal, since = Date.now()) {
   const out = noAnsi(shown).slice(-KEEP);
-  const job: Bg = { id: `bg${++last}`, dir, command, child, out, seen: out.length, code: null, startedAt: since, lastOutAt: Date.now(), wake: new Set() };
+  const job: Bg = { id: nextJobId(), dir, command, child, out, seen: out.length, code: null, startedAt: since, lastOutAt: Date.now(), wake: new Set() };
   const woke = () => job.wake.forEach((w) => w());
   const add = (text: string) => {
     job.out += noAnsi(text); // shortcut: a colour code split across two chunks stays; the page strips it again

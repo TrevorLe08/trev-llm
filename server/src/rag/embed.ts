@@ -4,7 +4,7 @@ import { friendlyError, HttpError, transient } from '../core/http.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
 import { estTokens } from '../chat/context.ts';
-import { assertMayUse, localOnlyMode } from '../chat/privacy.ts';
+import { assertMayUse, localOnlyMode, mayUseHelper } from '../chat/privacy.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { isEmbeddingModel } from '../models/gguf.ts';
 import { embedRouterKey, scanModels } from '../models/llama.ts';
@@ -286,6 +286,7 @@ export async function hybridSearch(
   if (!c || !ids.length || !query.trim()) return words;
   try {
     const p = choiceProvider(c);
+    if (!mayUseHelper(p, conv)) return words;
     assertMayUse(p, conv);
     checkPaidRequest(p, { kind: 'embed', conversationId: conv?.id, isExplicit: false, peekBypass: true });
   } catch (err) {

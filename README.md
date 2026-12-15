@@ -76,29 +76,29 @@ It is a web app served from your own computer (a Node.js server and a React page
 | | |
 |---|---|
 | 📚 **Notebooks** | NotebookLM-style study spaces: up to 300 sources (PDF, Word, PowerPoint, Excel, text, pictures), answers with page citations that are checked against the passages, search by keyword and by meaning, summaries of whole books, new sources found on the web or in academic databases |
-| 🔎 **Scanned books** | Scanned PDFs are read with OCR on your computer (Tesseract), several pages at a time, at no token cost |
+| 🔎 **Scanned books & slides** | Scanned PDFs are read locally with native Tesseract OCR at zero token cost, with an optional **Vision OCR** role for hard pages/handwriting and `source_clip` rendering for vector slides & flowcharts |
 | 🧠 **Studio** | Study guide (with summary, key points, FAQ and tables), flashcards, quiz (with an Extend mode that writes new problems), mind map, infographic (11 styles, Concise to Detailed), slides (10 looks, Presenter or Detailed, full-screen Present, revise one slide), podcast, and a compare table and research report across sources |
 | 🎬 **Videos** | Narrated explainer videos as MP4: slides in 10 looks with drawn pictures, one narrator, from Brief (~1 min) to Long (~9 min), each slide fading into the next; encoded on your computer by ffmpeg in seconds |
 | 🎧 **Podcasts** | Six formats (deep dive, brief, critique, debate, talk show, lesson) by 1 to 4 voices, short to long, read aloud with free Edge voices or Gemini and OpenAI voices, with a waveform player and the script beside it |
-| 🤖 **Agent** | Multi-step work in local multi-folder projects (read and edit files, run commands and dev servers in the background, use a built-in interactive terminal tab, smoke-test desktop apps, read and browse the web, review every change as a diff, undo a run, a step or one file, work in a git worktree and commit, push or open a PR), on your notebooks (notes, study plans, Studio items) or inside the app, with approval levels, a live browser view, notebook citations you can click, subagents on the run's model or one you name, and **Ultracode** with parallel worker subagents |
+| 🤖 **Agent** | Multi-step work in local multi-folder projects (read, atomically multi-edit, delete, move files; run commands and dev servers in the background with persistent `bg<N>` IDs; use a built-in interactive terminal tab; smoke-test desktop apps; read and browse the web; review diffs and undo a run, a step or one file; commit, push or open a PR from either a git worktree or a normal git repo; run `.trev/hooks.json` project hooks with SHA-256 trust), on your notebooks or inside the app, with 2-phase **Plan → Execute** (`Agent · Plan`), approval levels, SQLite-persisted subagent follow-ups, and **Ultracode** with parallel workers |
 | 🗂️ **Trevs** | Projects with their own instructions and source files, where the AI creates Word, Excel, PowerPoint, PDF, HTML slides and small web apps that keep versions, open beside the chat and are edited in place (rich text, cells, slides) or with the AI |
 | 🧩 **Interactive answers** | Charts, calculators, checklists, timelines, comparisons, forms and level-based flashcard and quiz sets drawn right in the chat |
 | 🖼️ **Pictures** | The AI draws and edits pictures in chats, Trevs and agent runs |
 | 🔌 **Any model** | OpenAI-compatible, Anthropic-compatible (Messages API with prompt caching) and Google SDK (Gemini) providers; llama.cpp run by the app; Auto picks a model per message |
 | 📝 **Notes** | A rich note editor in notebooks: slash menu, Markdown shortcuts, a selection toolbar, citation pills that open the passage, a Markdown source view and autosave |
-| 🔒 **Privacy** | Every provider is labelled Local, Cloud or Paid, Local only mode refuses the cloud, an optional app lock, and a line under the chat box that says where each message goes |
+| 🔒 **Privacy** | Every provider is labelled Local, Cloud or Paid, **Local only mode** refuses the cloud, local chats keep helper calls (`Title`, `Decision`, commit drafting, rerank) off cloud models, plus an optional app lock and a line under the chat box that says where each message goes |
 | 💸 **Usage and guardrails** | Every model call with its tokens, prompt-cache hit rate, estimated savings and cost, charted over time and split by model, provider, use or chat mode; a live cache warmth indicator on runs and subagents; prices you type right in the Models table; paid API keys get a daily token limit, agent limits, a large-prompt check and a loop guard |
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; an optional animated banana cat mascot pet on the chat bar; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides in Vietnamese and English |
 
-## What's new in 1.7.0
+## What's new in 1.8.0
 
-- **Interactive terminal & desktop app smoke test (Agent):** added a built-in PTY **Terminal** tab right in the Agent panel (multi-tab shell in the project folder, **Copy output**, **+ New terminal**), plus `app_smoke_run` to briefly launch desktop apps or games, capture stdout/stderr and optional screenshots, verify startup without crashing, and close cleanly (with approval gating).
-- **Cloud agent harness & prefix-cache engine:** keeps full reasoning effort on cloud models (including 9Router `thinking_levels` and custom gateway `reasoning_effort`, with `loweredEffort` warnings), scales cloud read/output/context budgets, finishes directly with plain text on cloud, preserves prefix-stable tool/history snapshots across steps, and omits notebook tools on folder runs when **My notebooks** is off.
-- **Prompt-cache telemetry & warmth indicator (main + subagents):** shows cached input %, estimated money saved, and a provider-honest warmth badge (an exact 5:00 countdown on Anthropic; estimated *Warm / Cooling / Likely cold* on implicit cloud gateways such as OpenAI, Gemini and 9Router; hidden on llama.cpp) across replies, the **Info** panel, and Agent's **Cost** & **Subagents** tabs.
-- **Studio slides & narrated videos:** fixed clipped/double `.hl` slide borders and Quiz / VS / Callout layouts; updated spoken scripts to stop Vietnamese phonetic transliteration of technical terms, added TTS symbol normalization and an MP3 timing fallback; improved caption splitting (`splitBalanced`), pause snapping, `requestAnimationFrame` sync and subtitle placement above the footer.
-- **Cloud↔Cloud switching & subagent UX:** switch between providers of the same tier mid-chat (Cloud ↔ Cloud, e.g. paid API to a cheaper/free cloud gateway) while still blocking Local ↔ Cloud mixing; redesigned subagent model picker with provider-prefixed IDs to prevent same-name collisions; close or remove finished terminals and old/failed subagents; batch `todo_write` updates with reason-backed cancellation; quiet `sub_agent_wait`.
-- **Privacy, UI & bug fixes:** added **Don't ask again** when sending files to cloud providers (toggleable in **Settings → Privacy**); smaller banana-cat cursor and unified loading animations (`SquareDots` / `PulsatingDots`); fixed MCP tool `icon` column and modal overflow; slash command menu opens only at the start of input; cleaner notification bodies and removed forced Vietnamese defaults.
+- **2-phase Plan → Execute & same-model bypass (Agent):** splits planning (`Agent · Plan`) from execution (`execute_plan` / `enter_plan_mode`) while running straight in one pass when **Agent · Plan** uses the same model as the chat, keeping tool definitions prefix-cached.
+- **File operations, normal-repo Git tab & project hooks (Agent):** adds atomic multi-edit (`ws_edit.edits`), `ws_delete`, `ws_move`, the **Git** tab (`GitTab`) on normal git repositories (not only worktrees), and `.trev/hooks.json` (`PreToolUse`, `PostToolUse`, `PreFinish`) gated by SHA-256 workspace trust prompts.
+- **SQLite state persistence & Storage cleanup:** persists subagent follow-up sessions (`subagent_sessions`), web research jobs (`web_research_jobs`), and monotonic `bg<N>` job IDs across restarts, with optional checkboxes in **Settings → Storage** to inspect sizes and clean them up anytime (never storing API keys in SQLite).
+- **Local-chat helper privacy guard:** automatically skips cloud **Decision**, **Title**, Git commit drafting, search rerank, and `Agent · Plan` / `Subagents` cloud defaults whenever a conversation runs on a local model, keeping local project data on-device unless a local helper is picked.
+- **Vision OCR, native Tesseract & slide `source_clip`:** adds the **Vision OCR** role in **Manage → Models** for poorly scanned PDFs/images, native Tesseract support without extra wrappers, and clean cropped slide/diagram rendering (`source_clip`) directly in chat.
+- **Auto-compact control, search & gateway fixes:** adds a configurable auto-compact threshold (10%–90%), blocks agent search from wandering into `node_modules`, adds `providerCapabilities` and `tool_choice: "auto"` fallback for strict OpenAI gateways, and improves Studio cost estimates.
 
 ## Built with
 
@@ -328,8 +328,9 @@ Kept off git: `server/data/` (the app's data, API keys included: never commit it
 - [x] Agent on folders, notebooks and the app
 - [x] Native Claude and Gemini APIs
 - [x] Narrated video lessons exported to MP4
-- [ ] Re-reading hard OCR pages with a vision model
-- [ ] Faster OCR (native Tesseract or GPU)
+- [x] Re-reading hard OCR pages with a vision model
+- [x] Faster OCR (native Tesseract when installed, configured in Settings → Storage, with built-in WASM fallback)
+- [x] Scanned PDF OCR extended to ordinary chats and Trevs
 - [x] A desktop app with an installer (Tauri)
 
 ## Contributing

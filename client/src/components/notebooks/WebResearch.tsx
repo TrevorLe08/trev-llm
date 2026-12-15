@@ -23,7 +23,7 @@ import { Suggest } from '@/components/notebooks/StudioDialogs.tsx';
 // sources, which takes the panel's place to tick what to import.
 type Kind = 'web' | 'news' | 'academic';
 type Mode = 'fast' | 'deep';
-export type Item = { url: string; title: string; snippet: string; engine: string; about?: string; cited?: boolean; paper?: { pdfUrl: string | null; citations: number | null } };
+export type Item = { url: string; title: string; snippet: string; content?: string; engine: string; about?: string; cited?: boolean; abstractOnly?: boolean; paper?: { pdfUrl: string | null; citations: number | null } };
 export type Job = {
   id: string;
   query: string;
@@ -84,10 +84,10 @@ export async function dropResearch(notebookId: string) {
   setJob(notebookId, null);
 }
 // Pages (and a report, as a note) read and added as sources; answers what could not be read, or null if it all failed.
-export async function importPages(notebookId: string, items: Pick<Item, 'url' | 'title' | 'engine' | 'paper'>[], report?: Job['report']) {
+export async function importPages(notebookId: string, items: Pick<Item, 'url' | 'title' | 'engine' | 'content' | 'paper'>[], report?: Job['report']) {
   const r = await guard(() =>
     api<{ view: NotebookView; failed: { url: string; error: string }[] }>(`/notebooks/${notebookId}/web/import`, 'POST', {
-      items: items.map((i) => ({ url: i.url, title: i.title, engine: i.engine, paper: i.paper })),
+      items: items.map((i) => ({ url: i.url, title: i.title, engine: i.engine, ...(i.content && { content: i.content }), paper: i.paper })),
       report,
     }),
   );
@@ -451,6 +451,11 @@ function PageRow({ item: i, ticked, why, onTick }: { item: Item; ticked: boolean
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1 text-sm">
             <span className="truncate">{i.title}</span>
+            {i.abstractOnly && (
+              <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                Abstract only
+              </span>
+            )}
             <a href={i.url} target="_blank" rel="noreferrer" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={(e) => e.stopPropagation()} aria-label={`Open ${i.title} in the browser`}>
               <ExternalLink className="size-3" />
             </a>

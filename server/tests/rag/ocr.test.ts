@@ -14,9 +14,10 @@ process.env.DATA_DIR = dataDir;
 const { db, get, run, UPLOAD_DIR } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { uploads } = await import('../../src/routes/uploads.ts');
+const { projects } = await import('../../src/routes/projects.ts');
 const { pagePng, resumeOcr, startOcr } = await import('../../src/rag/ocr.ts');
 
-const app = express().use('/uploads', uploads);
+const app = express().use(express.json()).use('/uploads', uploads).use('/projects', projects);
 app.use(((err, _req, res, _next) => void res.status(err instanceof HttpError ? err.status : 400).json({ error: err.message })) as ErrorRequestHandler);
 const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
@@ -273,4 +274,65 @@ test('a stopped job goes on from where it was: pages already read are not read a
   assert.ok(t.startsWith('SENTINEL read before the restart'), t);
   assert.ok(plain(t).includes('thanh ghi'), t);
   assert.ok(existsSync(path.join(UPLOAD_DIR, 'resume')));
+});
+
+test('ocr=pdf queues scanned PDFs for chat/Trevs while keeping images un-OCR\'d and exposing GET /uploads/:id/ocr', async () => {
+  const form = new FormData();
+  form.append('files', new Blob([new Uint8Array(pdf([scan('Bộ nhớ đệm')]))], { type: 'application/pdf' }), 'chat-scan.pdf');
+  const res = await fetch(`${base}/uploads?ocr=pdf`, { method: 'POST', body: form });
+  assert.equal(res.status, 200);
+  const [{ id, ocr }] = (await res.json()) as [{ id: string; ocr?: boolean }];
+  assert.equal(ocr, true);
+  assert.equal(job(id).pages, '[1]');
+  await done(id);
+
+  const statusRes = await fetch(`${base}/uploads/${id}/ocr`);
+  assert.equal(statusRes.status, 200);
+  const statusJson = (await statusRes.json()) as { ocr: { status: string; done: number; total: number }; tokens: number };
+  assert.equal(statusJson.ocr.status, 'done');
+  assert.equal(statusJson.ocr.done, 1);
+  assert.equal(statusJson.ocr.total, 1);
+  assert.ok(statusJson.tokens > 0);
+  assert.ok(plain(text(id)).includes('bo nho dem'));
+
+  const imgForm = new FormData();
+  imgForm.append('files', new Blob([new Uint8Array(scan('Ảnh chat'))], { type: 'image/jpeg' }), 'chat-img.jpg');
+  const imgRes = await fetch(`${base}/uploads?ocr=pdf`, { method: 'POST', body: imgForm });
+  assert.equal(imgRes.status, 200);
+  const [imgRow] = (await imgRes.json()) as [{ id: string; ocr?: boolean }];
+  assert.equal(imgRow.ocr, undefined);
+  assert.equal(job(imgRow.id), undefined);
+  assert.equal(text(imgRow.id), null);
+});
+
+test('GET /projects/:id exposes OCR status and low-confidence count on scanned PDF files', async () => {
+  const created = await fetch(`${base}/projects`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'TrevOCR' }),
+  });
+  assert.equal(created.status, 200);
+  const pid = ((await created.json()) as { project: { id: string } }).project.id;
+
+  const form = new FormData();
+  form.append('files', new Blob([new Uint8Array(pdf([scan('Bộ nhớ đệm')]))], { type: 'application/pdf' }), 'trev-scan.pdf');
+  const up = await fetch(`${base}/uploads?ocr=pdf`, { method: 'POST', body: form });
+  assert.equal(up.status, 200);
+  const [{ id: fileId }] = (await up.json()) as [{ id: string }];
+
+  const attach = await fetch(`${base}/projects/${pid}/files`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ files: [{ id: fileId, path: 'trev-scan.pdf' }] }),
+  });
+  assert.equal(attach.status, 200);
+  await done(fileId);
+
+  const view = await fetch(`${base}/projects/${pid}`);
+  assert.equal(view.status, 200);
+  const body = (await view.json()) as { files: { id: string; ocr?: { status: string; done: number; total: number } }[] };
+  const f = body.files.find((x) => x.id === fileId);
+  assert.equal(f?.ocr?.status, 'done');
+  assert.equal(f?.ocr?.done, 1);
+  assert.equal(f?.ocr?.total, 1);
 });

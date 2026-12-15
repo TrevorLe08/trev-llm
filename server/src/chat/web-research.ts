@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { z } from 'zod';
-import type { ProviderRow } from '../core/db.ts';
+import { all, get, run, tx, type ProviderRow } from '../core/db.ts';
 import { pdfText } from '../core/documents.ts';
 import { HttpError } from '../core/http.ts';
 import type { Entry } from '../tools/index.ts';
-import { SEARCH_KINDS, searchLinks, type Found, type SearchKind } from '../tools/search.ts';
+import { SEARCH_KINDS, academicEmail, searchLinks, type Found, type SearchKind } from '../tools/search.ts';
 import { askJson, paramsFor } from './compare.ts';
 import { localOnlyMode } from './privacy.ts';
 import { fn } from './projects.ts';
 import { STUDIO_SYSTEM } from './studio.ts';
 import { MATH_STYLE, PLAIN_WORDS } from './ui-blocks.ts';
-import { fetchSource } from './web-sources.ts';
+import { fetchSource, paperSource } from './web-sources.ts';
 
 // A notebook's Search (plan N7), as Gemini Notebook's "find sources on the web":
 // - fast: a model writes a few searches from what the person typed, the results of all of them are merged, sites that
@@ -20,7 +20,7 @@ import { fetchSource } from './web-sources.ts';
 // - deep: five steps, plan (questions to answer), search, read the best pages, search again for what they leave out,
 //   write a report citing them; the person then imports the report as a note and the sources they tick.
 // Nothing is added to the notebook until the person imports it.
-export type Pick = Found & { engine: string; about?: string; cited?: boolean };
+export type Pick = Found & { engine: string; about?: string; cited?: boolean; abstractOnly?: boolean };
 export type WebResearch = {
   id: string;
   query: string;
@@ -39,8 +39,61 @@ export type WebResearch = {
   notes: string[]; // what each engine that did not answer said
   error?: string;
 };
-// shortcut: kept in memory, so a restart forgets a search not imported yet; keep it in the database if that matters
+// Active in-memory AbortControllers + latest jobs; finished/asking/error jobs are persisted in SQLite (`web_research_jobs`).
 const jobs = new Map<string, { job: WebResearch; ac: AbortController }>();
+
+function saveJob(notebookId: string, job: WebResearch) {
+  run(
+    'INSERT INTO web_research_jobs (notebook_id, status, job_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(notebook_id) DO UPDATE SET status = excluded.status, job_json = excluded.job_json, updated_at = excluded.updated_at',
+    notebookId,
+    job.status,
+    JSON.stringify(job),
+    Date.now(),
+  );
+}
+
+function persistIfCurrent(notebookId: string, job: WebResearch) {
+  if (jobs.get(notebookId)?.job === job) saveJob(notebookId, job);
+}
+
+function deleteJob(notebookId: string) {
+  run('DELETE FROM web_research_jobs WHERE notebook_id = ?', notebookId);
+}
+
+/** Returns count and UTF-8 byte size of non-running persisted web research jobs. */
+export function webResearchStateStats(): { count: number; bytes: number } {
+  const rows = all<{ notebook_id: string; bytes: number }>('SELECT notebook_id, LENGTH(CAST(job_json AS BLOB)) AS bytes FROM web_research_jobs');
+  let count = 0;
+  let bytes = 0;
+  for (const r of rows) {
+    if (jobs.get(r.notebook_id)?.job.status === 'running') continue;
+    count++;
+    bytes += Number(r.bytes ?? 0);
+  }
+  return { count, bytes };
+}
+
+/** Deletes all non-running persisted web research jobs and returns bytes freed. */
+export function clearWebResearchState(): number {
+  const rows = all<{ notebook_id: string; bytes: number }>('SELECT notebook_id, LENGTH(CAST(job_json AS BLOB)) AS bytes FROM web_research_jobs');
+  const removable = rows.filter((r) => jobs.get(r.notebook_id)?.job.status !== 'running');
+  let freed = 0;
+  tx(() => {
+    for (const r of removable) {
+      deleteJob(r.notebook_id);
+      if (jobs.get(r.notebook_id)?.job.status !== 'running') jobs.delete(r.notebook_id);
+      suggested.delete(r.notebook_id);
+      freed += Number(r.bytes ?? 0);
+    }
+  });
+  return freed;
+}
+
+/** Clears in-memory web research caches without modifying SQLite (used by restart-simulation tests). */
+export function resetWebResearchMemoryForTest() {
+  jobs.clear();
+  suggested.clear();
+}
 
 export const MAX_SEARCHES = 12; // of one deep research
 export const MAX_READS = 14; // pages read by one deep research
@@ -144,16 +197,37 @@ export function rank(items: Pick[], question: string) {
 // ---------- The searches ----------
 
 type Who = { provider: ProviderRow; model: string };
-export const webResearchOf = (notebookId: string) => jobs.get(notebookId)?.job ?? null;
+export function webResearchOf(notebookId: string): WebResearch | null {
+  const live = jobs.get(notebookId)?.job;
+  if (live) return live;
+  const row = get<{ job_json: string }>('SELECT job_json FROM web_research_jobs WHERE notebook_id = ?', notebookId);
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.job_json) as WebResearch;
+    if (parsed.status === 'running') {
+      const recovered: WebResearch = { ...parsed, status: 'error', error: 'Stopped because the server restarted.' };
+      saveJob(notebookId, recovered);
+      return recovered;
+    }
+    return parsed;
+  } catch {
+    deleteJob(notebookId);
+    return null;
+  }
+}
 // Stopped (while running) or put away (after): nothing stays.
 export function dropWebResearch(notebookId: string) {
   jobs.get(notebookId)?.ac.abort();
   jobs.delete(notebookId);
   suggested.delete(notebookId);
+  deleteJob(notebookId);
 }
 
 export function abortAllWebResearch() {
-  for (const entry of jobs.values()) entry.ac.abort();
+  for (const [id, entry] of jobs) {
+    entry.ac.abort();
+    deleteJob(id);
+  }
   jobs.clear();
 }
 
@@ -163,15 +237,25 @@ export function startWebResearch(notebookId: string, who: Who | null, b: { query
   const job: WebResearch = { id: randomUUID(), ...b, status: 'running', step: 0, steps: b.mode === 'deep' ? 5 : 3, label: 'Starting', summary: '', items: [], searched: [], notes: [] };
   const ac = new AbortController();
   jobs.set(notebookId, { job, ac });
+  saveJob(notebookId, job);
   void (b.mode === 'deep' ? deep(notebookId, job, who!, ac.signal) : fast(notebookId, job, who, ac.signal))
-    .then(() => job.status === 'running' && Object.assign(job, { status: 'done', label: 'Done' }))
+    .then(() => {
+      if (job.status === 'running') Object.assign(job, { status: 'done', label: 'Done' });
+      persistIfCurrent(notebookId, job);
+    })
     .catch((err: Error) => {
-      if (!ac.signal.aborted) Object.assign(job, { status: 'error', error: err.message });
+      if (!ac.signal.aborted) {
+        Object.assign(job, { status: 'error', error: err.message });
+        persistIfCurrent(notebookId, job);
+      }
     });
   return job;
 }
 
-const step = (job: WebResearch, n: number, label: string) => Object.assign(job, { step: n, label });
+const step = (notebookId: string, job: WebResearch, n: number, label: string) => {
+  Object.assign(job, { step: n, label });
+  persistIfCurrent(notebookId, job);
+};
 
 // Every query searched at once, through the engines of Tools → Web search; the notes of those that found nothing kept.
 async function searchAll(job: WebResearch, queries: string[], signal: AbortSignal) {
@@ -204,13 +288,13 @@ const Picks = z.object({ summary: z.string().trim().max(1500).default(''), picks
 const listed = (items: Pick[]) => items.map((p, i) => `${i + 1}. ${p.title} (${hostOf(p.url)})${p.snippet ? `\n   ${p.snippet.slice(0, 300)}` : ''}`).join('\n');
 
 async function fast(notebookId: string, job: WebResearch, who: Who | null, signal: AbortSignal) {
-  step(job, 1, 'Writing searches');
+  step(notebookId, job, 1, 'Writing searches');
   const queries = who ? [job.query, ...(await ask(who, notebookId, queriesAsk(job.query, job.kind, '3 or 4'), Queries, QUERIES_EXAMPLE, signal)).queries].slice(0, 5) : [job.query];
-  step(job, 2, 'Searching the web');
+  step(notebookId, job, 2, 'Searching the web');
   const found = rank(await searchAll(job, queries, signal), job.query);
   if (!found.length) throw new Error(`Nothing found. ${job.notes.join('; ')}`);
   if (!who) return void (job.items = found.slice(0, SHOWN));
-  step(job, 3, 'Choosing the best sources');
+  step(notebookId, job, 3, 'Choosing the best sources');
   const pool = found.slice(0, 25);
   const v = await ask(
     who,
@@ -230,18 +314,36 @@ async function fast(notebookId: string, job: WebResearch, who: Who | null, signa
 // ---------- Deep research ----------
 
 type Page = Pick & { text: string };
-// A page's text to write from: a PDF's text, a page's; cut to PAGE_ROOM.
+// A page's text to write from: uses pre-fetched search content (Tavily/Exa) directly when substantial or as fallback
+// when live fetch fails, handles academic papers via paperSource (preserving abstractOnly), and cuts to PAGE_ROOM.
 async function read(p: Pick, signal: AbortSignal): Promise<Page | null> {
   if (localOnlyMode()) throw new Error('Local only mode is on: nothing is read from the web.');
+  const fallbackContent = (): Page | null => (p.content && !thin(p.content) ? { ...p, text: p.content.slice(0, PAGE_ROOM) } : null);
+  if (p.paper) {
+    try {
+      const got = await paperSource(p.paper, academicEmail(), signal);
+      const pdf = got.mime === 'application/pdf';
+      const text = pdf ? (await pdfText(got.data)).text : got.data.toString('utf8');
+      if (text.trim() && (pdf || got.abstractOnly || !thin(text))) {
+        return { ...p, ...(got.abstractOnly && { abstractOnly: true }), text: text.slice(0, PAGE_ROOM) };
+      }
+    } catch (err) {
+      if (signal.aborted || localOnlyMode()) throw err;
+    }
+    return fallbackContent();
+  }
+  if (p.content && p.content.length >= PAGE_ROOM && !thin(p.content)) {
+    return { ...p, text: p.content.slice(0, PAGE_ROOM) };
+  }
   try {
-    const got = await fetchSource(p.paper?.pdfUrl ?? p.url, p.title, signal);
+    const got = await fetchSource(p.url, p.title, signal);
     const pdf = got.mime === 'application/pdf';
     const text = pdf ? (await pdfText(got.data)).text : got.data.toString('utf8');
-    return text.trim() && (pdf || !thin(text)) ? { ...p, text: text.slice(0, PAGE_ROOM) } : null;
+    if (text.trim() && (pdf || !thin(text))) return { ...p, text: text.slice(0, PAGE_ROOM) };
   } catch (err) {
     if (signal.aborted || localOnlyMode()) throw err;
-    return null; // a page that cannot be read: the next ones are
   }
+  return fallbackContent();
 }
 // Pages read four at a time, until `want` were read or the list ends; a page with the text of one read before (in `have`
 // or in this list) left out. Every address tried goes in `tried`: one that could not be read is not offered either.
@@ -272,7 +374,7 @@ const REPORT_EXAMPLE = '{"report": "the report in Markdown"}';
 const Report = z.object({ report: z.string().trim().min(200) });
 
 async function deep(notebookId: string, job: WebResearch, who: Who, signal: AbortSignal) {
-  step(job, 1, 'Planning the research');
+  step(notebookId, job, 1, 'Planning the research');
   const asked = job.answers !== undefined;
   const about = job.answers ? `${job.query}\n(Asked what they meant, the person said: ${job.answers})` : job.query;
   const planned = await ask(
@@ -283,22 +385,26 @@ async function deep(notebookId: string, job: WebResearch, who: Who, signal: Abor
     PLAN_EXAMPLE,
     signal,
   );
-  if ('ask' in planned) return void Object.assign(job, { status: 'asking', asks: planned.ask, label: 'A question first' });
+  if ('ask' in planned) {
+    Object.assign(job, { status: 'asking', asks: planned.ask, label: 'A question first' });
+    persistIfCurrent(notebookId, job);
+    return;
+  }
   const plan = planned;
-  step(job, 2, 'Searching the web');
+  step(notebookId, job, 2, 'Searching the web');
   let searches = [...new Set(plan.questions.flatMap((q) => q.searches))].slice(0, MAX_SEARCHES - 3);
   const whole = `${about} ${plan.questions.map((q) => q.question).join(' ')}`;
   let found = rank(await searchAll(job, searches, signal), whole);
   if (!found.length) throw new Error(`Nothing found. ${job.notes.join('; ')}`);
-  step(job, 3, 'Reading the pages');
+  step(notebookId, job, 3, 'Reading the pages');
   const tried = new Set<string>();
   const pages = await readSome(found, MAX_READS - 4, [], tried, signal);
   if (!pages.length) throw new Error('None of the pages found could be read.');
-  step(job, 4, 'Searching for what is missing');
+  step(notebookId, job, 4, 'Searching for what is missing');
   const gaps = await ask(
     who,
     notebookId,
-    `A report on "${about}" answers:\n${plan.questions.map((q) => `- ${q.question}`).join('\n')}\n\nWhat was read so far:\n${pages.map((p) => `- ${p.title}: ${gist(p.text, plan.questions.map((q) => q.question).join(' '))}`).join('\n')}\n\n` +
+    `A report on "${about}" answers:\n${plan.questions.map((q) => `- ${q.question}`).join('\n')}\n\nWhat was read so far:\n${pages.map((p) => `- ${p.title}${p.abstractOnly ? ' [abstract only]' : ''}: ${gist(p.text, plan.questions.map((q) => q.question).join(' '))}`).join('\n')}\n\n` +
       'Which of the questions do these pages leave unanswered or thin? Give up to 3 searches that would find what is missing; none if nothing is.',
     Missing,
     MISSING_EXAMPLE,
@@ -310,13 +416,17 @@ async function deep(notebookId: string, job: WebResearch, who: Who, signal: Abor
     found = [...found, ...more];
     pages.push(...(await readSome(more, MAX_READS - pages.length, pages, tried, signal)));
   }
-  step(job, 5, 'Writing the report');
+  step(notebookId, job, 5, 'Writing the report');
+  const hasAbstractOnly = pages.some((p) => p.abstractOnly);
   const v = await ask(
     who,
     notebookId,
-    `${pages.map((p, i) => `[${i + 1}] ${p.title} (${p.url})\n${p.text}`).join('\n\n')}\n\n---\n\n` +
+    `${pages.map((p, i) => `[${i + 1}] ${p.title} (${p.url})${p.abstractOnly ? ' [ABSTRACT ONLY]' : ''}\n${p.text}`).join('\n\n')}\n\n---\n\n` +
       `Write a research report titled "${plan.title}" on: ${about}\nAnswer, in this order:\n${plan.questions.map((q) => `- ${q.question}`).join('\n')}\n` +
       'Use only what the pages above say, in your own words rather than long passages copied from a page. After each sentence that uses a page, cite it by its number in brackets, like [2] or [1][4]. ' +
+      (hasAbstractOnly
+        ? 'Sources marked [ABSTRACT ONLY] only provided their abstract (full text was not openly accessible): note that only the abstract was read when citing them, and never infer methods, datasets, or numbers beyond what the abstract states. '
+        : '') +
       'When pages disagree, give each side with its number instead of picking one. ' +
       'Markdown: a short opening paragraph, then a ## heading for each question; tables or lists where they help. End with ## Conclusion only when it adds what the sections did not say (a verdict, a recommendation, what is still unknown), never a summary of them. ' +
       `${PLAIN_WORDS} ${MATH_STYLE} Write in the language of the question. Do not repeat the title and do not list the sources at the end.`,
@@ -326,7 +436,7 @@ async function deep(notebookId: string, job: WebResearch, who: Who, signal: Abor
   );
   const cited = new Set([...v.report.matchAll(/\[(\d+)\]/g)].map((m) => +m[1]));
   const sources: Pick[] = pages.map(({ text: _t, ...p }, i) => ({ ...p, cited: cited.has(i + 1) }));
-  const list = sources.map((p, i) => `${i + 1}. [${p.title}](${p.url})`).join('\n');
+  const list = sources.map((p, i) => `${i + 1}. [${p.title}](${p.url})${p.abstractOnly ? ' *(abstract only)*' : ''}`).join('\n');
   // the report's own sources first, cited before not; then what was found but not tried
   const unread = found.filter((f) => !tried.has(f.url)).slice(0, 10);
   Object.assign(job, {

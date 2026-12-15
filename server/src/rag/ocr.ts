@@ -3,10 +3,11 @@ import { createRequire } from 'node:module';
 import { availableParallelism, totalmem } from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { UPLOAD_DIR, all, get, run } from '../core/db.ts';
+import { DATA_DIR, UPLOAD_DIR, all, get, run } from '../core/db.ts';
 import { MAX_TEXT, garbled, joinPages } from '../core/documents.ts';
 import { savePages } from '../routes/uploads.ts';
 import { dropIndex } from './chunks.ts';
+import { detectTesseract, ensureNativeTessdata } from './tesseract.ts';
 
 // Reads the scanned pages of PDFs on this computer (Tesseract, no network), one file at a time in the background.
 // Each page is saved as soon as it is read, so a job stopped by a restart goes on from where it was. The pages of a file
@@ -51,13 +52,46 @@ export function resumeOcr() {
   startOcr();
 }
 
-const laneData = (id: string) => ({ file: path.join(UPLOAD_DIR, id), langPath: langPath(), image: !!get('SELECT 1 FROM attachments WHERE id = ? AND mime LIKE ?', id, 'image/%') });
+export const savedTesseractPath = () => get<{ value: string }>("SELECT value FROM app_settings WHERE key = 'ocr_tesseract_path'")?.value ?? null;
+export const ocrEngineStatus = () => detectTesseract(savedTesseractPath());
+
+const laneData = (id: string) => {
+  const det = ocrEngineStatus();
+  const lp = langPath();
+  const tessdataDir = det.engine === 'native' ? (det.langs.includes('vie') ? null : ensureNativeTessdata(lp, DATA_DIR)) : null;
+  return {
+    file: path.join(UPLOAD_DIR, id),
+    langPath: lp,
+    image: !!get('SELECT 1 FROM attachments WHERE id = ? AND mime LIKE ?', id, 'image/%'),
+    nativeBin: det.bin,
+    tessdataDir,
+    timeoutMs: PAGE_TIMEOUT,
+  };
+};
+
+/** Rebuilds `attachments.text`, `attachment_pages`, and search index from `ocr_pages` (after vision re-read). */
+export async function rebuildOcrText(id: string) {
+  if (!exists(id)) return;
+  const workerData = laneData(id);
+  let layer: string[];
+  if (workerData.image) {
+    layer = [''];
+  } else {
+    const lane = new Worker(new URL('./ocr-lane.ts', import.meta.url), { workerData });
+    try {
+      layer = ((await ask(lane, { type: 'layer' })) as { pages: string[] }).pages;
+    } finally {
+      await lane.terminate();
+    }
+  }
+  finish(id, layer, workerData.image);
+}
 
 // A page of a PDF as a PNG, drawn on its own thread like the OCR's so the server stays responsive.
-export async function pagePng(id: string, page: number) {
+export async function pagePng(id: string, page: number, opts?: { dpi?: number; width?: number }) {
   const lane = new Worker(new URL('./ocr-lane.ts', import.meta.url), { workerData: laneData(id) });
   try {
-    return ((await ask(lane, { type: 'render', page })) as { png: Uint8Array }).png;
+    return ((await ask(lane, { type: 'render', page, ...opts })) as { png: Uint8Array }).png;
   } finally {
     await lane.terminate();
   }
@@ -81,7 +115,7 @@ const setJob = (id: string, status: string, error: string | null = null) =>
 
 // One request to a lane and its answer. A lane that stops meanwhile (a crash) rejects it; a fatal answer (the PDF does
 // not open) rejects it with `fatal` set.
-function ask(lane: Worker, request: { type: 'page' | 'render'; page: number } | { type: 'layer' }, timeoutMs = PAGE_TIMEOUT) {
+function ask(lane: Worker, request: { type: 'page'; page: number } | { type: 'render'; page: number; dpi?: number; width?: number } | { type: 'layer' }, timeoutMs = PAGE_TIMEOUT) {
   return new Promise<Reply>((resolve, reject) => {
     const timer = setTimeout(() => onStop(new Error(`The OCR thread did not answer within ${Math.round(timeoutMs / 1000)}s`)), timeoutMs);
     const off = () => {

@@ -11,7 +11,7 @@ import { DecisionChoice, NEED_ASK, NEEDS, choose, decisionChoice, decisionModels
 import { AgentModelChoice, planChoice, setPlanChoice, setSubChoice, setSubMoreChoices, subChoice, subMoreChoices } from '../agent/models.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
-import { apiFitsTab, choiceProvider, Custom, CUSTOM, DECIDE_APIS, Endpoint, endpoints, EP, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
+import { apiFitsTab, choiceProvider, Custom, CUSTOM, DECIDE_APIS, Endpoint, endpoints, EP, ModelChoice, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
 import { DATA_DIR, LLAMA_DIR, db, get, run, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { listJobs } from '../core/jobs.ts';
 import { cleanUp, findJunk } from '../core/cleanup.ts';
@@ -28,6 +28,9 @@ import { closeAllMcp, disconnectRemoteMcp } from '../tools/mcp.ts';
 import { abortAllWebResearch } from '../chat/web-research.ts';
 import { closeAllBrowsers } from '../agent/browser.ts';
 import { chromiumState, downloadChromium, onChromium } from '../chat/chromium.ts';
+import { ocrEngineStatus } from '../rag/ocr.ts';
+import { ocrModelChoice, setOcrModelChoice, testOcrModel } from '../rag/ocr-vision.ts';
+import { clearTesseractCache, isTesseractName, probeTesseract } from '../rag/tesseract.ts';
 
 export const settings = Router();
 
@@ -168,6 +171,7 @@ const TABS = {
   video: { list: videoModels, saved: videoChoice },
   voice: { list: voiceModels, saved: voiceChoice },
   title: { list: titleModels, saved: titleChoice },
+  ocr: { list: titleModels, saved: ocrModelChoice },
   decision: { list: decisionModels, saved: decisionChoice },
   agent: { list: titleModels, saved: () => planChoice() ?? subChoice() },
 };
@@ -504,4 +508,41 @@ settings.delete('/embedding/vectors', (req, res) => {
   if (job.running) throw new HttpError(409, 'Vectors are being made: wait until it finishes, or turn embedding off first');
   const deleted = deleteVectors(req.query.all === '1');
   res.json({ deleted, ...embedStatus() });
+});
+
+// Vision OCR model role (rag/ocr-vision.ts); null = "Same as chat".
+settings.get('/ocr-model', (_req, res) => void res.json({ choice: publicChoice(ocrModelChoice()) }));
+settings.put('/ocr-model', (req, res) => {
+  const choice = withSavedKey(z.object({ choice: ModelChoice.nullable() }).parse(req.body).choice, ocrModelChoice());
+  if (choice) assertMayUse(choiceProvider(choice));
+  setOcrModelChoice(choice);
+  res.json({ choice: publicChoice(ocrModelChoice()) });
+});
+settings.post('/ocr/test', async (req, res) => {
+  const choice = withSavedKey(z.object({ choice: ModelChoice }).parse(req.body).choice, ocrModelChoice())!;
+  try {
+    res.json({ sample: await testOcrModel(choice, AbortSignal.timeout(60_000)) });
+  } catch (err) {
+    throw new HttpError(400, friendlyError(err, choice.model));
+  }
+});
+
+// Local OCR engine status and optional native Tesseract binary path.
+settings.get('/ocr', (_req, res) => void res.json(ocrEngineStatus()));
+settings.put('/ocr', (req, res) => {
+  const { path: raw } = z.object({ path: z.string().trim().max(1000).nullable() }).parse(req.body);
+  if (!raw) {
+    run("DELETE FROM app_settings WHERE key = 'ocr_tesseract_path'");
+    clearTesseractCache();
+    return void res.json(ocrEngineStatus());
+  }
+  if (!path.isAbsolute(raw) || !isTesseractName(raw)) {
+    throw new HttpError(400, 'Give the full path to a tesseract executable (e.g. C:\\Program Files\\Tesseract-OCR\\tesseract.exe).');
+  }
+  if (!probeTesseract(raw)) {
+    throw new HttpError(400, `Could not run Tesseract at "${raw}". Check that the file exists and is a working Tesseract binary.`);
+  }
+  run("INSERT OR REPLACE INTO app_settings VALUES ('ocr_tesseract_path', ?)", raw);
+  clearTesseractCache();
+  res.json(ocrEngineStatus());
 });

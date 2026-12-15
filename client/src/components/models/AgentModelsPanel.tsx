@@ -200,10 +200,10 @@ export default function AgentModelsPanel() {
       </div>
       {role === 'plan' ? (
         <RoleHeader
-          summary="Model that thinks the run's planning rounds: step 1, after a failed tool call, and every few steps. The run's model does the steps between."
+          summary="Plans read-only first, then hands off to the chat model for execution (2-phase Plan → Execute). Runs normally in one phase when set to Same as chat model or matching the active chat model."
           details={
             <p>
-              Pick a stronger reasoning model here while letting a faster or local model execute the remaining steps, or keep Same as chat model. This is not the subagent model: it takes turns with the run's model in the same conversation. Cross-provider handoff drops provider-specific thinking signatures and prompt caching on the transition step.
+              Pick a stronger reasoning model here to investigate read-only, lock cross-file contracts, and call <code>exit_plan_mode</code> so the chat model can execute continuously with full prompt caching. The execution model only calls <code>enter_plan_mode</code> back to the planner when blocked or when a plan assumption breaks. If left as Same as chat model or matching the active chat model, 2-phase handoff is skipped automatically.
             </p>
           }
           warning={

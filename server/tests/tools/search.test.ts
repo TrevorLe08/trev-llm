@@ -197,3 +197,34 @@ test('search settings: the MCP tools offered, search-like first, with the query 
   for (const web of [[DDG_ENGINE, DDG_ENGINE], [mcp('x', { server: 'gone' })], [{ type: 'mcp', id: 'm1:y', server: 'm1', tool: 'y' }], Array.from({ length: 21 }, (_, i) => mcp(`t${i}`))])
     assert.equal((await call('PUT', '/search', { web, news: [], academic: [] })).status, 400, JSON.stringify(web).slice(0, 80));
 });
+
+test('linksIn preserves long Tavily/Exa content for Deep Research and omits short snippets', async () => {
+  const { linksIn } = await import('../../src/tools/search.ts');
+  const para = 'Cache coherence ensures that multiple processor caches maintain a consistent view of shared memory across cores. '.repeat(4);
+  const longRaw = `# Coherence Guide\n\n${para}\n\n${para}`;
+  const jsonOut = JSON.stringify({
+    results: [
+      { title: 'Coherence Guide', url: 'https://docs.example.org/cache', snippet: 'Short summary', raw_content: longRaw },
+      { title: 'Tiny Hit', url: 'https://docs.example.org/tiny', content: 'Too short to skip fetch.' },
+    ],
+  });
+  const parsed = linksIn(jsonOut);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].snippet, 'Short summary');
+  assert.ok(parsed[0].content && parsed[0].content.includes('\n\n'));
+  assert.equal(parsed[1].content, undefined);
+
+  const plainOut = [
+    'Title: Multi-line Text Article',
+    'URL: https://docs.example.org/plain',
+    `Content: ${para}`,
+    para,
+    '',
+    'Title: Next Article',
+    'URL: https://docs.example.org/next',
+  ].join('\n');
+  const plainParsed = linksIn(plainOut);
+  assert.equal(plainParsed.length, 2);
+  assert.ok(plainParsed[0].content && plainParsed[0].content.length >= 400);
+  assert.equal(plainParsed[1].content, undefined);
+});

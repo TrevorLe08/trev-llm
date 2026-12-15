@@ -24,6 +24,7 @@ export interface Worktree {
   branch: string;
   base: string; // the branch (or commit, from a detached HEAD) it started from
   pr?: string; // the pull request opened for it
+  kind?: 'worktree' | 'repo'; // 'repo' when operating directly on the user's normal checkout
 }
 
 export const git = async (cwd: string, args: string[], timeout = 30_000) =>
@@ -57,6 +58,27 @@ export async function repoOf(dir: string) {
   // origin's default branch as git last heard it (origin/main), a base a worktree can start from after a quick fetch
   const remote = (await tryGit(dir, ['symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'])) || null;
   return { top: path.resolve(top), branch, branches, remote };
+}
+
+/** Resolves deduplicated git repository targets for non-worktree runs operating directly on project folders. */
+export async function repoTargets(dirs: string[]): Promise<Worktree[]> {
+  const out: Worktree[] = [];
+  for (const dir of dirs) {
+    const repo = await repoOf(dir).catch(() => null);
+    if (!repo) continue;
+    if (out.some((x) => samePath(x.repo, repo.top))) continue;
+    const currentBranch = await tryGit(repo.top, ['branch', '--show-current']);
+    out.push({
+      dir,
+      repo: repo.top,
+      path: repo.top,
+      work: dir,
+      branch: currentBranch || repo.branch,
+      base: repo.remote ?? '',
+      kind: 'repo',
+    });
+  }
+  return out;
 }
 
 // <prefix><the task's first words>, in ASCII: "Sửa lỗi đăng nhập" → trev/sua-loi-dang-nhap. The prefix keeps only what a
@@ -207,34 +229,55 @@ export function githubOf(url: string | null) {
   return m ? `https://github.com/${m[1]}/${m[2]}` : null;
 }
 
-// What the Git tab shows of one worktree: its files changed since the base (committed, not committed and new, as one
-// list), the lines added and removed, and where it stands with the remote.
+// What the Git tab shows of one worktree or normal repo checkout: its changed files,
+// the lines added and removed, and where it stands with the remote.
 export async function worktreeStatus(w: Worktree) {
   if (!existsSync(w.path)) return { ...w, missing: true as const };
+  const curBranch = await tryGit(w.path, ['branch', '--show-current']);
+  const detached = !curBranch;
   const files = new Map<string, GitFile>();
   const add = (f: GitFile) => {
     const was = files.get(f.path);
     files.set(f.path, was ? { ...was, added: was.added + f.added, removed: was.removed + f.removed, binary: was.binary || f.binary } : f);
   };
-  // since where it left the base (three dots: the base moving on later is not counted), then what is not committed
-  numstat((await tryGit(w.path, ['diff', '--numstat', '--no-renames', `${w.base}...HEAD`])) ?? '').forEach(add);
-  numstat((await tryGit(w.path, ['diff', '--numstat', '--no-renames', 'HEAD'])) ?? '').forEach(add);
+  if (w.kind === 'repo') {
+    numstat((await tryGit(w.path, ['diff', '--numstat', '--no-renames', 'HEAD'])) ?? '').forEach(add);
+  } else {
+    // since where it left the base (three dots: the base moving on later is not counted), then what is not committed
+    numstat((await tryGit(w.path, ['diff', '--numstat', '--no-renames', `${w.base}...HEAD`])) ?? '').forEach(add);
+    numstat((await tryGit(w.path, ['diff', '--numstat', '--no-renames', 'HEAD'])) ?? '').forEach(add);
+  }
   for (const f of ((await tryGit(w.path, ['ls-files', '--others', '--exclude-standard'])) ?? '').split('\n').filter(Boolean)) {
     const n = linesOf(path.join(w.path, f));
     if (n) add({ ...n, path: f });
   }
   const list = [...files.values()].sort((a, b) => a.path.localeCompare(b.path));
   const upstream = await tryGit(w.path, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
+  const unpushed = upstream ? Number((await tryGit(w.path, ['rev-list', '--count', '@{u}..HEAD'])) ?? 0) : null; // null: never pushed
+  const branch = curBranch || w.branch;
+  const defaultBase = w.base ? w.base.replace(/^origin\//, '') : '';
+  const commits =
+    w.kind === 'repo'
+      ? upstream
+        ? unpushed ?? 0
+        : w.base && !detached && branch !== defaultBase
+          ? Number((await tryGit(w.path, ['rev-list', '--count', `${w.base}..HEAD`])) ?? 0)
+          : 0
+      : Number((await tryGit(w.path, ['rev-list', '--count', `${w.base}..HEAD`])) ?? 0);
   return {
     ...w,
+    kind: (w.kind ?? 'worktree') as 'worktree' | 'repo',
+    detached,
+    branch,
+    base: w.kind === 'repo' ? upstream ?? w.base : w.base,
     files: list,
     added: list.reduce((s, f) => s + f.added, 0),
     removed: list.reduce((s, f) => s + f.removed, 0),
     uncommitted: ((await tryGit(w.path, ['status', '--porcelain'])) ?? '').split('\n').filter(Boolean).length,
-    commits: Number((await tryGit(w.path, ['rev-list', '--count', `${w.base}..HEAD`])) ?? 0),
-    unpushed: upstream ? Number((await tryGit(w.path, ['rev-list', '--count', '@{u}..HEAD'])) ?? 0) : null, // null: never pushed
+    commits,
+    unpushed,
     github: githubOf(await tryGit(w.path, ['remote', 'get-url', 'origin'])),
-    local: (await tryGit(w.path, ['show-ref', '--verify', '-q', `refs/heads/${w.base}`])) !== null, // squash goes into a branch of this computer
+    local: w.kind === 'repo' ? false : (await tryGit(w.path, ['show-ref', '--verify', '-q', `refs/heads/${w.base}`])) !== null, // squash goes into a branch of this computer
     gh: await ghReady(),
   };
 }
@@ -251,8 +294,10 @@ export async function commitAll(w: Worktree, message: string) {
 }
 
 export async function push(w: Worktree) {
+  const cur = await tryGit(w.path, ['branch', '--show-current']);
+  if (!cur) throw new HttpError(400, 'Detached HEAD: switch to a branch before pushing');
   try {
-    await git(w.path, ['push', '-u', 'origin', w.branch], 120_000);
+    await git(w.path, ['push', '-u', 'origin', cur], 120_000);
   } catch (err) {
     throw new HttpError(400, failed(err));
   }
@@ -263,12 +308,17 @@ export async function push(w: Worktree) {
 export async function pullRequest(w: Worktree): Promise<{ url: string } | { open: string }> {
   const s = await worktreeStatus(w);
   if ('missing' in s) throw new HttpError(400, 'The worktree is gone');
+  if (s.detached) throw new HttpError(400, 'Detached HEAD: switch to a branch before creating a pull request');
   if (!s.github) throw new HttpError(400, 'A pull request is made for a GitHub remote named origin; push the branch and open one on its site');
-  if (s.unpushed !== 0) await push(w);
-  const into = w.base.replace(/^origin\//, ''); // the branch on GitHub
-  if (!s.gh) return { open: `${s.github}/compare/${encodeURIComponent(into)}...${encodeURIComponent(w.branch)}?expand=1` };
+  const into = (w.base || '').replace(/^origin\//, ''); // the branch on GitHub
+  if (w.kind === 'repo' && (!into || into === s.branch)) {
+    throw new HttpError(400, 'Already on the default branch: switch to a feature branch or use a worktree to open a pull request');
+  }
+  if (s.unpushed !== 0) await push({ ...w, branch: s.branch });
+  const targetBase = into || w.base.replace(/^origin\//, '');
+  if (!s.gh) return { open: `${s.github}/compare/${encodeURIComponent(targetBase)}...${encodeURIComponent(s.branch)}?expand=1` };
   try {
-    const out = (await run('gh', ['pr', 'create', '--base', into, '--head', w.branch, '--fill'], { cwd: w.path, env: ENV, timeout: 120_000, windowsHide: true })).stdout;
+    const out = (await run('gh', ['pr', 'create', '--base', targetBase, '--head', s.branch, '--fill'], { cwd: w.path, env: ENV, timeout: 120_000, windowsHide: true })).stdout;
     return { url: out.match(/https:\/\/\S+/g)?.at(-1) ?? out.trim() };
   } catch (err) {
     const msg = failed(err);
@@ -280,7 +330,7 @@ export async function pullRequest(w: Worktree): Promise<{ url: string } | { open
 
 // What a commit message is written from: what is not committed (`branch`: all the branch did since its base), cut short
 export async function diffFor(w: Worktree, branch = false) {
-  const from = branch ? `${w.base}...HEAD` : 'HEAD';
+  const from = branch && w.base ? `${w.base}...HEAD` : 'HEAD';
   const stat = (await tryGit(w.path, ['diff', from, '--stat'])) ?? '';
   const diff = (await tryGit(w.path, ['diff', from])) ?? '';
   const added = branch ? '' : ((await tryGit(w.path, ['ls-files', '--others', '--exclude-standard'])) ?? '');

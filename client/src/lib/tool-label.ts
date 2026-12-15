@@ -151,6 +151,8 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'read', verb: c.name === 'project_view_image' ? 'Viewed' : 'Read', target: str(a.path ?? a.name), file: true };
     case 'source_view_page':
       return { kind: 'read', verb: 'Viewed', target: `${str(a.name)}${a.page ? ` p.${str(a.page)}` : ''}`, file: true };
+    case 'source_clip':
+      return { kind: 'read', verb: 'Clipped', target: `${str(a.name)}${a.page ? ` p.${str(a.page)}` : ''}`, file: true };
     case 'ws_list':
     case 'project_list':
       return { kind: 'list', verb: 'Listed', target: str(a.path ?? a.folder) || 'the files' };
@@ -159,8 +161,24 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'source_search':
       return { kind: 'search', verb: 'Searched', target: `"${str(a.query)}"` };
     case 'ws_edit':
-    case 'project_replace': // a piece of a file the AI wrote in a Trev, as ws_edit
+    case 'project_replace': { // a piece of a file the AI wrote in a Trev, as ws_edit
+      if (Array.isArray(a.edits)) {
+        let add = 0;
+        let del = 0;
+        for (const item of a.edits) {
+          const e = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+          const d = lineDiff(str(e.old_str), str(e.new_str));
+          add += d.add;
+          del += d.del;
+        }
+        return { kind: 'edit', verb: 'Edited', target: str(a.path), file: true, add, del };
+      }
       return { kind: 'edit', verb: 'Edited', target: str(a.path), file: true, ...lineDiff(str(a.old_str), str(a.new_str)) };
+    }
+    case 'ws_delete':
+      return { kind: 'edit', verb: 'Deleted', target: str(a.path), file: true };
+    case 'ws_move':
+      return { kind: 'edit', verb: 'Moved', target: `${str(a.from)} → ${str(a.to)}`, file: true };
     case 'ws_write':
     case 'project_create_file':
     case 'create_file':
@@ -238,6 +256,10 @@ export function toolAction(c: ToolCall): ToolAction {
       const cancelled = list.filter((i) => i.status === 'cancelled').length;
       return { kind: 'plan', verb: 'Updated the plan', target: `${done}/${list.length} steps${cancelled ? ` (${cancelled} cancelled)` : ''}` };
     }
+    case 'exit_plan_mode':
+      return { kind: 'plan', verb: 'Handed off plan', target: '' };
+    case 'enter_plan_mode':
+      return { kind: 'plan', verb: 'Returned to planner', target: '' };
     case 'studio_create':
       return { kind: 'other', verb: 'Made', target: str(a.kind) };
     // an agent's notebook tools (server agent/notebooks.ts)

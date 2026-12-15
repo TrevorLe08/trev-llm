@@ -799,3 +799,179 @@ test('speechText expands code symbols for TTS while keeping real identifiers int
   const en = speechText('In C++, pHead->next == nullptr takes O(n log n).', 'English');
   assert.equal(en, 'In C plus plus, pHead arrow next equals nullptr takes big O of n log n.');
 });
+
+test('studioBudget separates local (6k/10k) and cloud (12k/30k) caps while respecting model context', async () => {
+  const { studioBudget } = await import('../../src/chat/studio.ts');
+  const bigModel = { maxContext: 128_000, loaded: [] } as unknown as Parameters<typeof studioBudget>[2];
+  const smallModel = { maxContext: 8_192, loaded: [] } as unknown as Parameters<typeof studioBudget>[2];
+  assert.equal(studioBudget({}, { location: 'local' }, bigModel, true), 6_000);
+  assert.equal(studioBudget({ room: 30_000 }, { location: 'local' }, bigModel, true), 10_000);
+  assert.equal(studioBudget({ room: 30_000 }, { location: 'local' }, bigModel, false), 6_000);
+  assert.equal(studioBudget({ room: 30_000 }, { location: 'local' }, smallModel, true), 4_096);
+  assert.equal(studioBudget({}, { location: 'cloud' }, bigModel, true), 12_000);
+  assert.equal(studioBudget({ room: 30_000 }, { location: 'cloud' }, bigModel, true), 30_000);
+});
+
+test('repairJson handles LaTeX \\underline/\\uparrow, BOM, and trailing commas without breaking valid \\uXXXX', () => {
+  const shape = z.object({ title: z.string(), points: z.array(z.string()).min(1) });
+  assert.deepEqual(
+    parseShape('\uFEFF{"title":"Caf\\u00e9","points":["$\\underline{x} \\uparrow$",],}', shape),
+    { ok: true, value: { title: 'Café', points: ['$\\underline{x} \\uparrow$'] } },
+  );
+  assert.equal(parseShape('{"title":"T","points":[}', shape).ok, false);
+});
+
+test('flashcards drop malformed extra items when at least 3 valid cards exist, and podcast splits long multi-sentence lines', () => {
+  const validCard = { front: 'Q', back: 'A', source: 'notes.md', quote: 'some exact words from the source' };
+  const fc = parseShape(
+    JSON.stringify({ title: 'Cards', cards: [validCard, { front: '', back: 'bad' }, validCard, validCard, validCard] }),
+    KINDS.flashcards.shape,
+  );
+  assert.equal(fc.ok, true);
+  if (fc.ok) assert.equal((fc.value as unknown as { cards: unknown[] }).cards.length, 4);
+
+  const tooFew = parseShape(JSON.stringify({ title: 'Cards', cards: [validCard, validCard, { front: '' }] }), KINDS.flashcards.shape);
+  assert.equal(tooFew.ok, false);
+
+  const longSpeech = `${'Câu thứ nhất giải thích ngắn gọn ý chính của bài học hôm nay. '.repeat(4)}Câu cuối chốt lại kiến thức quan trọng. ` + 'Thêm một câu nữa để vượt quá bốn trăm ký tự cho chắc chắn. '.repeat(3);
+  assert.ok(longSpeech.length > 400);
+  const pod = parseShape(
+    JSON.stringify({
+      title: 'Pod',
+      speakers: [{ name: 'Lan', role: 'host' }, { name: 'Minh', role: 'guest' }],
+      lines: [
+        { speaker: 'Lan', text: 'Chào Minh.' },
+        { speaker: 'Minh', text: longSpeech },
+        { speaker: 'Lan', text: 'Rất rõ ràng.' },
+        { speaker: 'Minh', text: 'Cảm ơn.' },
+      ],
+    }),
+    KINDS.podcast.shapeFor!({ style: 'talk', speakers: 2 }),
+  );
+  assert.equal(pod.ok, true);
+  if (pod.ok) {
+    const lines = (pod.value as unknown as { lines: { speaker: number; text: string }[] }).lines;
+    assert.ok(lines.length > 4);
+    assert.ok(lines.every((l) => l.text.length <= 400));
+  }
+});
+
+test('slides: illustrate places source:<id> and page:<sourceId>:<page> without an image model and blocks other notebooks or invalid pages', async () => {
+  const { createCanvas } = await import('@napi-rs/canvas');
+  const { savePages } = await import('../../src/routes/uploads.ts');
+  const nbA = (await call('POST', '/notebooks', { name: 'SlideVisualsA' })).data.notebook.id as string;
+  const nbB = (await call('POST', '/notebooks', { name: 'SlideVisualsB' })).data.notebook.id as string;
+  const now = Date.now();
+
+  // Minimal 1-page vector PDF for nbA and another for nbB.
+  const makePdf = (label: string) => {
+    const stream = `0.1 0.3 0.8 RG 2 w 40 200 180 80 re S\nBT /F1 18 Tf 70 235 Td (${label}) Tj ET`;
+    const objs = [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [4 0 R] /Count 1 >>',
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 400] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>',
+      `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`,
+    ];
+    let out = '%PDF-1.4\n';
+    const at: number[] = [];
+    objs.forEach((o, i) => {
+      at.push(out.length);
+      out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    });
+    const xref = out.length;
+    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+    out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    return Buffer.from(out, 'latin1');
+  };
+
+  const c = createCanvas(120, 80);
+  const g = c.getContext('2d');
+  g.fillStyle = '#0ea5e9';
+  g.fillRect(0, 0, 120, 80);
+  const pngBytes = await c.encode('png');
+
+  const pdfA = 'pdf-vis-a';
+  const imgA = 'img-vis-a';
+  const pdfB = 'pdf-vis-b';
+  const imgB = 'img-vis-b';
+  writeFileSync(path.join(UPLOAD_DIR, pdfA), makePdf('Flowchart A'));
+  writeFileSync(path.join(UPLOAD_DIR, imgA), pngBytes);
+  writeFileSync(path.join(UPLOAD_DIR, pdfB), makePdf('Secret B'));
+  writeFileSync(path.join(UPLOAD_DIR, imgB), pngBytes);
+
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', pdfA, 'algo.pdf', 'application/pdf', 100, 'Page 1 flowchart.', now);
+  savePages(pdfA, [0]);
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', imgA, 'algo.pdf, page 1.png', 'image/png', pngBytes.length, null, now);
+  run('INSERT INTO source_images VALUES (?, ?, ?, NULL, NULL, ?, ?)', imgA, pdfA, 1, 120, 80);
+  await call('POST', `/notebooks/${nbA}/sources`, { files: [{ id: pdfA }] });
+
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', pdfB, 'secret.pdf', 'application/pdf', 100, 'Secret page.', now);
+  savePages(pdfB, [0]);
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', imgB, 'secret.pdf, page 1.png', 'image/png', pngBytes.length, null, now);
+  run('INSERT INTO source_images VALUES (?, ?, ?, NULL, NULL, ?, ?)', imgB, pdfB, 1, 120, 80);
+  await call('POST', `/notebooks/${nbB}/sources`, { files: [{ id: pdfB }] });
+
+  // Prompt catalog includes source: and page: entries even without an Image model.
+  const docs = await import('../../src/chat/notebooks.ts').then((m) => m.readable(nbA));
+  const askText = request(KINDS.slides, {}, docs);
+  assert.match(askText, new RegExp(`source:${imgA}`));
+  assert.match(askText, new RegExp(`page:${pdfA}:<pageNumber>`));
+  assert.match(askText, /Do NOT invent free-text `Image:` descriptions/);
+
+  const deckMd = [
+    `## Hình nguồn`,
+    `Layout: picture`,
+    `Image: source:${imgA}`,
+    `Hình trích từ giáo trình.`,
+    `Note: Hình gốc trang 1.`,
+    ``,
+    `## Sơ đồ PDF`,
+    `Image: page:${pdfA}:1`,
+    `- Khởi tạo tổng`,
+    `Note: Trang PDF vẽ bằng shape.`,
+    ``,
+    `## Kiểm tra ranh giới`,
+    `Image: source:${imgB}`,
+    `1. Không được lấy ảnh notebook khác`,
+    `2. Phải bỏ qua`,
+    `Note: Phải bỏ qua.`,
+    ``,
+    `## Trang PDF khác notebook`,
+    `Image: page:${pdfB}:1`,
+    `> Không được render PDF notebook khác`,
+    `> — Kiểm thử`,
+    `Note: Phải bỏ qua.`,
+    ``,
+    `## Trang lỗi`,
+    `Image: page:${pdfA}:99`,
+    `- Trang ngoài phạm vi phải bỏ qua`,
+    `Note: Ngoài phạm vi trang.`,
+    ``,
+    `## Prompt tự do`,
+    `Image: a cute robot drawing`,
+    `- Bỏ qua khi chưa chọn model vẽ ảnh`,
+    `Note: Không có Image model.`,
+  ].join('\n');
+
+  const made = (await make(nbA, [{ content: JSON.stringify({ title: 'Slide Hình Nguồn', markdown: deckMd }) }], 'slides')) as Out & {
+    content: Deck;
+  };
+  assert.equal(made.status, 'done');
+  assert.equal(made.content.slides[0].picture, 'png');
+  assert.equal(made.content.slides[1].picture, 'png');
+  assert.equal(made.content.slides[2].picture, undefined);
+  assert.equal(made.content.slides[3].picture, undefined);
+  assert.equal(made.content.slides[4].picture, undefined);
+  assert.equal(made.content.slides[5].picture, undefined);
+
+  const r0 = await fetch(`${base}/notebooks/${nbA}/studio/${made.id}/picture/0`);
+  assert.equal(r0.status, 200);
+  assert.equal(r0.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await r0.arrayBuffer()), pngBytes);
+
+  const r1 = await fetch(`${base}/notebooks/${nbA}/studio/${made.id}/picture/1`);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get('content-type'), 'image/png');
+  assert.ok(Buffer.from(await r1.arrayBuffer()).length > 100);
+});

@@ -68,11 +68,17 @@ export const attachmentIdsOf = (rows: Pick<MessageRow, 'attachments_json'>[]) =>
 // Ids of the pictures agent steps kept of the page (a call's `shot`): uploads too, deleted with their messages.
 export const shotIdsOf = (rows: Pick<MessageRow, 'steps_json'>[]) => rows.flatMap((r) => [...(r.steps_json ?? '').matchAll(/"shot":"([\w-]+)"/g)].map((x) => x[1]));
 
+// Ids of uploads embedded directly inside message Markdown (e.g. ![diagram](/api/uploads/<id>)).
+export const contentUploadIdsOf = (rows: Pick<MessageRow, 'content'>[]) => [
+  ...new Set(rows.flatMap((r) => [...(r.content ?? '').matchAll(/\/api\/uploads\/([\w-]+)/g)].map((x) => x[1]))),
+];
+
 // Deletes uploads that no message or project uses any more: the row (with the text read from the file) and the file.
 export const attachmentUsed = (id: string) =>
   !!(
     get('SELECT 1 FROM messages WHERE attachments_json LIKE ?', `%"${id}"%`) ||
     get('SELECT 1 FROM messages WHERE steps_json LIKE ?', `%"shot":"${id}"%`) ||
+    get('SELECT 1 FROM messages WHERE content LIKE ?', `%/api/uploads/${id}%`) ||
     get('SELECT 1 FROM project_files WHERE attachment_id = ?', id) ||
     get('SELECT 1 FROM file_versions WHERE attachment_id = ?', id) ||
     get('SELECT 1 FROM notebook_sources WHERE attachment_id = ?', id) ||
@@ -96,7 +102,7 @@ export function keepOnlySummary(conversationId: string, summaryId: string) {
   const made = new Map(others.filter((m) => m.role === 'assistant' || m.role === 'summary').flatMap((m) => attachmentsOf(m).map((a) => [a.id, a])));
   run('DELETE FROM messages WHERE conversation_id = ? AND id != ?', conversationId, summaryId);
   run('UPDATE messages SET parent_id = NULL, attachments_json = ? WHERE id = ?', JSON.stringify([...made.values()]), summaryId);
-  dropUnusedAttachments([...attachmentIdsOf(others), ...shotIdsOf(others)]);
+  dropUnusedAttachments([...attachmentIdsOf(others), ...shotIdsOf(others), ...contentUploadIdsOf(others)]);
   flushDeleted();
 }
 

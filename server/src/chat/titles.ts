@@ -6,7 +6,7 @@ import { ModelChoice, asSaved, choiceProvider, resolveChoice } from '../models/e
 import { settingsFor } from '../models/model-settings.ts';
 import { listModels } from '../models/providers.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
-import { assertMayUse } from './privacy.ts';
+import { assertMayUse, mayUseHelper } from './privacy.ts';
 import { Params, apiParams } from './schema.ts';
 import { defaultTitle } from './store.ts';
 import { cutOff, streamRound } from './stream.ts';
@@ -65,6 +65,11 @@ export async function nameChat(conv: ConversationRow, first: MessageRow, assista
   const c = titleChoice();
   const reply = get<{ content: string }>('SELECT content FROM messages WHERE id = ?', assistantId)?.content ?? '';
   if (!c || !reply.trim()) return;
+  try {
+    if (!mayUseHelper(choiceProvider(c), conv)) return;
+  } catch {
+    return;
+  }
   const files: { name: string }[] = JSON.parse(first.attachments_json);
   const was = defaultTitle(first.content, files);
   if (get<{ title: string }>('SELECT title FROM conversations WHERE id = ?', conv.id)?.title !== was) return;

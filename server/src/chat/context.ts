@@ -125,8 +125,24 @@ export function toolParts(t: Toolset | null): Pick<ContextParts, 'mcp' | 'mcpIns
   return { mcp, mcpInstructions, tools, skills, skillGuide };
 }
 
-export const AUTO_COMPACT_RATIO = 0.9; // auto-compact earlier messages once context reaches 90% of the model's window
+export const AUTO_COMPACT_RATIO = 0.9; // default: auto-compact earlier messages once context reaches 90% of the model's window
+export const MIN_AUTO_COMPACT_PCT = 10;
+export const MAX_AUTO_COMPACT_PCT = 90;
+export const MIN_AUTO_COMPACT_TOKENS = 8_000; // floor so low % on small-context models never causes constant compacting
 const MIN_COMPACT_CHAT = 1000;
+
+/** Converts a saved `auto_compact_pct` (10..90) into a clamped decimal ratio, defaulting to 0.9. */
+export function autoCompactRatio(pct?: number): number {
+  if (typeof pct !== 'number' || !Number.isFinite(pct)) return AUTO_COMPACT_RATIO;
+  return Math.min(MAX_AUTO_COMPACT_PCT, Math.max(MIN_AUTO_COMPACT_PCT, Math.round(pct))) / 100;
+}
+
+/** Computes the token count at which auto-compact fires, respecting the 8k safe floor and 90% cap. */
+export function autoCompactThreshold(ctx: number, ratio = AUTO_COMPACT_RATIO): number {
+  const maxAllowed = Math.round(ctx * AUTO_COMPACT_RATIO);
+  const floor = Math.min(MIN_AUTO_COMPACT_TOKENS, maxAllowed);
+  return Math.min(maxAllowed, Math.max(Math.round(ctx * ratio), floor));
+}
 
 // Decides whether earlier messages should be summarized before the next turn.
 // Requires enough message tokens so static overhead (system prompt / project files) alone cannot trigger a loop.
@@ -137,10 +153,12 @@ export function shouldAutoCompact(p: {
   estHistory: number;
   isAgent: boolean;
   agentFallback: number;
+  ratio?: number;
 }): boolean {
   if (p.ctx && p.ctx > 0) {
     const used = Math.max(p.lastUsed ?? 0, p.estHistory);
-    if (used < p.ctx * AUTO_COMPACT_RATIO) return false;
+    const threshold = autoCompactThreshold(p.ctx, p.ratio ?? AUTO_COMPACT_RATIO);
+    if (used < threshold) return false;
     const chatTokens = Math.max(p.lastChat ?? 0, p.estHistory);
     return chatTokens >= Math.min(MIN_COMPACT_CHAT, p.ctx * 0.05);
   }

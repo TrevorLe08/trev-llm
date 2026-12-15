@@ -1,6 +1,6 @@
 import { all, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
-import { assertMayUse } from '../chat/privacy.ts';
+import { assertMayUse, mayUseHelper } from '../chat/privacy.ts';
 import { guardOf } from '../chat/paid-guard.ts';
 import { ModelChoice, asSaved, choiceProvider, resolveChoice } from '../models/endpoint.ts';
 import { canStopThinking, isEmbeddingModel } from '../models/gguf.ts';
@@ -46,6 +46,7 @@ export function resolveAgentModel(choice: AgentModelChoice | null, conv?: Conver
   try {
     const provider = choiceProvider(choice);
     assertMayUse(provider, conv);
+    if (!mayUseHelper(provider, conv)) return null;
     return { provider, model: choice.model };
   } catch {
     return null;

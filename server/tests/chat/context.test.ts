@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aboutUser, estTokens, shouldAutoCompact, splitContext, styleGuide, toolParts, userPrompt } from '../../src/chat/context.ts';
+import { aboutUser, autoCompactRatio, autoCompactThreshold, estTokens, shouldAutoCompact, splitContext, styleGuide, toolParts, userPrompt } from '../../src/chat/context.ts';
+import { apiParams } from '../../src/chat/schema.ts';
 import type { Toolset } from '../../src/tools/index.ts';
 
 test('context split adds up to the real prompt_tokens', () => {
@@ -93,4 +94,29 @@ test('splitContext keeps system, custom instructions, memory, and MCP instructio
   assert.deepEqual(s.memoryItems, [{ name: 'AGENTS.md', tokens: 50 }]);
   assert.deepEqual(s.mcpInstructionItems, [{ name: 'graphify', tokens: 20 }]);
   assert.deepEqual(s.userInstructionItems, [{ name: 'Model system prompt', tokens: 20 }, { name: 'User profile', tokens: 10 }]);
+});
+
+test('autoCompactRatio clamps 10..90, floors small models at 8k, respects custom ratios, and strips auto_compact_pct from apiParams', () => {
+  assert.equal(autoCompactRatio(undefined), 0.9);
+  assert.equal(autoCompactRatio(5), 0.1);
+  assert.equal(autoCompactRatio(15), 0.15);
+  assert.equal(autoCompactRatio(95), 0.9);
+
+  // 1M window at 15% triggers at 150k, avoiding 200k long-context tier jump.
+  assert.equal(autoCompactThreshold(1_000_000, 0.15), 150_000);
+  assert.equal(shouldAutoCompact({ ctx: 1_000_000, lastUsed: 149_999, lastChat: 50_000, estHistory: 50_000, isAgent: true, agentFallback: 64_000, ratio: 0.15 }), false);
+  assert.equal(shouldAutoCompact({ ctx: 1_000_000, lastUsed: 150_000, lastChat: 50_000, estHistory: 50_000, isAgent: true, agentFallback: 64_000, ratio: 0.15 }), true);
+
+  // 32k window at 10% (3.2k raw) is floored safely at 8k so low % never loops.
+  assert.equal(autoCompactThreshold(32_000, 0.1), 8_000);
+  assert.equal(shouldAutoCompact({ ctx: 32_000, lastUsed: 7_500, lastChat: 4_000, estHistory: 4_000, isAgent: false, agentFallback: 64_000, ratio: 0.1 }), false);
+  assert.equal(shouldAutoCompact({ ctx: 32_000, lastUsed: 8_500, lastChat: 4_000, estHistory: 4_000, isAgent: false, agentFallback: 64_000, ratio: 0.1 }), true);
+
+  // Static overhead guard still applies.
+  assert.equal(shouldAutoCompact({ ctx: 1_000_000, lastUsed: 160_000, lastChat: 200, estHistory: 200, isAgent: false, agentFallback: 64_000, ratio: 0.15 }), false);
+
+  // Client-only setting is stripped before sending upstream API params.
+  const sent = apiParams({ temperature: 0.7, auto_compact_pct: 20 }, { kind: 'openai', base_url: 'https://api.openai.com/v1' });
+  assert.equal('auto_compact_pct' in sent, false);
+  assert.equal(sent.temperature, 0.7);
 });

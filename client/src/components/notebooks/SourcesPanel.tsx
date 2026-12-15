@@ -103,12 +103,14 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
               const o = s.ocr;
               const m = s.summary;
               const scanning = busy(o);
+              const visionBusy = busy(o?.vision);
               const summing = busy(m);
               const poor = o?.status === 'done' ? o.low : 0;
               const tip =
                 o?.status === 'error' ? o.error ?? 'Could not read this scan'
+                : o?.vision?.status === 'error' ? o.vision.error ?? 'Vision OCR failed'
                 : m?.status === 'error' ? m.error ?? 'Could not summarise this source'
-                : poor ? `${poor} ${poor === 1 ? 'page was' : 'pages were'} read poorly`
+                : poor ? `${poor} ${poor === 1 ? 'page was' : 'pages were'} read poorly (open to re-read with vision)`
                 : m?.stale ? 'The summaries are out of date: the source changed since they were made'
                 : undefined;
               return (
@@ -137,13 +139,19 @@ ${s.url}` : `Open "${s.name}"`}>
                   )}
                   {/* the token count, which the delete button replaces while the row is hovered or the button focused */}
                   <div className="group/end grid shrink-0 justify-items-end [&>*]:col-start-1 [&>*]:row-start-1" title={tip}>
-                    <span className={cn('pointer-events-none flex items-center gap-1 text-xs text-muted-foreground transition-opacity group-hover:opacity-0 group-has-focus-visible/end:opacity-0', (o?.status === 'error' || m?.status === 'error') && 'text-destructive')}>
+                    <span className={cn('pointer-events-none flex items-center gap-1 text-xs text-muted-foreground transition-opacity group-hover:opacity-0 group-has-focus-visible/end:opacity-0', (o?.status === 'error' || o?.vision?.status === 'error' || m?.status === 'error') && 'text-destructive')}>
                       {o && scanning ? (
                         <>
                           <Spinner kind="make" className="size-3" /> Reading scan {o.done}/{o.total}
                         </>
+                      ) : visionBusy && o?.vision ? (
+                        <>
+                          <Spinner kind="make" className="size-3" /> Vision OCR {o.vision.done}/{o.vision.total}
+                        </>
                       ) : o?.status === 'error' ? (
                         'Could not read'
+                      ) : o?.vision?.status === 'error' ? (
+                        'Vision OCR failed'
                       ) : m && summing ? (
                         <>
                           <Spinner kind="make" className="size-3" /> Summarizing {m.done}/{m.total}

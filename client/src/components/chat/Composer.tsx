@@ -16,7 +16,7 @@ import { estTokens } from '@/lib/tokens.ts';
 import { onCompose, onReply, takeCompose, takeReply } from '@/components/ui-intelligent/compose.ts';
 import { addProjectFiles } from '@/state/projects.ts';
 import { addSources } from '@/state/notebooks.ts';
-import type { AgentOptions, Attachment } from '@/types.ts';
+import type { AgentOptions, Attachment, OcrStatus } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
@@ -75,6 +75,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const templates = useStore((s) => s.taskTemplates);
   const [quote, setQuote] = useState(''); // Reply in the chat's right-click menu: sent as a Markdown quote before the text
   const [files, setFiles] = useState<Attachment[]>([]);
+  const [ocrMap, setOcrMap] = useState<Record<string, OcrStatus>>({});
   const fileBytes = useRef(new Map<string, number>());
   const [pending, setPending] = useState<string[]>([]); // names still uploading
   const [adding, setAdding] = useState(''); // progress of files going to the project
@@ -206,9 +207,17 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         const form = new FormData();
         form.append('files', f);
         try {
-          const added = await api<Attachment[]>('/uploads', 'POST', form);
+          const added = await api<Attachment[]>('/uploads?ocr=pdf', 'POST', form);
           for (const a of added) fileBytes.current.set(a.id, f.size);
           setFiles((prev) => [...prev, ...added]);
+          const ocrAdded = added.filter((a) => a.ocr);
+          if (ocrAdded.length) {
+            setOcrMap((prev) => {
+              const next = { ...prev };
+              for (const a of ocrAdded) next[a.id] = { status: 'queued', error: null, done: 0, total: 1, low: 0 };
+              return next;
+            });
+          }
         } catch (e) {
           showError((e as Error).message);
         } finally {
@@ -217,6 +226,41 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       }),
     );
   };
+
+  const activeOcrIds = files.filter((f) => {
+    const st = ocrMap[f.id]?.status;
+    return st === 'queued' || st === 'running';
+  }).map((f) => f.id);
+  const anyOcrBusy = activeOcrIds.length > 0;
+
+  useEffect(() => {
+    if (!activeOcrIds.length) return;
+    let stop = false;
+    const poll = async () => {
+      const updates = await Promise.all(
+        activeOcrIds.map(async (id) => {
+          try {
+            const r = await api<{ ocr: OcrStatus | null; tokens: number }>(`/uploads/${id}/ocr`);
+            return r.ocr ? ([id, r.ocr] as const) : null;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      if (stop) return;
+      setOcrMap((prev) => {
+        const next = { ...prev };
+        for (const u of updates) if (u) next[u[0]] = u[1];
+        return next;
+      });
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 1500);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+    };
+  }, [activeOcrIds.join(',')]);
 
   // A project's chats share its files, so a file given to one of them goes to the project.
   const addToProject = async (id: string, list: File[]) => {
@@ -256,6 +300,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       return;
     }
     if (streaming || uploading || (!text.trim() && !files.length && !chosen.length && !cmd)) return;
+    if (anyOcrBusy) return showError('Wait for scanned PDF OCR to finish before sending.');
     if (!useStore.getState().model) return showError('No model selected');
     if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
     const rest = command ? (cmd ? text.trim() : (typedMatch?.rest ?? '')) : '';
@@ -289,6 +334,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     setText('');
     setQuote('');
     setFiles([]);
+    setOcrMap({});
     setChosen([]);
   };
   // An answer from the card above the box (AskCard), with the checks of a message typed here; the box's own text stays.
@@ -422,19 +468,42 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         )}
         {(files.length > 0 || uploading) && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">
-            {files.map((f) => (
-              <FileChip key={f.id} name={f.name} thumb={f.mime.startsWith('image/') ? `/api/uploads/${f.id}` : undefined}>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  className="absolute top-1 right-1 size-5"
-                  onClick={() => setFiles(files.filter((x) => x.id !== f.id))}
-                  aria-label={`Remove ${f.name}`}
-                >
-                  <X />
-                </Button>
-              </FileChip>
-            ))}
+            {files.map((f) => {
+              const st = ocrMap[f.id];
+              const statusText =
+                st && (st.status === 'queued' || st.status === 'running')
+                  ? `Reading scan ${st.done}/${st.total}`
+                  : st?.status === 'error'
+                    ? 'OCR failed'
+                    : undefined;
+              const warnText =
+                st?.status === 'error'
+                  ? st.error ?? 'Could not read scan'
+                  : st?.status === 'done' && st.low > 0
+                    ? `${st.low} ${st.low === 1 ? 'page was' : 'pages were'} read poorly`
+                    : undefined;
+              return (
+                <FileChip key={f.id} name={f.name} thumb={f.mime.startsWith('image/') ? `/api/uploads/${f.id}` : undefined} status={statusText} warn={warnText}>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="absolute top-1 right-1 size-5"
+                    onClick={() => {
+                      setFiles(files.filter((x) => x.id !== f.id));
+                      setOcrMap((prev) => {
+                        if (!(f.id in prev)) return prev;
+                        const next = { ...prev };
+                        delete next[f.id];
+                        return next;
+                      });
+                    }}
+                    aria-label={`Remove ${f.name}`}
+                  >
+                    <X />
+                  </Button>
+                </FileChip>
+              );
+            })}
             {pending.map((n, i) => (
               <FileChip key={`${n}-${i}`} name={n} busy />
             ))}

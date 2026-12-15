@@ -6,6 +6,10 @@ import { fn } from '../chat/projects.ts';
 import type { PendingCall } from '../chat/stream.ts';
 import { PLAN_KEY, approvalKey, isAlwaysAllowed, runTool, type Decision, type Entry, type ToolCall, type ToolResult, type Toolset } from '../tools/index.ts';
 import { estTokens } from '../chat/context.ts';
+import { all, get, run, tx } from '../core/db.ts';
+import { getProvider } from '../models/providers.ts';
+import { providerCapabilities } from '../models/vendors.ts';
+import { mightBlockTool, runPostToolHooks, runPreToolHooks } from './hooks.ts';
 import { AFTER_DROP, CLOUD_DROP_KEEP, dropOldResults, helperBudget, inWorkspace, reminder, resolveCommandCwd, workspaceRoots, type WorkspaceRoot } from './tools.ts';
 
 // A helper the agent gives a job to (Claude Code's Task tool, DeepSeek Harness's subagent): it works in a context of
@@ -14,7 +18,8 @@ import { AFTER_DROP, CLOUD_DROP_KEEP, dropOldResults, helperBudget, inWorkspace,
 const NAME = 'sub_agent';
 const SUB_STEPS = 15; // model requests a read-only helper may make before it must report
 const WORKER_STEPS = 25; // model requests a write worker may make before it must report
-const WORKER_TOOLS = new Set(['ws_write', 'ws_edit', 'run_command', 'command_output', 'command_stop']);
+const WORKER_TOOLS = new Set(['ws_write', 'ws_edit', 'ws_delete', 'ws_move', 'run_command', 'command_output', 'command_stop']);
+const LOCKED_WRITE_TOOLS = new Set(['ws_write', 'ws_edit', 'ws_delete', 'ws_move']);
 
 const fileLocks = new Map<string, Promise<unknown>>();
 function withFileLock<T>(key: string, job: () => Promise<T>): Promise<T> {
@@ -32,7 +37,8 @@ function withFileLock<T>(key: string, job: () => Promise<T>): Promise<T> {
 }
 function lockKey(rawArgs: string, roots: WorkspaceRoot[]) {
   try {
-    const rawPath = String(JSON.parse(rawArgs || '{}').path ?? '').trim();
+    const parsed = JSON.parse(rawArgs || '{}') as Record<string, unknown>;
+    const rawPath = String(parsed.path ?? parsed.from ?? parsed.to ?? '').trim();
     if (rawPath && roots.length) {
       const resolved = inWorkspace(roots, rawPath, true, false).full;
       return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
@@ -75,7 +81,7 @@ function checkScope(name: string, rawArgs: string, scope: string, allowed: strin
   } catch {
     return null;
   }
-  if (name === 'ws_write' || name === 'ws_edit') {
+  if (name === 'ws_write' || name === 'ws_edit' || name === 'ws_delete') {
     if (typeof args.path !== 'string' || !args.path.trim()) return null;
     try {
       let target: string;
@@ -89,6 +95,23 @@ function checkScope(name: string, rawArgs: string, scope: string, allowed: strin
       }
     } catch {
       return null; // inWorkspace error will be reported cleanly by runTool
+    }
+  } else if (name === 'ws_move') {
+    for (const pArg of [args.from, args.to]) {
+      if (typeof pArg !== 'string' || !pArg.trim()) continue;
+      try {
+        let target: string;
+        try {
+          target = inWorkspace(roots, pArg, true, false).full;
+        } catch {
+          target = inWorkspace(roots, pArg, true, true).full;
+        }
+        if (!allowed.some((p) => sameOrInside(p, target))) {
+          return `Refused: "${pArg}" is outside your assigned scope (${scope}). Stay within your assigned scope.`;
+        }
+      } catch {
+        return null;
+      }
     }
   } else if (name === 'run_command') {
     const folderArg = typeof args.folder === 'string' ? args.folder.trim() : '';
@@ -134,12 +157,26 @@ export type SubRound = (
   providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp';
 }>; // thought: sent back with the calls (history.ts thoughtOf)
 
-// A helper that reported is kept, so the agent can give it a follow-up (`continue`) with all it already read, until the
-// agent closes it (sub_agent_close).
-// shortcut: in memory, so a restart of the server forgets them; save them to the database if follow-ups across restarts matter.
+// A helper that reported is kept in memory and SQLite, so follow-ups (`continue`) survive restarts until closed or cleaned up.
 interface Kept {
   messages: ChatCompletionMessageParam[];
   target?: SubTarget;
+  writeMode: boolean;
+  scope: string;
+  allowedScopes: string[];
+  usage: SubUsage;
+  lastHit?: number;
+  providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp';
+}
+interface PersistedTarget {
+  providerId?: string;
+  model: string;
+  context?: number;
+  effort?: string;
+}
+interface PersistedKept {
+  messages: ChatCompletionMessageParam[];
+  target?: PersistedTarget;
   writeMode: boolean;
   scope: string;
   allowedScopes: string[];
@@ -151,6 +188,139 @@ const KEEP = 8; // per chat: the oldest goes first
 const kept = new Map<string, Map<string, Kept>>(); // chat id → helper id → its conversation
 const keptOf = (chat: string) => kept.get(chat) ?? kept.set(chat, new Map()).get(chat)!;
 const running = new Map<string, AbortController>(); // helper id → its Stop
+let lastSavedAt = 0;
+
+function serializeKept(k: Kept): PersistedKept {
+  let target: PersistedTarget | undefined;
+  if (k.target) {
+    const providerId = (k.target.provider as { id?: string } | undefined)?.id;
+    target = {
+      ...(providerId ? { providerId } : {}),
+      model: k.target.model,
+      ...(k.target.context !== undefined ? { context: k.target.context } : {}),
+      ...(k.target.effort !== undefined ? { effort: k.target.effort } : {}),
+    };
+  }
+  return {
+    messages: k.messages,
+    ...(target ? { target } : {}),
+    writeMode: k.writeMode,
+    scope: k.scope,
+    allowedScopes: k.allowedScopes,
+    usage: k.usage,
+    ...(k.lastHit !== undefined ? { lastHit: k.lastHit } : {}),
+    ...(k.providerKind ? { providerKind: k.providerKind } : {}),
+  };
+}
+
+function hydrateKept(raw: PersistedKept): Kept {
+  let target: SubTarget | undefined;
+  if (raw.target) {
+    let provider: unknown;
+    if (raw.target.providerId) {
+      try {
+        provider = getProvider(raw.target.providerId);
+      } catch {
+        provider = undefined; // provider was removed; caller falls back to the active run provider
+      }
+    }
+    target = {
+      ...(provider ? { provider } : {}),
+      model: raw.target.model,
+      ...(raw.target.context !== undefined ? { context: raw.target.context } : {}),
+      ...(raw.target.effort !== undefined ? { effort: raw.target.effort } : {}),
+    };
+  }
+  return {
+    messages: Array.isArray(raw.messages) ? raw.messages : [],
+    ...(target ? { target } : {}),
+    writeMode: !!raw.writeMode,
+    scope: typeof raw.scope === 'string' ? raw.scope : '',
+    allowedScopes: Array.isArray(raw.allowedScopes) ? raw.allowedScopes : [],
+    usage: raw.usage ?? { prompt: 0, cached: 0, out: 0, usd: 0 },
+    ...(raw.lastHit !== undefined ? { lastHit: raw.lastHit } : {}),
+    ...(raw.providerKind ? { providerKind: raw.providerKind } : {}),
+  };
+}
+
+function saveKept(chatId: string, helperId: string, entry: Kept) {
+  const now = Math.max(Date.now(), lastSavedAt + 1);
+  lastSavedAt = now;
+  const json = JSON.stringify(serializeKept(entry));
+  tx(() => {
+    run(
+      'INSERT INTO subagent_sessions (chat_id, helper_id, data_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(chat_id, helper_id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at',
+      chatId,
+      helperId,
+      json,
+      now,
+    );
+    run(
+      'DELETE FROM subagent_sessions WHERE chat_id = ? AND helper_id NOT IN (SELECT helper_id FROM subagent_sessions WHERE chat_id = ? ORDER BY updated_at DESC LIMIT ?)',
+      chatId,
+      chatId,
+      KEEP,
+    );
+  });
+}
+
+function loadKept(chatId: string, helperId: string): Kept | undefined {
+  const inMem = kept.get(chatId)?.get(helperId);
+  if (inMem) return inMem;
+  const row = get<{ data_json: string }>('SELECT data_json FROM subagent_sessions WHERE chat_id = ? AND helper_id = ?', chatId, helperId);
+  if (!row) return undefined;
+  try {
+    const hydrated = hydrateKept(JSON.parse(row.data_json) as PersistedKept);
+    keptOf(chatId).set(helperId, hydrated);
+    return hydrated;
+  } catch {
+    run('DELETE FROM subagent_sessions WHERE chat_id = ? AND helper_id = ?', chatId, helperId);
+    return undefined;
+  }
+}
+
+function deleteKept(chatId: string, helperId: string): boolean {
+  const inMem = !!kept.get(chatId)?.delete(helperId);
+  const res = run('DELETE FROM subagent_sessions WHERE chat_id = ? AND helper_id = ?', chatId, helperId);
+  return inMem || Number(res.changes ?? 0) > 0;
+}
+
+/** Returns count and UTF-8 byte size of non-running persisted subagent follow-up sessions. */
+export function subagentStateStats(): { count: number; bytes: number } {
+  const rows = all<{ helper_id: string; bytes: number }>('SELECT helper_id, LENGTH(CAST(data_json AS BLOB)) AS bytes FROM subagent_sessions');
+  let count = 0;
+  let bytes = 0;
+  for (const r of rows) {
+    if (running.has(r.helper_id)) continue;
+    count++;
+    bytes += Number(r.bytes ?? 0);
+  }
+  return { count, bytes };
+}
+
+/** Deletes all non-running persisted subagent follow-up sessions and returns bytes freed. */
+export function clearSubagentState(): number {
+  const rows = all<{ chat_id: string; helper_id: string; bytes: number }>('SELECT chat_id, helper_id, LENGTH(CAST(data_json AS BLOB)) AS bytes FROM subagent_sessions');
+  const removable = rows.filter((r) => !running.has(r.helper_id));
+  let freed = 0;
+  tx(() => {
+    for (const r of removable) {
+      run('DELETE FROM subagent_sessions WHERE chat_id = ? AND helper_id = ?', r.chat_id, r.helper_id);
+      const chat = kept.get(r.chat_id);
+      if (chat) {
+        chat.delete(r.helper_id);
+        if (!chat.size) kept.delete(r.chat_id);
+      }
+      freed += Number(r.bytes ?? 0);
+    }
+  });
+  return freed;
+}
+
+/** Clears the in-memory subagent follow-up cache without modifying SQLite (used by restart-simulation tests). */
+export function resetSubagentMemoryForTest() {
+  kept.clear();
+}
 
 // The user's Stop for one helper (POST /helpers/:id/stop): it ends with what it had, and the run goes on.
 export function stopHelper(id: string) {
@@ -355,11 +525,10 @@ export function subAgentTool(o: {
       approvalKey: () => null,
       parallel: true,
       run: async (a, runSignal, update) => {
-        const chat = o.chatId ? keptOf(o.chatId) : undefined;
         const followUp = String(a.continue ?? '').trim();
         if (followUp && running.has(followUp)) return { ok: false, text: `Subagent ${followUp} is still working: wait for its report (sub_agent_wait) before you give it a follow-up.` };
-        const before = followUp ? chat?.get(followUp) : undefined;
-        if (followUp && !before) return { ok: false, text: `No subagent "${followUp}" to continue: it was closed, never reported, or the app restarted. Start a new one (omit continue).` };
+        const before = followUp && o.chatId ? loadKept(o.chatId, followUp) : undefined;
+        if (followUp && !before) return { ok: false, text: `No subagent "${followUp}" to continue: it was closed, cleaned up, or never reported. Start a new one (omit continue).` };
         const task = String(a.task ?? '').trim();
         if (!task) return { ok: false, text: 'task is empty: say what to look for, where, and what to report back' };
         const id = followUp || randomUUID().slice(0, 8);
@@ -453,8 +622,8 @@ export function subAgentTool(o: {
         // until the step limit, then reported nothing (an "API mapper" of 12 files, 31 reads). It may fill most of the
         // model's context instead, and reports when that is full. A worker's changes are on disk, so it drops and goes on.
         let last = ''; // why this round must be the report: it then has only the report tool
-        const targetProv = target?.provider as { location?: string; kind?: string } | undefined;
-        const subCloud = targetProv ? targetProv.location === 'cloud' && targetProv.kind !== 'llamacpp' : !!o.cloud;
+        const targetProv = target?.provider as { kind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp'; base_url?: string; location?: 'local' | 'cloud' } | undefined;
+        const subCloud = targetProv?.kind ? providerCapabilities({ kind: targetProv.kind, base_url: targetProv.base_url ?? '', location: targetProv.location }).isCloud : !!o.cloud;
         for (let step = 1; !signal.aborted; step++) {
           if (step > maxSteps) last = 'Step limit reached';
           else if (!writeMode && estTokens(JSON.stringify(messages)) > helperBudget(activeContext, subCloud)) last = 'Your context is nearly full';
@@ -488,13 +657,16 @@ export function subAgentTool(o: {
               // report's arguments cut off: nothing to read
             }
             if (!found.trim()) return { ok: false, text: `The helper ended without a report.${readSoFar(steps)} Do the job yourself, or give it a smaller job.` };
-            if (chat) {
+            if (o.chatId) {
               messages.push({ role: 'assistant', content: found.trim() }); // its own report, for a follow-up
+              const chat = keptOf(o.chatId);
+              const entry: Kept = { messages, target, writeMode, scope, allowedScopes, usage, lastHit: prevHit, providerKind: subProviderKind };
               chat.delete(id); // a follow-up moves it to the newest
-              chat.set(id, { messages, target, writeMode, scope, allowedScopes, usage, lastHit: prevHit, providerKind: subProviderKind });
+              chat.set(id, entry);
               for (const old of [...chat.keys()].slice(0, Math.max(0, chat.size - KEEP))) chat.delete(old);
+              saveKept(o.chatId, id, entry);
             }
-            return { ok: true, text: chat ? `[subagent ${id}] ${found.trim()}` : found.trim() };
+            return { ok: true, text: o.chatId ? `[subagent ${id}] ${found.trim()}` : found.trim() };
           }
           if (last) break; // it was told to report and called something else
           // an id the gateway sent before (as generate.ts does for the run's own calls): its approval would be another's
@@ -513,19 +685,24 @@ export function subAgentTool(o: {
           }
           o.note(`${role}: ${calls.map((c) => c.name).join(', ')}`);
           messages.push({ role: 'assistant', content: r.text || null, tool_calls: toolCallParams(calls), ...r.thought });
+          const rootDirs = roots.map((x) => x.dir);
           // a read that asks nothing (as in generate.ts): one that needs an OK is never started early, and a helper, which
           // cannot ask, never runs it
           const isRead = (x: ToolCall) => {
+            if (mightBlockTool(rootDirs, x.name)) return false;
             const k = subTs.entries.get(x.name)?.parallel ? approvalKey(subTs, x) : 'no';
             return !k || isAlwaysAllowed(k);
           };
           if (!writeMode) {
             const results = await Promise.all(
-              calls.map((c) =>
-                !names.has(c.name) ? { ok: false, text: `No tool named ${c.name} here: you have ${[...names].join(', ')} and report.` }
-                : !isRead(c) ? { ok: false, text: `${c.name} needs the user's OK here, which a helper cannot ask: say in your report what you would have used it for.` }
-                : runTool(subTs, c, signal),
-              ),
+              calls.map(async (c) => {
+                if (!names.has(c.name)) return { ok: false, text: `No tool named ${c.name} here: you have ${[...names].join(', ')} and report.` };
+                const pre = await runPreToolHooks(rootDirs, c, signal);
+                if (pre.blocked) return { ok: false, text: pre.reason! };
+                const k = subTs.entries.get(c.name)?.parallel ? approvalKey(subTs, c) : 'no';
+                if (k && !isAlwaysAllowed(k)) return { ok: false, text: `${c.name} needs the user's OK here, which a helper cannot ask: say in your report what you would have used it for.` };
+                return runTool(subTs, c, signal);
+              }),
             );
             calls.forEach((c, i) => {
               messages.push({ role: 'tool', tool_call_id: c.id, content: results[i].text });
@@ -551,6 +728,14 @@ export function subAgentTool(o: {
               reveal(sCall);
               Object.assign(sCall, { status: 'error', result: scopeErr, startedAt: Date.now(), ms: 0 });
               messages.push({ role: 'tool', tool_call_id: c.id, content: scopeErr });
+              show();
+              continue;
+            }
+            const preHook = await runPreToolHooks(rootDirs, c, signal);
+            if (preHook.blocked) {
+              reveal(sCall);
+              Object.assign(sCall, { status: 'error', result: preHook.reason!, startedAt: Date.now(), ms: 0 });
+              messages.push({ role: 'tool', tool_call_id: c.id, content: preHook.reason! });
               show();
               continue;
             }
@@ -587,20 +772,25 @@ export function subAgentTool(o: {
               if (!early.has(c.id)) {
                 const end = isRead(c) ? calls.findIndex((x, j) => j > i && !isRead(x)) : i + 1;
                 for (const [j, x] of calls.slice(i, end < 0 ? undefined : end).entries()) {
-                  if (checkScope(x.name, x.args, scope, allowedScopes, roots)) break; // never pre-start an out-of-scope call
+                  if (checkScope(x.name, x.args, scope, allowedScopes, roots) || mightBlockTool(rootDirs, x.name)) break; // never pre-start an out-of-scope or hook-gated call
                   const xShown = shown[i + j];
                   reveal(xShown);
                   xShown.status = 'running';
                   xShown.startedAt = Date.now();
                   const exec = () => runTool(subTs, x, signal);
-                  const p = x.name === 'ws_write' || x.name === 'ws_edit' ? withFileLock(lockKey(x.args, roots), exec) : exec();
+                  const p = LOCKED_WRITE_TOOLS.has(x.name) ? withFileLock(lockKey(x.args, roots), exec) : exec();
                   early.set(x.id, p);
                 }
                 show();
               }
               const res = await early.get(c.id)!;
-              Object.assign(sCall, { status: res.ok ? 'done' : 'error', result: clip(res.text), ms: Date.now() - sCall.startedAt! });
-              messages.push({ role: 'tool', tool_call_id: c.id, content: res.text });
+              let resText = res.text;
+              if (res.ok && !res.running) {
+                const hookNote = await runPostToolHooks(rootDirs, c, signal);
+                if (hookNote) resText = `${resText}\n\n${hookNote}`;
+              }
+              Object.assign(sCall, { status: res.ok ? 'done' : 'error', result: clip(resText), ms: Date.now() - sCall.startedAt! });
+              messages.push({ role: 'tool', tool_call_id: c.id, content: resText });
             } else {
               messages.push({ role: 'tool', tool_call_id: c.id, content: sCall.result! });
             }
@@ -628,7 +818,6 @@ export function subAgentTool(o: {
 }
 
 export function removeHelpers(chatId: string, ids: string[], opts?: { stopRunning?: boolean }) {
-  const chat = kept.get(chatId);
   const removed: string[] = [];
   const runningSkipped: string[] = [];
   for (const id of ids) {
@@ -638,7 +827,7 @@ export function removeHelpers(chatId: string, ids: string[], opts?: { stopRunnin
       continue;
     }
     if (isRunning) stopHelper(id);
-    chat?.delete(id);
+    deleteKept(chatId, id);
     removed.push(id);
   }
   return { removed, runningSkipped };
@@ -686,17 +875,18 @@ export function subAgentCloseTool(
             continue;
           }
           if (isRunning) stopHelper(id);
-          const wasKept = !!chat?.delete(id);
+          const wasKept = deleteKept(chatId, id);
           if (wasKept || isRunning || info) closed.push(id);
         }
-        if (cleanup && !opts?.listHelpers && chat) {
-          for (const id of [...chat.keys()]) {
+        if (cleanup && !opts?.listHelpers) {
+          const persisted = all<{ helper_id: string }>('SELECT helper_id FROM subagent_sessions WHERE chat_id = ?', chatId).map((r) => r.helper_id);
+          for (const id of new Set([...(chat?.keys() ?? []), ...persisted])) {
             if (running.has(id) && !force) {
               if (!skippedRunning.includes(id)) skippedRunning.push(id);
               continue;
             }
             if (running.has(id)) stopHelper(id);
-            chat.delete(id);
+            deleteKept(chatId, id);
             if (!closed.includes(id)) closed.push(id);
           }
         }

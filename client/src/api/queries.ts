@@ -43,7 +43,13 @@ export const conversationsQuery = (q: string) =>
 export const conversationQuery = (id: string) => queryOptions({ queryKey: ['conversation', id], queryFn: () => api<ConvView>(`/conversations/${id}`), staleTime: Infinity }); // only changes through this app
 
 export const projectsQuery = queryOptions({ queryKey: ['projects'], queryFn: () => api<Project[]>('/projects') });
-export const projectQuery = (id: string) => queryOptions({ queryKey: ['project', id], queryFn: () => api<ProjectView>(`/projects/${id}`) });
+export const projectQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['project', id],
+    queryFn: () => api<ProjectView>(`/projects/${id}`),
+    refetchInterval: (q) =>
+      q.state.data?.files.some((f) => f.ocr?.status === 'queued' || f.ocr?.status === 'running' || f.ocr?.vision?.status === 'running') ? 3000 : false,
+  });
 export const agentProjectsQuery = queryOptions({ queryKey: ['agent-projects'], queryFn: () => api<AgentProject[]>('/agent-projects') });
 export const refreshAgentProjects = () => queryClient.invalidateQueries({ queryKey: ['agent-projects'] });
 export const notebooksQuery = queryOptions({ queryKey: ['notebooks'], queryFn: () => api<Notebook[]>('/notebooks') });
@@ -52,7 +58,7 @@ export const notebookQuery = (id: string) =>
   queryOptions({
     queryKey: ['notebook', id],
     queryFn: () => api<NotebookView>(`/notebooks/${id}`),
-    refetchInterval: (q) => (q.state.data?.sources.some((s) => [s.ocr?.status, s.summary?.status].some((x) => x === 'queued' || x === 'running')) ? 3000 : false),
+    refetchInterval: (q) => (q.state.data?.sources.some((s) => [s.ocr?.status, s.ocr?.vision?.status, s.summary?.status].some((x) => x === 'queued' || x === 'running')) ? 3000 : false),
   });
 // polled while something is being made
 export const studioQuery = (id: string) =>

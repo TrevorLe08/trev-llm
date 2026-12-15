@@ -36,6 +36,7 @@ const DEFS: { key: NumKey; label: string; min?: number; max?: number; step?: num
   { key: 'frequency_penalty', label: 'Frequency penalty', min: -2, max: 2, step: 0.1, def: 0 },
   { key: 'max_tokens', label: 'Max tokens' },
   { key: 'seed', label: 'Seed' },
+  { key: 'auto_compact_pct', label: 'Auto-compact (%)', min: 10, max: 90, step: 5, def: 90 },
 ];
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (

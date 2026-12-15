@@ -1,20 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { z } from 'zod';
-import { all, DATA_DIR, get, run, type ConversationRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
+import { all, DATA_DIR, get, run, UPLOAD_DIR, type ConversationRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
 import { friendlyError, HttpError, isSafeId, outOfCredit, transient } from '../core/http.ts';
 import { defaultVoices, heygenVoicesOf, speak, speechMarksAny, speechText, voiceChoice, voiceOf, voicesFor, type Sound, type SpeechMarks } from './speech.ts';
 import { imageChoice, makeImage } from './images.ts';
 import { choiceProvider } from '../models/endpoint.ts';
 import { settingsFor } from '../models/model-settings.ts';
-import { effortParams, getProvider, listModels } from '../models/providers.ts';
+import { effortParams, getProvider, listModels, type ModelInfo } from '../models/providers.ts';
 import { checkPaidRequest } from './paid-guard.ts';
 import { assertMayUse } from './privacy.ts';
 import { ensureIndexed, sourceChunks, type Passage } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
+import { CLIP_RENDER, cropImagePng, parseClipBox } from '../rag/clip.ts';
+import { sourcePicturesOf } from '../rag/images.ts';
+import { pagePng } from '../rag/ocr.ts';
 import { pageStarts } from '../routes/uploads.ts';
 import type { Entry } from '../tools/index.ts';
 import { ThinkSplitter } from '../models/reasoning.ts';
@@ -43,8 +46,24 @@ const MAX_BULLET = 120; // characters in a slide's bullet: about 7 words, with r
 const [VARIED_FROM, VARIED_LAYOUTS] = [5, 3]; // a deck this long needs that many kinds of slide, or it reads as one template
 const RETRY_MS = Number(process.env.STUDIO_RETRY_MS ?? 1500); // wait before trying again after an error, times the try
 const MIN_ROOM = 200; // tokens: less room left than this and a source is left out rather than sent as a scrap
-const STUDIO_ROOM = 12_000; // tokens of sources per call, whatever the model's window: more is paid on every try and does not make better cards
-const OVERVIEW_ROOM = 30_000; // for what has to cover whole books (Kind.room), while a big source has no summaries to read instead
+export const STUDIO_ROOM_CLOUD = 12_000; // tokens of sources per call, whatever the model's window: more is paid on every try and does not make better cards
+export const OVERVIEW_ROOM_CLOUD = 30_000; // for what has to cover whole books (Kind.room), while a big source has no summaries to read instead
+export const STUDIO_ROOM_LOCAL = 6_000; // smaller cap for local GPUs (e.g. 8 GB VRAM) so KV cache stays off system RAM
+export const OVERVIEW_ROOM_LOCAL = 10_000;
+const STUDIO_ROOM = STUDIO_ROOM_CLOUD;
+const OVERVIEW_ROOM = OVERVIEW_ROOM_CLOUD;
+
+/** Caps Studio source tokens per provider tier (`local` vs `cloud`) and model context window. */
+export function studioBudget(
+  kind: Pick<Kind, 'room'>,
+  provider: Pick<ProviderRow, 'location'>,
+  info: ModelInfo | undefined,
+  unsummarised: boolean,
+): number {
+  const local = provider.location === 'local';
+  const cap = kind.room && unsummarised ? (local ? OVERVIEW_ROOM_LOCAL : OVERVIEW_ROOM_CLOUD) : local ? STUDIO_ROOM_LOCAL : STUDIO_ROOM_CLOUD;
+  return Math.min(fileBudget(info), cap);
+}
 export const STUDIO_SYSTEM = "You make study material from the user's documents. Use only what the sources say. Reply with one JSON object and nothing else.";
 const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages that match the chosen topic
 
@@ -473,13 +492,50 @@ function voiceGenders(o: StudioOptions, n: number) {
   const genders = Array.from({ length: n }, (_, i) => known.find((v) => v.id === (o.voices?.[i] || auto[i]))?.gender);
   return genders.some(Boolean) ? ` (in order, the voices are ${genders.map((g, i) => `speaker ${i + 1}: ${g ?? 'any'}`).join(', ')}: pick names that fit them)` : '';
 }
+const splitLongLine = (text: string, max: number): string[] => {
+  const t = text.trim();
+  if (t.length <= max) return [t];
+  const sentences = t.split(/(?<=[.!?…])\s+/).filter(Boolean);
+  const pack = (parts: string[], sep: string) => {
+    const out: string[] = [];
+    for (const part of parts) {
+      if (part.length > max) return null;
+      const last = out.at(-1);
+      if (last && last.length + sep.length + part.length <= max) out[out.length - 1] = `${last}${sep}${part}`;
+      else out.push(part);
+    }
+    return out.length && out.every((x) => x.length <= max) ? out : null;
+  };
+  if (sentences.length > 1) {
+    const bySentence = pack(sentences, ' ');
+    if (bySentence) return bySentence;
+  }
+  const byClause = t.split(/(?<=[,;—])\s+/).filter(Boolean);
+  if (byClause.length > 1) {
+    const packed = pack(byClause, ' ');
+    if (packed) return packed;
+  }
+  return [t];
+};
+
 const podcastShape = (o: StudioOptions) => {
   const n = podcastSpeakers(o);
   return z
     .object({
       title: z.string().trim().min(1).max(200),
       speakers: z.array(z.object({ name: z.string().trim().min(1).max(40), role: z.string().trim().max(80).default('') })).length(n, `there must be exactly ${n} speakers`),
-      lines: z.array(z.object({ speaker: z.string().trim().min(1), text: z.string().trim().min(1).max(MAX_LINE, `a line is longer than ${MAX_LINE} characters: split it into several lines of the same speaker`) })).min(4),
+      lines: z.preprocess(
+        (raw) =>
+          Array.isArray(raw)
+            ? raw.flatMap((item) => {
+                if (item && typeof item === 'object' && 'text' in item && typeof item.text === 'string' && item.text.trim().length > MAX_LINE) {
+                  return splitLongLine(item.text, MAX_LINE).map((piece) => ({ ...item, text: piece }));
+                }
+                return [item];
+              })
+            : raw,
+        z.array(z.object({ speaker: z.string().trim().min(1), text: z.string().trim().min(1).max(MAX_LINE, `a line is longer than ${MAX_LINE} characters: split it into several lines of the same speaker`) })).min(4),
+      ),
     })
     .transform((v, ctx) => {
       const names = v.speakers.map((s) => s.name.toLowerCase());
@@ -503,6 +559,8 @@ const podcastExample = (o: StudioOptions) =>
     lines: [{ speaker: 'Name1', text: 'what Name1 says' }, { speaker: podcastSpeakers(o) > 1 ? 'Name2' : 'Name1', text: 'what is said next' }],
   });
 
+const Card = z.object({ front: z.string().trim().min(1), back: z.string().trim().min(1), ...Cited });
+
 export const KINDS: Record<string, Kind> = {
   flashcards: {
     label: 'Flashcards',
@@ -516,7 +574,10 @@ export const KINDS: Record<string, Kind> = {
     counts: { fewer: '5 to 8', standard: '10 to 15', more: '20 to 30' },
     shape: z.object({
       title: z.string().trim().min(1).max(200),
-      cards: z.array(z.object({ front: z.string().trim().min(1), back: z.string().trim().min(1), ...Cited })).min(3).max(40),
+      cards: z.preprocess((v) => {
+        const good = Array.isArray(v) ? v.filter((c) => Card.safeParse(c).success) : [];
+        return good.length >= 3 ? good.slice(0, 40) : v;
+      }, z.array(Card).min(3).max(40)),
     }),
     example: '{"title": "a short title", "cards": [{"front": "question or term", "back": "short answer", "source": "file name", "quote": "words copied exactly from the source"}]}',
     check: async (v, docs) => ({ ...v, cards: await verifyCites(docs, v.cards) }),
@@ -738,9 +799,35 @@ export const EditedCard = z.object({
   verified: z.boolean().default(false),
 });
 
+function sourceVisualsAsk(docs: Source[], o: StudioOptions): string {
+  const pics = sourcePicturesOf(docs.map((d) => d.id), 30);
+  const pdfs = docs.filter((d) => d.mime === 'application/pdf').slice(0, 10);
+  if (!pics.length && !pdfs.length) return '';
+  const lines = [
+    ...pics.map((p) => `- source:${p.id} (${p.source_name}${p.page ? `, p.${p.page}` : ''}, ${p.width}x${p.height})`),
+    ...pdfs.map((d) => {
+      const saved = get<{ starts: string }>('SELECT starts FROM attachment_pages WHERE attachment_id = ?', d.id);
+      const count = saved ? (JSON.parse(saved.starts) as number[]).length : 0;
+      return `- page:${d.id}:<pageNumber> (${d.name}${count ? `, pages 1..${count}` : ''})`;
+    }),
+  ];
+  const cap = picturesMax(o);
+  const modeRule = imageChoice()
+    ? `You may use up to ${cap} \`Image:\` lines across the deck, mixing \`Image: source:…\` / \`Image: page:…\` from the list above with English \`Image: …\` illustration descriptions.`
+    : `You may use up to ${cap} \`Image:\` lines across the deck. Do NOT invent free-text \`Image:\` descriptions: ONLY use exact \`Image: source:<id>\` or \`Image: page:<sourceId>:<pageNumber>\` entries from the list above.`;
+  return (
+    `Source visuals available (exact figures extracted from these sources, or full PDF pages with vector diagrams/flowcharts):\n${lines.join('\n')}\n` +
+    `When a slide explains a figure, diagram, chart or flowchart present in a source, copy its \`Image: source:<id>\` (or \`Image: page:<sourceId>:<pageNumber>\` for vector-drawn PDF slides) verbatim as the slide's \`Image:\` line (using layout \`picture\`, \`pictures\`, or a normal slide). ${modeRule}`
+  );
+}
+
 // The request for one kind with what the person chose: how many, how hard, and what to focus on.
-export function request(kind: Kind, o: StudioOptions) {
+export function request(kind: Kind, o: StudioOptions, docs: Source[] = []) {
   const parts = [((o.extend && kind.extendAsk) || kind.askFor?.(o) || kind.ask).replace('{n}', kind.counts?.[o.count ?? 'standard'] ?? kind.counts?.standard ?? '').replace('{types}', typesAsk(o))];
+  if (kind.illustrate && docs.length) {
+    const visuals = sourceVisualsAsk(docs, o);
+    if (visuals) parts.push(visuals);
+  }
   if (o.extras?.length && kind.extras) parts.push(extrasRequest(o.extras));
   if (o.ui && kind.uiAsk) parts.push(kind.uiAsk);
   if (o.difficulty && o.difficulty !== 'medium') parts.push(DIFFICULTY[o.difficulty]);
@@ -837,18 +924,30 @@ export async function studioSample(docs: Source[], budget: number, topic?: strin
 }
 
 // JSON as models often write it: a raw line break or tab inside a string (a slide deck's Markdown written as it looks),
-// or a backslash JSON does not know (LaTeX's \( or \{), made what was meant. Outside strings nothing changes.
-export function repairJson(s: string) {
+// invalid unicode escapes from LaTeX (\underline, \uparrow), trailing commas before } or ], or a backslash JSON does not
+// know (LaTeX's \( or \{), made what was meant.
+export function repairJson(raw: string) {
+  const s = raw.replace(/^\uFEFF/, '');
   let out = '';
   let inString = false;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (!inString) {
       if (ch === '"') inString = true;
+      else if (ch === ',') {
+        let j = i + 1;
+        while (j < s.length && /\s/.test(s[j])) j++;
+        if (s[j] === '}' || s[j] === ']') continue;
+      }
       out += ch;
     } else if (ch === '\\') {
       const next = s[i + 1] ?? '';
-      out += '"\\/bfnrtu'.includes(next) && next ? `\\${next}` : `\\\\${next}`;
+      if (next === 'u') {
+        const hex = s.slice(i + 2, i + 6);
+        out += /^[0-9a-fA-F]{4}$/.test(hex) ? '\\u' : '\\\\u';
+      } else {
+        out += '"\\/bfnrt'.includes(next) && next ? `\\${next}` : `\\\\${next}`;
+      }
       i++;
     } else if (ch === '"') {
       inString = false;
@@ -1011,37 +1110,91 @@ const DRAW_STYLE: Record<Look, string> = {
 const FILL = (aspect: string) => ` Landscape ${aspect}. The subject is drawn large and fills most of the picture, edge to edge with only a small margin; a diagram's shapes are big and bold, never a small figure in the middle of empty space. No border, frame or card drawn around it.`;
 const LABELS = ' One clear focal point and at most about 6 parts, with thick lines that read when the picture fills half a slide. The only text in it is the labels in single quotes below, copied letter for letter in large, clear handwriting; no other words, letters, numbers or code anywhere. The scene: ';
 
-// Draws the slides' Image: lines with the Image tab's model (none picked: the deck stays as it is). A picture that fails
-// is left out, the slide shows without it: only stopping throws. One already drawn is kept. Once the model is out of
-// credit or quota (or fails twice running) there is no other model to fall back on: the rest of the deck goes without.
+// Places source visuals (Image: source:<id> / Image: page:<sourceId>:<page>) and draws free-text Image: lines with
+// the Image tab's model (if picked). A picture that fails is left out so the slide renders cleanly; only abort throws.
 export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioOptions, signal: AbortSignal): Promise<T> {
   const choice = imageChoice();
   // k 0: the slide's picture; 1 on: the other items' of a pictures slide
   const want = deck.slides.flatMap((s, i) => [s.image, ...(s.images ?? [])].flatMap((scene, k) => (scene ? [{ i, k, scene }] : []))).slice(0, picturesMax(o));
-  if (!choice || !want.length) return deck;
-  const row = get<{ conversation_id: string | null }>('SELECT conversation_id FROM studio_outputs WHERE id = ?', id);
+  if (!want.length) return deck;
+  const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
   const conv = convOf(row?.conversation_id);
+  const nbSources = row ? notebookSources(row.notebook_id) : [];
+  const sourceById = new Map(nbSources.map((s) => [s.id, s]));
+  const picById = new Map(sourcePicturesOf(nbSources.map((s) => s.id), 500).map((p) => [p.id, p]));
   mkdirSync(picturesDir(id), { recursive: true });
   const slides = [...deck.slides];
+  const saveSlidePicture = (slideIdx: number, k: number, ext: string, bytes: Uint8Array | Buffer) => {
+    writeFileSync(path.join(picturesDir(id), `${pictureName(slideIdx, k)}.${ext}`), bytes);
+    const cur = slides[slideIdx];
+    slides[slideIdx] = k ? { ...cur, more: Array.from({ length: cur.images!.length }, (_, x) => (x === k - 1 ? ext : (cur.more?.[x] ?? null))) } : { ...cur, picture: ext };
+  };
   const look = DRAW_STYLE[lookName(deck.style) ?? 'whiteboard'];
   let failed = 0; // misses in a row
+  let aiStopped = !choice;
   for (const [n, { i, k, scene }] of want.entries()) {
     const s = slides[i];
     const had = k ? s.more?.[k - 1] : s.picture;
     if (had && existsSync(path.join(picturesDir(id), `${pictureName(i, k)}.${had}`))) continue;
+    const trimmed = scene.trim();
+    const srcMatch = /^source:([\w-]+)$/i.exec(trimmed);
+    if (srcMatch) {
+      const imgId = srcMatch[1];
+      const pic = isSafeId(imgId) ? picById.get(imgId) : undefined;
+      if (!pic || !existsSync(path.join(UPLOAD_DIR, imgId))) continue;
+      run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Placing visual ${n + 1}/${want.length}`, Date.now(), id);
+      try {
+        const bytes = readFileSync(path.join(UPLOAD_DIR, imgId));
+        if (pic.mime === 'image/png' || pic.mime === 'image/jpeg' || pic.mime === 'image/webp') {
+          saveSlidePicture(i, k, pic.mime.split('/')[1], bytes);
+        } else {
+          const { png } = await cropImagePng(bytes, null);
+          saveSlidePicture(i, k, 'png', png);
+        }
+      } catch (err) {
+        if (signal.aborted) throw err;
+      }
+      continue;
+    }
+    const pageMatch = /^page:([\w-]+):(\d+)(?:\s+(\[[^\]]+\]))?$/i.exec(trimmed);
+    if (pageMatch) {
+      const [, srcId, rawPage, rawBox] = pageMatch;
+      const pageNum = Number(rawPage);
+      const src = isSafeId(srcId) ? sourceById.get(srcId) : undefined;
+      if (!src || src.mime !== 'application/pdf' || !existsSync(path.join(UPLOAD_DIR, srcId))) continue;
+      const pages = (await pageStarts(srcId))?.length ?? 0;
+      if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > pages) continue;
+      let box: ReturnType<typeof parseClipBox> = { ok: true, box: null };
+      if (rawBox) {
+        try {
+          box = parseClipBox(JSON.parse(rawBox));
+        } catch {
+          continue;
+        }
+        if (!box.ok) continue;
+      }
+      run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Rendering visual ${n + 1}/${want.length}`, Date.now(), id);
+      try {
+        const raw = await pagePng(srcId, pageNum, CLIP_RENDER);
+        const { png } = await cropImagePng(raw, box.box);
+        saveSlidePicture(i, k, 'png', png);
+      } catch (err) {
+        if (signal.aborted) throw err;
+      }
+      continue;
+    }
+    if (aiStopped) continue;
     run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Drawing ${n + 1}/${want.length}`, Date.now(), id);
     const aspect = s.layout === 'picture' ? '16:9' : '4:3'; // the picture layout fills the slide
     try {
-      const p = await makeImage(choice, { prompt: look + FILL(aspect) + LABELS + scene, aspect, conv, studioId: id }, signal);
-      const ext = p.mime.split('/')[1]; // png, jpeg or webp: makeImage checked the bytes
-      writeFileSync(path.join(picturesDir(id), `${pictureName(i, k)}.${ext}`), p.bytes);
-      slides[i] = k ? { ...s, more: Array.from({ length: s.images!.length }, (_, x) => (x === k - 1 ? ext : (s.more?.[x] ?? null))) } : { ...s, picture: ext };
+      const p = await makeImage(choice!, { prompt: look + FILL(aspect) + LABELS + scene, aspect, conv, studioId: id }, signal);
+      saveSlidePicture(i, k, p.mime.split('/')[1], p.bytes);
       failed = 0;
     } catch (err) {
       if (signal.aborted) throw err;
       if (outOfCredit(err) || ++failed >= 2) {
         console.warn(`Studio ${id}: no more pictures for this deck (${friendlyError(err, 'the image model')})`);
-        break;
+        aiStopped = true;
       }
     }
   }
@@ -1456,7 +1609,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
   if (!docs.length) return fail(o.sources?.length ? 'None of the chosen sources has text to read.' : 'No source is ticked: tick the sources to use, then try again.');
   const info = (await listModels(provider).catch(() => [])).find((i) => i.id === model);
   const unsummarised = docs.some((s) => estTokens(s.text ?? '') > MIN_SOURCE && !freshSummaries(s.id, s.text!.length));
-  const budget = Math.min(fileBudget(info), kind.room && unsummarised ? kind.room : STUDIO_ROOM);
+  const budget = studioBudget(kind, provider, info, unsummarised);
   let input = studioInput(docs, budget);
   if (input.used.some((u) => u.part !== 'all')) {
     // too big: passages spread over each source instead of the first pages of the first ones
@@ -1472,7 +1625,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
     { role: 'system', content: STUDIO_SYSTEM },
     {
       role: 'user',
-      content: `${input.text}\n\n---\n\n${request(kind, o)}\nWrite in ${o.language ?? 'the language of the sources'}. Reply with one JSON object and nothing else, in this shape:\n${example}`,
+      content: `${input.text}\n\n---\n\n${request(kind, o, docs)}\nWrite in ${o.language ?? 'the language of the sources'}. Reply with one JSON object and nothing else, in this shape:\n${example}`,
     },
   ];
   // Low reasoning unless asked for more: left to its default a thinking model spent 120k tokens thinking over one quiz
@@ -1554,7 +1707,10 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
         return await finishMaking(id, kind, value, o, signal);
       }
       error = `the answer could not be used: ${p.error}`;
-      messages = [...base, { role: 'assistant', content: text.slice(0, 4000) }, { role: 'user', content: `That answer cannot be used: ${p.error}. Reply again with only the JSON object, in this shape:\n${example}` }];
+      const jsonHint = p.error.startsWith('it is not valid JSON')
+        ? ' Escape all backslashes inside strings (e.g. \\\\frac, \\\\underline), use \\n for line breaks, and omit trailing commas.'
+        : '';
+      messages = [...base, { role: 'assistant', content: text.slice(0, 4000) }, { role: 'user', content: `That answer cannot be used: ${p.error}.${jsonHint} Reply again with only the JSON object, in this shape:\n${example}` }];
       if (++paid >= MAX_PAID) break;
     } catch (err) {
       if (signal.aborted) return; // deleted while being made

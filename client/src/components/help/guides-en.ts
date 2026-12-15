@@ -180,7 +180,7 @@ Pictures appear under the answer (ordinary chats), in the Trev's **Files** (Trev
   - **Custom & extensions:** **Custom instructions**, **Memory files** (an agent folder's \`AGENTS.md\` / \`CLAUDE.md\`), **Skills**, **MCP tools** and **MCP server instructions**.
   - **Conversation:** **Messages**, **Summary (/compact)**, the Trev's or notebook's files, **Attachments**, **Images**, **Last reply** (or *This reply (live)* while it writes) and **Free**.
 - A row with a small arrow opens to show what is in it: each tool, each skill, each MCP server, each rule file, with its tokens. That is how you find the one tool or skill that takes the most room.
-- The mark on the bar is the **auto-compact** point (90%): past it, earlier messages are compacted before your next message. From 40% a yellow note suggests **Compact** (the button at the bottom shows how many tokens remain until auto-compact).
+- The mark on the bar is the **auto-compact** point (90% by default; use the **Auto-compact** slider right below to adjust from **10% to 90%** per model): past it, earlier messages are compacted before your next message. From 40% a yellow note suggests **Compact** (the button at the bottom shows how many tokens remain until auto-compact).
 - In a notebook chat, **Studio made in this chat** shows what Studio spent while the chat was open. It is separate: Studio's calls are never sent into the chat, so they do not fill the window.
 - **Prompt cache:** chat replies, the **Info** panel, and an agent run's **Cost** & **Subagents** tabs show cached input %, estimated money saved, and a live warmth badge (an exact 5:00 countdown on Anthropic; estimated *Warm / Cooling / Likely cold* on implicit cloud gateways such as OpenAI, Gemini and 9Router; hidden on llama.cpp).
 - *Total from the provider; the breakdown is estimated*: the total is the provider's, the split is an estimate.
@@ -345,8 +345,8 @@ Drag a column's edge to resize it (double-click to reset); the top bar's buttons
 - **Tick** a source for the chat and Studio to read it; **Select all sources** ticks or unticks all. The number on the right is its tokens.
 - **Size limits:** PDFs 500 MB and 3,000 pages, other files 50 MB. Files are read one at a time (the row shows *Reading*), so adding many large files at once is safe.
 - **Pictures** as sources: text in them is read by OCR; pictures without text stay pictures. Vision models can open a PDF page, slide or picture to look at drawings and formulas.
-- **Pictures inside documents** are pulled out in advance: clicking a citation shows that page's pictures, and the AI can put them in its answer.
-- **Scanned PDFs** and **PDFs with broken fonts** are read by OCR on this computer, for free. The row shows *Reading scan 12/300* (about 5 seconds per dense page); closing the app resumes later. **A yellow triangle** means some pages read poorly: check before quoting.
+- **Pictures inside documents** are pulled out in advance: clicking a citation shows that page's pictures, and the AI can put them in its answer. For vector/shape-drawn flowcharts or diagrams on PDF slides, the AI can also clip the region directly into its reply.
+- **Scanned PDFs** and **PDFs with broken fonts** are read by OCR on this computer (faster when native Tesseract is installed, configured in **Settings → Storage**), for free. The row shows *Reading scan 12/300*; closing the app resumes later. **A yellow triangle** means some pages read poorly: open the source and click **Re-read with vision** to transcribe them with a vision model.
 - **Create note** opens the note editor in the right column. A note is a source too: tick it for the chat to read it.
 - Asked to "save this as a note", the AI makes an **unticked note** (so the chat doesn't read the AI's words back as a document), ending with a **Sources** list of its citations. Tick it once you've read it.
 
@@ -513,14 +513,14 @@ The page remembers the last project and choices.
 
 | Setting | Meaning |
 |---|---|
-| **Models** | The **Plan** and **Subagents** models the run uses, with **Configure in Models** (**Manage → Models → Agent**) |
+| **Models** | The **Plan** (2-phase planning & error recovery) and **Subagents** models the run uses, with **Configure in Models** (**Manage → Models → Agent**); local chats skip cloud defaults |
 | **Limits** | **Steps** (up to 100), **Tokens** (10,000 or more, cache not counted), **Money** ($). Empty or 0 means **no limit**. At a limit the agent stops and sums up |
 | **Progress notes** | Before each group of steps the agent says in one line what it is about to do. Never used with a model on this computer (Ollama, llama.cpp): a small model told it may write then forgets to call its tools |
 | **Worktree** | For a project folder that is a Git repository: the run works in a **git worktree** of its own, on a new branch named after the task (prefix \`trev/\` by default), started from the branch you pick per folder (the one checked out, another local branch, or origin's default). Your checkout stays as it is; Undo and the Files tab work in the worktree. A \`.worktreeinclude\` file lists ignored files to copy in (such as \`.env\`). Deleting the chat commits what is left as WIP on the branch and removes the worktree |
 
 ## While it runs
 
-- Each step is a line ("Read main.cpp", "Edited main.cpp **+3 −1**", "Ran g++ …"); click it for arguments and result.
+- Each step is a line ("Read main.cpp", "Edited main.cpp **+3 −1**", "Deleted …", "Moved …", "Ran g++ …"); click it for arguments and result. Multi-edit (\`ws_edit\` with \`edits\`), \`ws_delete\`, and \`ws_move\` handle multiple atomic changes, deletions, and renames cleanly.
 - **Approval:** a card above the message box with **Allow** (this time), **Always allow** (remember that kind of action), **Deny**, or type in its last line to ask for another way. Click or press a number key, then **Confirm**.
 - **Questions:** a question card (up to 4 questions with choices and an **Other** line). **Skip** passes one, **Continue** sends them all.
 - While a run waits for you, the **Code** switch has a **yellow dot** and the run in the sidebar shows a spinner until you answer; runs working in folded folders or the other mode show a working animation.
@@ -537,10 +537,10 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 | **Files** | Changed files, diffs, Undo, the folder tree |
 | **Commands** | Commands still running in the background (dev servers, watchers) with their live output and **Stop**, then the commands run, exit codes, output; finished commands can be removed from the list |
 | **Terminal** | Interactive shell (PTY) inside the project folder with multiple tabs, **Copy output** and **+ New terminal**, so you can run commands yourself alongside the agent |
-| **Subagents** | The agent gets subagents when your message asks it to use them ("use subagents", "dùng subagent"; a message where they are only the topic, such as "add a subagent feature to my harness", does not count when a Decision model is set), when it calls the Subagent model by name ("let DeepSeek code the client", unless the run's own model is of that family too), and always in **Ultracode**. It gives them reading jobs, or asks one to change files: it then edits files and runs commands only in the module or folder it was given, with per-file locks and the same approval card (\`[helperName]\` prefix), tagged **Changes files**. A subagent changes nothing unless the agent asks it to. Every subagent uses the **Subagent model** set on Models → Agent (a cheaper or free model can do the work while the run's model plans and checks it; set several with **Add as another one** and the agent picks one per job), else the run's model, one effort level lower for reading, the same for changes; configured models use provider-aware IDs so identically named models across providers do not collide, and its page shows the run's model as **Parent**, with its logo; name a model in your message ("use gemini flash for the subagents") and the agent runs them on it, from any provider you may use. Each opens as a tab in the strip over the chat box. Subagents work in the background while the agent continues independent work; when nothing else is left (or when it tries to finish early), it waits cleanly (\`sub_agent_wait\`) until a report arrives — or wakes right away if you send a message with **Ctrl + Enter**. A subagent that reported can be given a **follow-up** by the agent: it keeps all it read, and its jobs show as one conversation (long jobs fold, **Show all** opens them). The agent or you can close and remove old or failed subagents (closed ones fold under **Closed by the agent**); **Stop this subagent** on its page shows **Stopping…** and aborts immediately (including pending approvals) while the run goes on. Each row and page shows its own tokens, cost at its own model's price, prompt-cache hit % and warmth badge, and how full its context is. Follow-ups last until the app restarts |
-| **Git** | Only for a run in a worktree: lines added and removed since its base and the changed files, **Commit all** (the message is drafted for you), **Push**, **Create PR** (with the GitHub CLI, or GitHub's page without it) and **Squash into** the base branch (one commit; a conflict changes nothing). Only you start these: push, \`gh pr\`, \`reset --hard\`, \`clean\` and \`branch -D\` from the agent always ask, with no **Always** |
+| **Subagents** | The agent gets subagents when your message asks it to use them ("use subagents", "dùng subagent"; a message where they are only the topic, such as "add a subagent feature to my harness", does not count when a Decision model is set), when it calls the Subagent model by name ("let DeepSeek code the client", unless the run's own model is of that family too), and always in **Ultracode**. It gives them reading jobs, or asks one to change files: it then edits files and runs commands only in the module or folder it was given, with per-file locks and the same approval card (\`[helperName]\` prefix), tagged **Changes files**. A subagent changes nothing unless the agent asks it to. Every subagent uses the **Subagent model** set on Models → Agent (a cheaper or free model can do the work while the run's model plans and checks it; set several with **Add as another one** and the agent picks one per job), else the run's model, one effort level lower for reading, the same for changes; configured models use provider-aware IDs so identically named models across providers do not collide, and its page shows the run's model as **Parent**, with its logo; name a model in your message ("use gemini flash for the subagents") and the agent runs them on it, from any provider you may use. Each opens as a tab in the strip over the chat box. Subagents work in the background while the agent continues independent work; when nothing else is left (or when it tries to finish early), it waits cleanly (\`sub_agent_wait\`) until a report arrives — or wakes right away if you send a message with **Ctrl + Enter**. A subagent that reported can be given a **follow-up** by the agent: it keeps all it read, and its jobs show as one conversation (long jobs fold, **Show all** opens them). The agent or you can close and remove old or failed subagents (closed ones fold under **Closed by the agent**); **Stop this subagent** on its page shows **Stopping…** and aborts immediately (including pending approvals) while the run goes on. Each row and page shows its own tokens, cost at its own model's price, prompt-cache hit % and warmth badge, and how full its context is. Subagent sessions are saved in SQLite so follow-ups still work after the app restarts (clean them anytime in **Settings → Storage**) |
+| **Git** | Available both in a **worktree** and on any normal **git repository** folder: lines added and removed and the changed files (showing detached HEAD when applicable), **Commit all** (the message is drafted for you), **Push**, **Create PR** (with the GitHub CLI, or GitHub's page without it), and **Squash into** the base branch when in a worktree (one commit; a conflict changes nothing). Only you start these: push, \`gh pr\`, \`reset --hard\`, \`clean\` and \`branch -D\` from the agent always ask, with no **Always** |
 | **Cost** | Tokens, prompt-cache hit %, estimated cache savings, live cache warmth and money per run, the limits, and **Export report (Markdown)**: the tasks, their steps, answers and changed files as one file |
-| **Info** | Like an ordinary chat's panel |
+| **Info** | Like an ordinary chat's panel, plus workspace hook trust status and toggle when \`.trev/hooks.json\` exists |
 
 ## Reviewing changes: the Files tab
 
@@ -563,7 +563,7 @@ The strip over the run's chat box shows its folder, **Browser**, **Undo last run
 
 ## Background commands, web and documents
 
-- **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Any command still running after 2 minutes moves to the background too, instead of being stopped (unless the agent gave it a time limit). Up to 5 per folder. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
+- **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Any command still running after 2 minutes moves to the background too, instead of being stopped (unless the agent gave it a time limit). Up to 5 per folder; job IDs (\`bg1\`, \`bg2\`, …) keep counting monotonically across app restarts. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
 - **Shared live browser:** the agent opens a page on this computer (a dev server on \`localhost\`, or an \`.html\` / \`.svg\` file of the folder) or a page of the web in a browser shared with you, reads it in order (headings, lists, tables) with a number on every button, link and field where it stands (\`browser_find\` finds a word and the numbers beside it), then clicks and types by number, presses keys (shortcuts, Escape, or a game's W held down), drags the mouse (turn a 3D view, move a slider), clicks a point of a canvas, scrolls, and sets the window size to try what it built; several of these steps (a form filled and sent) go in one call, so a run takes fewer rounds. A model that can see images may also look at the page as a picture (a canvas, a 3D scene); text-only models can use it too. Opening and reading pages of this computer don't ask; each click and each typing asks first, except under **Never ask**. **Each site of the web is asked for first**, also under **Ask only for commands** (only **Never ask** lets it through), with the same **Always allow** as \`web_fetch\` for that site; a link to another site is stopped and the page stays where it was, while an address you type in the browser view goes through. A tab or window a page opens (a sign-in popup) becomes a tab the agent goes on in; one on a site not asked for is closed before it loads. **Local only** mode keeps the browser on this computer. The app's own page cannot be opened. The browser is the app's own Chromium (about 200 MB, downloaded once when you agree, or from **Settings → Storage**). Click **Browser** over the chat box (or the globe button on an \`.html\` / \`.svg\` file in **Files**) to open the browser view beside the chat — it never pops open by itself, and when the agent uses it unseen the **Browser** button shows a pulsing red dot. The view has **tabs** (**+** for a new tab; closing the last tab shuts the browser), **Back / Forward / Reload**, and an **address bar** (\`localhost:5173\` works without \`http://\`, or a folder file like \`index.html\`). Between runs you can click, type, paste, scroll and navigate right in the live page, and the agent's next step is told what you did meanwhile; while a run is going your hands are off it and you watch **Live**, the gliding pointer, click ring, current step or **Thinking** banner, and **Stop**. In the **desktop app** each tab is a real native webview; in the web app and \`pnpm dev\` it streams live frames fitted to the panel. Drag its edge to resize; the hide button keeps the browser open in the background. Collapsing the left sidebar in Agent mode hides it completely (reopen from the top-left corner or with Ctrl + B).
 - **Long runs and finishing:** when a run gets long, old tool results are removed from what the model reads; the agent runs the tool again (reads the file again) when it needs one. Before it may finish, the agent is sent back once if steps of its plan are not ticked, if code it changed was never run, or (after 3 failed calls) to write what it learned into the folder's rules file under "Lessons". A JSON or YAML file that no longer parses is said at once with the write.
 - **Web:** \`web_search\` searches with the engines of **Manage → Tools → Web search**, in their order (DuckDuckGo when you have added none), \`web_fetch\` reads a page (HTML, text, JSON, PDF). Except under **Never ask**, each search and each page asks first; **Always allow** remembers searching, or that one **domain**. A redirect to another domain must be asked again. \`localhost\` pages don't ask. **Local only mode** or a local-only Trev means no web.
@@ -594,6 +594,10 @@ Put **AGENTS.md** (or **AGENT.md**, **CLAUDE.md**) at the folder's root to say h
 It is also the agent's **memory**: say "remember we build with \`make test\`" and it writes that into the file for later runs. The agent's prompt also has the OS, the shell and the folder's git branch. The **Memory files** row of the run's Context panel lists the files it loaded (one per folder in a multi-folder project) and what each costs.
 
 No file yet? Type **/init**: the agent reads the folder (README, package and build files) and writes AGENTS.md with its commands, layout and conventions. Add what to stress after it: \`/init note the Docker setup\`.
+
+## Project hooks (.trev/hooks.json)
+
+Add \`.trev/hooks.json\` in a project folder to run local shell hooks on **PreToolUse**, **PostToolUse**, and **PreFinish**. Before a new or edited hooks file can run, the app verifies its **SHA-256 hash** and shows a trust banner at the top of the panel until you trust it (you can inspect or toggle trusted hooks in the **Info** tab).
 
 ## /review: check changes before you commit
 
@@ -785,7 +789,7 @@ Each message carries about 1,000 tokens of drawing instructions. Not needed? Tur
 The page has two views, switched at the top right:
 
 - **Chat models:** the models of one provider you chat with (pick it above the table).
-- **Roles** (with a count such as **5/8** of roles set): one card per job a model can do besides chatting, showing the model chosen for it, its provider and price, or **Off**. Click a card to open that role; the pills at the top switch roles, **All roles** goes back.
+- **Roles** (with a count such as **5/10** of roles set): one card per job a model can do besides chatting, showing the model chosen for it, its provider and price, or **Off**. Click a card to open that role; the pills at the top switch roles, **All roles** goes back.
 
 | Role | For |
 |---|---|
@@ -793,9 +797,10 @@ The page has two views, switched at the top right:
 | **Image** | Drawing when you ask in a chat, Trev or agent run |
 | **Video** | Short clips (3–15 s) when you ask in a chat, Trev or agent run; priced per second |
 | **Voice** | Reading notebook podcasts and videos |
+| **Vision OCR** | Re-reading blurry/poorly scanned PDF pages or handwritten sections (**Re-read with vision**). Default **Same as chat** |
 | **Title** | Naming a chat after its first answer, in the chat's language. None picked (or **Turn off**): a chat is named after its first line. Chats you renamed keep their name |
 | **Decision** | A decision model (such as Jev) that answers with a choice instead of text: Auto, notebooks, agent commands and the secret check ask it, see **The decision model** below. None picked: all of them work as before |
-| **Agent · Plan** | Step 1 of a run and recovery after a failed tool call. Default **Same model** (the run's chat model) |
+| **Agent · Plan** | Read-only planning and error-recovery rounds in 2-phase **Plan → Execute** (\`exit_plan_mode\` / \`enter_plan_mode\`). Default **Same model** (or when it matches the chat model, runs in one phase with full cache) |
 | **Agent · Subagent** | The subagents the agent gives jobs to, readers and the ones that change files. Default **Same as chat model** (one effort level lower for readers); **⋯ → Add as another one** sets several, and the agent picks one per job; a model you name in the task wins |
 
 A role page has the same table as Chat models (icon, name, context, price, test, a **Use** button, and a **⋯** menu with **Use this model**, **Test**, **Settings** and, on the model in use, **Turn off**). Its provider box also has **sub providers**: a saved address and key of their own (**OpenAI-compatible** or **Google SDK**; on Voice also **HeyGen**; on Decision only the decision APIs below). A model the provider does not list can be typed under the table.
@@ -851,7 +856,7 @@ What it does:
 - **Agent:** a command it rates risky (deletes, overwrites, reaches outside the folder, sends data out) asks you **once**, even with **Always allow** or **Never ask**. It never lets through a command that would have asked.
 - **Secrets:** before a message goes to a cloud model, one holding an API key, private key or typed-out password asks **Send what looks like a secret?** first. Keys are found by their shape; a decision model on this computer (Ollama) checks the rest too. A cloud decision model is never sent the text for this.
 
-If it fails or takes over 3 seconds, each of these does what it did without one. Its tokens show on the **Usage** page as **Decisions (Auto)**. With one picked, Auto and notebook messages take about a second longer.
+If it fails or takes over 3 seconds, each of these does what it did without one. Its tokens show on the **Usage** page as **Decisions (Auto)**. With one picked, Auto and notebook messages take about a second longer. Chats running on a **local provider** automatically skip cloud Decision (and other cloud helper) calls unless the helper itself runs locally.
 
 ## Icons
 
@@ -897,6 +902,7 @@ The line under the message box always says where a message goes. Sending attachm
 
 - **The whole app:** Settings → Privacy → **Local only mode**. The server refuses every request to a cloud provider, including embedding, pictures, voices, chat titles and the agent's web tools.
 - **One Trev:** the **Local only** switch on the Trev's page. A chat that used a cloud model can't move into a local-only Trev.
+- **Local-model chats:** whenever a conversation uses a local provider (llama.cpp, Ollama, or any Local-labelled provider), helper calls (**Decision**, **Title**, Git commit message drafting, search rerank, and cloud \`Agent · Plan\` / \`Subagents\` defaults) automatically stay off cloud models too.
 
 ## Your profile
 
@@ -921,9 +927,9 @@ pnpm --dir server reset-lock
 
 - Deleting a chat, message or Trev deletes attachments nothing else uses; SQLite overwrites the freed space.
 - Uploads never sent are deleted after 1 day.
-- API keys are stored on the computer (not encrypted) and never sent back to the browser.
+- API keys are stored on the computer (not encrypted) and never sent back to the browser (and are never written into SQLite session tables).
 - Pictures from other websites in an answer load only when you click **Load**.
-- See and move where data is kept in Settings → **Storage**.
+- See and move where data is kept—and optionally clean persisted subagent sessions or web research jobs—in Settings → **Storage**.
 
 ## Suggestions
 
@@ -1195,9 +1201,9 @@ The AI wrote a malformed interface. Ask it to "draw it again", use a stronger mo
 
 ## Scanned PDFs are slow
 
-- Only [notebook](/help/notebooks) sources are OCRed; a scanned PDF attached to an ordinary chat is refused.
-- Pages are read in parallel (up to 8): about 0.4–0.5 seconds a page on a 16-thread computer. Closing the app resumes later.
-- If a version with selectable text exists, use it.
+- Scanned and broken-font PDFs attached to ordinary chats or added to Trevs are also read automatically by OCR (for images in a chat, attach them directly for vision models).
+- Pages are read in parallel (using native Tesseract if installed, otherwise the built-in WASM worker). Closing the app resumes later.
+- If a version with selectable text exists, use it; for poor scanned pages, open the file/source and use **Re-read with vision**.
 
 ## Still stuck?
 

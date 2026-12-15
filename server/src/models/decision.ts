@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { ConversationRow, ProviderRow } from '../core/db.ts';
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage, type Use } from '../core/usage.ts';
-import { assertMayUse } from '../chat/privacy.ts';
+import { assertMayUse, mayUseHelper } from '../chat/privacy.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { type Custom, ModelChoice, asSaved, choiceProvider, resolveChoice } from './endpoint.ts';
 import { listModels, type Effort } from './providers.ts';
@@ -140,7 +140,8 @@ async function tryAsk(state: string, questions: Record<string, Question>, use: U
   const c = decisionChoice();
   if (!c || !state.trim()) return null;
   try {
-    if (onlyLocal && choiceProvider(c).location === 'cloud') return null;
+    const p = choiceProvider(c);
+    if ((onlyLocal && p.location === 'cloud') || !mayUseHelper(p, conv)) return null;
     return await ask(c, state, questions, use, AbortSignal.any([signal, AbortSignal.timeout(WAIT)]), conv);
   } catch {
     return null;

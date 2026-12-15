@@ -8,6 +8,7 @@ import { OFFICE_EXT, officeImages, pageAt } from '../core/documents.ts';
 import { dropIndex, ensureIndexed, listPassages, type Passage } from '../rag/chunks.ts';
 import { fuse, hybridSearch } from '../rag/embed.ts';
 import { hasPictures, pictureNote } from '../rag/images.ts';
+import { clipSourceRegion, parseClipBox } from '../rag/clip.ts';
 import { pagePng } from '../rag/ocr.ts';
 import { rerankHits } from '../rag/rerank.ts';
 import { pageStarts } from '../routes/uploads.ts';
@@ -236,6 +237,7 @@ export async function notebookContext(
     questions.length ? "What was found in the sources for the user's latest message comes with that message, before it." : '',
     'Cite what you take from a passage with its number in square brackets right after it, like [2] or [1][3]. Before writing [n], verify that passage [n] itself contains that fact — never reuse a number from another section or chapter. Use only the numbers given with that message and by source_search and source_read: a number that is not one of them is an error the user will see.',
     docs.some((s) => hasPictures(s.id)) ? 'A passage may end with "Pictures here:" and links to the pictures on that part of the source. When one shows what the user asks about (a figure, a diagram, a table) put it in your answer as ![short description](link) on a line of its own, the link copied exactly; call source_view_page first if the passage does not tell you what it shows.' : '',
+    docs.some((s) => s.mime === 'application/pdf' || s.mime.startsWith('image/')) ? 'For vector or shape-drawn flowcharts, diagrams, tables or figures on a PDF page or image source (not listed under "Pictures here:"), call source_view_page to locate it, then call source_clip with box [x1, y1, x2, y2] (0..1000, left/top/right/bottom; omit box for the full page) to get a /api/uploads/... link and embed it on its own line as ![short description](link).' : '',
   ].filter(Boolean).join(' ');
   const note = [
     sums.length
@@ -274,6 +276,7 @@ export function notebookTools(
   vision: () => boolean = () => true,
   conv?: Pick<ConversationRow, 'id' | 'project_id'>,
 ): [string, Entry][] {
+  const part = (mime: string, bytes: Uint8Array) => ({ type: 'image_url' as const, image_url: { url: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}` } });
   return [
     [
       'source_view_page',
@@ -296,18 +299,82 @@ export function notebookTools(
           if (!s) return { ok: false, text: `No selected source "${String(a.name)}". Sources: ${docs.map((x) => x.name).join(', ') || 'none'}` };
           if (!vision()) return { ok: false, text: 'This model cannot see images.' };
           const page = Math.max(1, Math.floor(Number(a.page) || 1));
-          const part = (mime: string, bytes: Uint8Array) => ({ type: 'image_url' as const, image_url: { url: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}` } });
           if (s.mime.startsWith('image/')) return { ok: true, text: `${s.name} is shown in the next message.`, image: imagePart(s) };
           if (s.mime === 'application/pdf') {
             const pages = (await pageStarts(s.id))?.length ?? 0;
             if (page > pages) return { ok: false, text: `${s.name} has ${pages} pages.` };
-            return { ok: true, text: `Page ${page} of ${s.name} is shown in the next message.`, image: part('image/png', await pagePng(s.id, page)) };
+            return { ok: true, text: `Page ${page} of ${s.name} is shown in the next message. To show a diagram, flowchart, table or region from this page in your reply, call source_clip with name, page and box [x1, y1, x2, y2] (0..1000).`, image: part('image/png', await pagePng(s.id, page)) };
           }
           if (!OFFICE_EXT.test(s.name)) return { ok: false, text: `${s.name} has no pictures: call source_read.` };
           const pics = officeImages(new Uint8Array(readFileSync(path.join(UPLOAD_DIR, s.id))), s.name).filter((p) => !p.slide || p.slide === page);
           if (!pics.length) return { ok: false, text: `No picture found in ${s.name}${/\.pptx$/i.test(s.name) ? ` on slide ${page}` : ''}.` };
           const n = Math.min(pics.length, Math.max(1, Math.floor(Number(a.picture) || 1)));
           return { ok: true, text: `Picture ${n} of ${pics.length} is shown in the next message.`, image: part(pics[n - 1].mime, pics[n - 1].bytes) };
+        },
+      },
+    ],
+    [
+      'source_clip',
+      {
+        def: fn(
+          'source_clip',
+          'Crop a flowchart, diagram, table, formula or region from a selected PDF page or image source and save it as a PNG link to show in your reply. Use for vector/shape-drawn diagrams on PDF slides that were not extracted as standalone images. Call source_view_page first to locate the region.',
+          {
+            name: { type: 'string', description: 'The source as listed' },
+            page: { type: 'number', description: 'PDF page number, from 1 (default 1; ignored for image sources)' },
+            box: {
+              type: 'array',
+              items: { type: 'number' },
+              description: 'Region to crop as [x1, y1, x2, y2] in 0..1000 normalized coordinates (left, top, right, bottom). Omit to clip the full page or image.',
+            },
+            label: { type: 'string', description: 'Short label for the saved PNG' },
+          },
+          ['name'],
+        ),
+        approvalKey: () => null,
+        parallel: true,
+        run: async (a) => {
+          const docs = readable(id);
+          const s = docs.find((x) => x.name === String(a.name));
+          if (!s) return { ok: false, text: `No selected source "${String(a.name)}". Sources: ${docs.map((x) => x.name).join(', ') || 'none'}` };
+          if (s.mime !== 'application/pdf' && !s.mime.startsWith('image/')) {
+            if (OFFICE_EXT.test(s.name)) {
+              return { ok: false, text: `${s.name} cannot be page-clipped directly: use any "Pictures here:" links from passages, or export slides to PDF to clip shape-drawn diagrams.` };
+            }
+            return { ok: false, text: `${s.name} is not a PDF or image source.` };
+          }
+          let page = 1;
+          if (s.mime === 'application/pdf') {
+            const rawPage =
+              a.page === undefined || a.page === null
+                ? 1
+                : typeof a.page === 'number'
+                  ? a.page
+                  : typeof a.page === 'string' && a.page.trim()
+                    ? Number(a.page)
+                    : NaN;
+            if (!Number.isInteger(rawPage) || rawPage < 1) {
+              return { ok: false, text: 'page must be a whole number starting from 1.' };
+            }
+            page = rawPage;
+            const pages = (await pageStarts(s.id))?.length ?? 0;
+            if (page > pages) return { ok: false, text: `${s.name} has ${pages} pages.` };
+          }
+          const parsed = parseClipBox(a.box);
+          if (!parsed.ok) return { ok: false, text: parsed.error };
+          try {
+            const clipped = await clipSourceRegion(s, page, parsed.box, typeof a.label === 'string' ? a.label : undefined);
+            const canSee = vision();
+            const verify = canSee ? '\nThe clipped image is shown next: verify no label or arrow was cut off, and call source_clip again with an adjusted box if needed.' : '';
+            return {
+              ok: true,
+              shot: clipped.id,
+              text: `Saved clip (${clipped.width}x${clipped.height} px from ${clipped.fullWidth}x${clipped.fullHeight} px): ${clipped.url}\nShow it in your answer on its own line as ![short description](${clipped.url})${verify}`,
+              ...(canSee && { image: part('image/png', clipped.png) }),
+            };
+          } catch (err) {
+            return { ok: false, text: err instanceof Error ? err.message : String(err) };
+          }
         },
       },
     ],

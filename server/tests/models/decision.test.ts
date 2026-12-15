@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 
 // Isolated data dir; must be set before db.ts is loaded.
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
-const { HIDDEN_CODE, NEED_ASK, NEEDS, choose, decideAuto, decisionAnswers, decisionRequest, effortOfScore, passagesAnswer, riskyCommand, scriptsRun, secretIn, setDecisionChoice } = await import('../../src/models/decision.ts');
+const { HIDDEN_CODE, NEED_ASK, NEEDS, asksForSubagents, choose, decideAuto, decisionAnswers, decisionRequest, effortOfScore, passagesAnswer, riskyCommand, scriptsRun, secretIn, setDecisionChoice } = await import('../../src/models/decision.ts');
 const { db, run } = await import('../../src/core/db.ts');
 after(() => {
   db.close();
@@ -158,4 +158,38 @@ test('decision: a command that hides what it runs is always risky; ordinary flag
     assert.match(yes, HIDDEN_CODE, yes);
   for (const no of ['node -e "console.log(1)"', 'powershell -ExecutionPolicy Bypass -File build.ps1', 'grep -e foo src', 'npm test', 'git diff --exit-code'])
     assert.doesNotMatch(no, HIDDEN_CODE, no);
+});
+
+test('decision: local conversation skips cloud decision model but still uses a local decision model', async (t) => {
+  run("INSERT INTO conversations (id, title, provider_id, created_at, updated_at) VALUES ('conv-local', 'Local', 'llamacpp', 0, 0)");
+  run("INSERT INTO conversations (id, title, provider_id, created_at, updated_at) VALUES ('conv-cloud', 'Cloud', '9router', 0, 0)");
+  run("INSERT OR REPLACE INTO providers (id, name, kind, base_url, api_key, location, category) VALUES ('ollama-dec', 'Ollama', 'openai', 'http://127.0.0.1:11434/v1', '', 'local', 'local')");
+
+  const localConv = { id: 'conv-local', provider_id: 'llamacpp', notebook_id: null } as never;
+  const cloudConv = { id: 'conv-cloud', provider_id: '9router', notebook_id: null } as never;
+
+  let answers: object = { need: { choice: 'code' }, hard: { score: 2 }, covers: { noul: 0.9 }, use: { noul: 0.9 }, risky: { noul: 0.9 } };
+  const f = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ answers })));
+
+  // 1. Cloud decision model is skipped completely on local conversations, while still used on cloud conversations
+  run("UPDATE providers SET location = 'cloud' WHERE id = '9router'");
+  setDecisionChoice(c);
+  t.after(() => setDecisionChoice(null));
+
+  assert.deepEqual(await decideAuto('secret local code', localConv, AbortSignal.timeout(1000)), { need: null, effort: null });
+  assert.equal(await passagesAnswer('secret question', 'secret passage', localConv, AbortSignal.timeout(1000)), null);
+  assert.equal(await asksForSubagents('use subagents for this', localConv, AbortSignal.timeout(1000)), null);
+  assert.equal(await riskyCommand('rm -rf temp', localConv, AbortSignal.timeout(1000)), false);
+  assert.equal(f.mock.callCount(), 0);
+
+  assert.deepEqual(await decideAuto('fix bug', cloudConv, AbortSignal.timeout(1000)), { need: 'code', effort: 'medium' });
+  assert.equal(f.mock.callCount(), 1);
+
+  // 2. Local decision model continues to work normally for local conversations
+  setDecisionChoice({ providerId: 'ollama-dec', model: 'jev-local' });
+  assert.deepEqual(await decideAuto('secret local code', localConv, AbortSignal.timeout(1000)), { need: 'code', effort: 'medium' });
+  assert.equal(await passagesAnswer('secret question', 'secret passage', localConv, AbortSignal.timeout(1000)), true);
+  assert.equal(await asksForSubagents('use subagents for this', localConv, AbortSignal.timeout(1000)), true);
+  assert.equal(await riskyCommand('rm -rf temp', localConv, AbortSignal.timeout(1000)), true);
+  assert.equal(f.mock.callCount(), 5);
 });

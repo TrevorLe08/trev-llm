@@ -75,29 +75,29 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 | | |
 |---|---|
 | 📚 **Notebooks** | Không gian học kiểu NotebookLM: tối đa 300 nguồn (PDF, Word, PowerPoint, Excel, text, ảnh), trả lời có trích dẫn số trang được đối chiếu với đoạn nguồn, tìm theo từ khóa và theo nghĩa, tóm tắt cả cuốn sách, tìm nguồn mới trên web hoặc trong cơ sở dữ liệu học thuật |
-| 🔎 **Sách scan** | PDF scan được đọc bằng OCR ngay trên máy (Tesseract), nhiều trang cùng lúc, không tốn token |
+| 🔎 **Sách scan & slide** | PDF scan được đọc cục bộ bằng Tesseract native không tốn token, kèm role **Vision OCR** tuỳ chọn cho trang mờ/chữ viết tay và `source_clip` cắt/hiển thị sơ đồ, slide vẽ bằng shape ngay trong chat |
 | 🧠 **Studio** | Study guide (kèm tóm tắt, ý chính, FAQ và bảng), flashcard, quiz (có chế độ Extend viết bài tập mới), sơ đồ tư duy, infographic (11 style, từ gọn tới chi tiết), slide (10 kiểu, Presenter hoặc Detailed, trình chiếu toàn màn hình, sửa riêng từng slide), podcast, cùng bảng so sánh và báo cáo nghiên cứu trên nhiều nguồn |
 | 🎬 **Video** | Video giảng giải có thuyết minh, xuất MP4: slide theo 10 kiểu kèm ảnh minh hoạ, một người đọc, từ Brief (~1 phút) tới Long (~9 phút), các slide chuyển cảnh mờ dần sang nhau; ffmpeg ghép ngay trên máy trong vài giây |
 | 🎧 **Podcast** | Sáu dạng (deep dive, tóm tắt nhanh, phê bình, tranh luận, talk show, bài giảng) với 1–4 giọng, từ ngắn tới dài, đọc bằng giọng Edge miễn phí hoặc giọng Gemini, OpenAI; trình phát có sóng âm và kịch bản bên cạnh |
-| 🤖 **Agent** | Làm việc nhiều bước trong các project cục bộ nhiều thư mục (đọc, sửa file, chạy lệnh và dev server ở nền, dùng tab Terminal tương tác ngay trong app, chạy thử phần mềm desktop, đọc và lướt web, xem lại mọi thay đổi dạng diff, Undo cả lượt, một bước hay từng file, làm trong git worktree rồi commit, push hay mở PR), trên các notebook (ghi chú, kế hoạch học, mục Studio) hoặc ngay trong app, có mức duyệt, trình duyệt xem trực tiếp, trích dẫn notebook bấm được, subagent chạy bằng model của lượt hoặc model bạn chỉ định, và **Ultracode** dùng worker subagent song song |
+| 🤖 **Agent** | Làm việc nhiều bước trong các project cục bộ nhiều thư mục (đọc, sửa nhiều chỗ một lúc, xoá và di chuyển file; chạy lệnh và dev server ở nền với ID `bg<N>` giữ nguyên qua lần mở lại; dùng tab Terminal tương tác ngay trong app; chạy thử phần mềm desktop; đọc và lướt web; xem lại diff và Undo cả lượt, một bước hay từng file; commit, push hoặc mở PR ngay trên repo git thường lẫn worktree; chạy `.trev/hooks.json` kèm xác nhận tin cậy SHA-256), trên các notebook hoặc ngay trong app, có chế độ 2 pha **Plan → Execute** (`Agent · Plan`), mức duyệt, subagent giữ được lượt nối tiếp qua SQLite, và **Ultracode** dùng worker song song |
 | 🗂️ **Trevs** | Project có hướng dẫn và file nguồn riêng, nơi AI tạo file Word, Excel, PowerPoint, PDF, slide HTML và web app nhỏ; file có phiên bản, mở cạnh chat và sửa được ngay tại chỗ (văn bản, ô, slide) hoặc nhờ AI |
 | 🧩 **Giao diện thông minh** | Biểu đồ, máy tính, checklist, mốc thời gian, so sánh, form, bộ flashcard và quiz theo cấp độ, vẽ ngay trong chat |
 | 🖼️ **Tạo ảnh** | AI vẽ và sửa ảnh trong chat, Trev và Agent |
 | 🔌 **Mọi loại model** | Provider OpenAI-compatible, Anthropic-compatible (Messages API, có prompt caching) và Google SDK (Gemini); llama.cpp do app tự bật; Auto chọn model cho từng tin nhắn |
 | 📝 **Ghi chú** | Trình soạn ghi chú trong notebook: menu `/`, phím tắt Markdown, thanh công cụ khi bôi đen, trích dẫn dạng nhãn bấm mở đoạn nguồn, chế độ xem Markdown gốc và tự lưu |
-| 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local, Cloud hay Paid, chế độ Local only chặn cloud, khóa app tùy chọn, và dòng dưới ô chat cho biết tin nhắn đi đâu |
+| 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local, Cloud hay Paid, chế độ **Local only** chặn cloud, chat bằng model local tự động giữ các tác vụ phụ (`Title`, `Decision`, viết commit, rerank) ở local, kèm khoá app tuỳ chọn và dòng dưới ô chat báo nơi gửi tin nhắn |
 | 💸 **Chi phí và giới hạn** | Mọi lần gọi model kèm token, tỉ lệ prompt-cache hit, tiền tiết kiệm ước tính và chi phí, biểu đồ theo thời gian, tách theo model, provider, việc hay chế độ chat; chỉ báo độ ấm cache trực tiếp trên lượt chạy và subagent; giá gõ thẳng trong bảng Models; API key trả phí có hạn mức token mỗi ngày, giới hạn cho agent, hỏi trước prompt lớn và chặn vòng lặp |
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; kèm bé mèo chuối động tuỳ chọn ngồi trên thanh chat; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình, bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới ở 1.7.0
+## Có gì mới ở 1.8.0
 
-- **Terminal tương tác & chạy thử app desktop (Agent):** thêm tab **Terminal** (PTY) ngay trong panel Agent (mở nhiều tab ngay trong thư mục dự án, **Copy output**, **+ New terminal**), cùng tool `app_smoke_run` mở nhanh phần mềm desktop hoặc game, ghi stdout/stderr và ảnh chụp màn hình tuỳ chọn để kiểm tra app lên ổn không crash rồi đóng gọn (qua bước duyệt lệnh).
-- **Harness cho Agent cloud & giữ ấm prefix cache:** giữ nguyên mức suy luận (effort) trên model cloud (kể cả `thinking_levels` của 9Router và `reasoning_effort` của cổng tuỳ chỉnh, kèm cảnh báo `loweredEffort`), mở rộng ngưỡng đọc/output/context cho cloud, cho phép agent cloud kết thúc thẳng bằng văn bản thuần, giữ prefix prompt/lịch sử ổn định qua từng bước, và tự bỏ tool notebook ở lượt code theo folder khi tắt **My notebooks**.
-- **Hiển thị prompt cache & độ ấm cache (agent chính + subagent):** hiện tỉ lệ input lấy từ cache, số tiền tiết kiệm ước tính và huy hiệu độ ấm trung thực theo từng provider (đếm ngược chính xác 5:00 trên Anthropic; ước lượng *Warm / Cooling / Likely cold* với các cổng cloud ngầm định như OpenAI, Gemini, 9Router; ẩn trên llama.cpp) ở câu trả lời, panel **Info** và các tab **Cost**, **Subagents** của Agent.
-- **Cải tiến Studio slide & video thuyết minh:** sửa lỗi cắt/trùng viền `.hl` và bố cục Quiz / VS / Callout; cập nhật prompt đọc thuyết minh để tránh AI phiên âm tiếng Việt kiểu thô ("pê hít", "ô một"...), thêm bộ chuẩn hoá ký hiệu đọc TTS và fallback căn nhịp MP3; chia phụ đề cân đối hơn (`splitBalanced`), bám dấu câu, đồng bộ `requestAnimationFrame` và nâng thanh phụ đề lên trên chân slide.
-- **Đổi provider cùng nhóm Cloud & cải thiện UX subagent:** cho phép đổi qua lại giữa các provider **Cloud ↔ Cloud** giữa cuộc chat (ví dụ API trả phí sang cổng cloud rẻ/miễn phí) trong khi vẫn chặn trộn **Local ↔ Cloud**; thiết kế lại bộ chọn model subagent với ID gắn tiền tố provider để tránh trùng tên; đóng/xoá terminal và subagent cũ hoặc lỗi; gộp `todo_write` nhiều danh sách kèm lý do khi huỷ; làm gọn thông báo `sub_agent_wait`.
-- **Riêng tư, giao diện & sửa lỗi:** thêm nút **Don't ask again** khi gửi file lên model cloud (bật lại trong **Settings → Privacy**); thu nhỏ con trỏ mèo chuối và thống nhất animation chờ (`SquareDots` / `PulsatingDots`); sửa lỗi thiếu cột `icon` trong tool MCP và tràn hộp thoại; menu lệnh `/` chỉ bật ở đầu ô nhập; tin nhắn thông báo gọn hơn và bỏ mặc định ép trả lời tiếng Việt.
+- **Chế độ 2 pha Plan → Execute & bỏ qua khi trùng model (Agent):** tách pha lập kế hoạch (`Agent · Plan`) khỏi pha thực thi (`execute_plan` / `enter_plan_mode`), nhưng chạy thẳng một mạch nếu **Agent · Plan** đang chọn cùng model với khung chat để giữ nguyên prefix cache.
+- **Thao tác file mở rộng, tab Git trên repo thường & hook dự án (Agent):** thêm sửa nhiều đoạn nguyên tử (`ws_edit.edits`), xoá file (`ws_delete`), di chuyển/đổi tên (`ws_move`), mở tab **Git** cho cả repo git thường (không chỉ worktree), và hỗ trợ `.trev/hooks.json` (`PreToolUse`, `PostToolUse`, `PreFinish`) kèm bước hỏi tin cậy bằng mã băm SHA-256.
+- **Lưu trạng thái vào SQLite & dọn dẹp trong Storage:** lưu phiên nối tiếp của subagent (`subagent_sessions`), tác vụ nghiên cứu web (`web_research_jobs`) và bộ đếm `bg<N>` qua các lần khởi động lại app; thêm mục tuỳ chọn trong **Settings → Storage** để xem dung lượng và dọn khi cần (không bao giờ lưu API key vào SQLite).
+- **Bảo vệ quyền riêng tư khi chat bằng model Local:** tự động chặn các tác vụ phụ như **Decision**, **Title**, gợi ý commit Git, rerank tìm kiếm hay mặc định cloud của `Agent · Plan` / `Subagents` gọi ra model cloud khi cuộc trò chuyện đang chạy ở local.
+- **Role Vision OCR, Tesseract native & cắt slide `source_clip`:** thêm role **Vision OCR** trong **Manage → Models** để đọc trang scan/chữ viết tay khó, tích hợp Tesseract native gọn hơn và tool `source_clip` trích xuất hình ảnh/sơ đồ từ slide hiển thị thẳng vào chat.
+- **Chỉnh ngưỡng tự compact, bảo vệ search & tương thích cổng API:** cho phép chỉnh ngưỡng auto-compact (10%–90%), chặn agent search quét nhầm vào `node_modules`, thêm `providerCapabilities` cùng fallback `tool_choice: "auto"` cho một số gateway OpenAI khó tính, và cải thiện ước tính chi phí Studio.
 
 ## Công nghệ
 
@@ -326,8 +326,9 @@ Không đưa lên git: `server/data/` (dữ liệu của app, có cả API key: 
 - [x] Agent trên folder, notebook và trong app
 - [x] Gọi thẳng API riêng của Claude và Gemini
 - [x] Video bài giảng có thuyết minh, xuất ra MP4
-- [ ] Đọc lại trang OCR khó bằng model có thị giác
-- [ ] OCR nhanh hơn (Tesseract cài trên máy hoặc chạy trên GPU)
+- [x] Đọc lại trang OCR khó bằng model có thị giác
+- [x] OCR nhanh hơn (ưu tiên Tesseract cài trên máy qua Settings → Storage, tự fallback về WASM)
+- [x] Mở rộng OCR cho PDF scan trong chat thường và Trev
 - [x] App desktop có bộ cài (Tauri)
 
 ## Đóng góp

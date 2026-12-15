@@ -181,7 +181,12 @@ function Link({ node: _node, href, ...props }: ComponentProps<'a'> & ExtraProps)
 function Img({ node: _node, src, alt }: ComponentProps<'img'> & ExtraProps) {
   const [allowed, setAllowed] = useState(false);
   if (typeof src !== 'string') return null;
-  if (allowed || isOwnImage(src)) return <ZoomImage src={src} alt={alt} className="max-h-96 rounded-lg" />;
+  if (allowed || isOwnImage(src))
+    return (
+      <span className="my-3 flex justify-center">
+        <ZoomImage src={src} alt={alt} className="max-h-96 rounded-lg" />
+      </span>
+    );
   return (
     <button
       type="button"

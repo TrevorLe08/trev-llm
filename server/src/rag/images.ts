@@ -118,6 +118,33 @@ export function picturesIn(id: string, start: number, length: number) {
 
 export const hasPictures = (id: string) => !!get('SELECT 1 FROM source_images WHERE attachment_id = ?', id);
 
+export interface SourcePicture {
+  id: string;
+  source_id: string;
+  source_name: string;
+  page: number | null;
+  width: number;
+  height: number;
+  mime: string;
+}
+
+/** Lists extracted pictures belonging to the given source attachments, ordered by source and page. */
+export function sourcePicturesOf(attachmentIds: string[], limit = 30): SourcePicture[] {
+  if (!attachmentIds.length) return [];
+  const placeholders = attachmentIds.map(() => '?').join(',');
+  return all<SourcePicture>(
+    `SELECT si.image_id AS id, si.attachment_id AS source_id, a.name AS source_name, si.page, si.width, si.height, img.mime
+     FROM source_images si
+     JOIN attachments a ON a.id = si.attachment_id
+     JOIN attachments img ON img.id = si.image_id
+     WHERE si.attachment_id IN (${placeholders})
+     ORDER BY a.name COLLATE NOCASE, COALESCE(si.page, 0), si.rowid
+     LIMIT ?`,
+    ...attachmentIds,
+    Math.max(1, Math.floor(limit)),
+  );
+}
+
 // Model-facing, after a passage: the links of its pictures.
 export function pictureNote(id: string, start: number, length: number) {
   const links = picturesIn(id, start, length).slice(0, MAX_NOTED).map((p) => `/api/uploads/${p.id}`);

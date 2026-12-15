@@ -8,7 +8,7 @@ import { after, test } from 'node:test';
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 const { db } = await import('../../src/core/db.ts');
 const { agentTools, readOnlyGit } = await import('../../src/agent/tools.ts');
-const { branchSlug, createWorktrees, dropWorktrees, githubOf, withWorktrees, worktreeStatus, commitAll, push, squashInto, sweepWorktrees, repoOf, WORKTREES_DIR } = await import('../../src/agent/worktree.ts');
+const { branchSlug, createWorktrees, dropWorktrees, diffFor, githubOf, repoTargets, withWorktrees, worktreeStatus, commitAll, push, squashInto, sweepWorktrees, repoOf, WORKTREES_DIR } = await import('../../src/agent/worktree.ts');
 const repo = mkdtempSync(path.join(tmpdir(), 'webgenai-wt-'));
 after(() => {
   db.close();
@@ -197,4 +197,30 @@ test('worktreeStatus and copyIncluded handle Vietnamese / non-ASCII filenames cl
   assert.deepEqual(s.files.map((f) => f.path), ['báo cáo.md']);
   assert.equal(s.added, 2);
   await dropWorktrees([w], 'vn');
+});
+
+test('repoTargets and worktreeStatus work for normal non-worktree git repositories', async () => {
+  const r = freshRepo();
+  mkdirSync(path.join(r, 'app'), { recursive: true });
+  writeFileSync(path.join(r, 'app', 'a.txt'), 'one\ntwo\nthree\n');
+  writeFileSync(path.join(r, 'new.txt'), 'brand new\n');
+
+  const targets = await repoTargets([path.join(r, 'app')]);
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0].kind, 'repo');
+
+  const s = await worktreeStatus(targets[0]);
+  assert.ok(!('missing' in s));
+  assert.equal(s.kind, 'repo');
+  assert.equal(s.detached, false);
+  assert.equal(s.local, false);
+  assert.deepEqual(s.files.map((f) => f.path), ['app/a.txt', 'new.txt']);
+  assert.equal(s.uncommitted, 2);
+  assert.match(await diffFor(targets[0]), /new\.txt/);
+
+  await commitAll(targets[0], 'commit normal repo change');
+  const afterCommit = await worktreeStatus(targets[0]);
+  assert.ok(!('missing' in afterCommit));
+  assert.equal(afterCommit.uncommitted, 0);
+  assert.equal(afterCommit.files.length, 0);
 });

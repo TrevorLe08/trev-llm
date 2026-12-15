@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ChevronRight, Pencil, X } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Pencil, X } from 'lucide-react';
 import { folderIconUrl } from '@/lib/file-icons.ts';
 import { removeProjectFile, removeProjectFolder, renameProjectFile, renameProjectFolder } from '@/state/projects.ts';
 import type { ProjectView } from '@/types.ts';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { fmtTokens } from '@/components/chat/ContextUsage.tsx';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
@@ -113,7 +114,28 @@ function Contents({ projectId, onOpen, readOnly, dir, depth }: Props & { dir: Di
             }}
             onRemove={() => void removeProjectFile(projectId, f.id)}
           >
-            {f.mime.startsWith('image/') ? 'image' : fmtTokens(f.tokens)}
+            {f.ocr?.status === 'queued' || f.ocr?.status === 'running' ? (
+              <span className="inline-flex items-center gap-1" title="Reading scanned PDF">
+                <Spinner kind="make" className="size-3" /> {f.ocr.done}/{f.ocr.total}
+              </span>
+            ) : f.ocr?.vision?.status === 'running' ? (
+              <span className="inline-flex items-center gap-1" title="Re-reading poor pages with vision">
+                <Spinner kind="make" className="size-3" /> {f.ocr.vision.done}/{f.ocr.vision.total}
+              </span>
+            ) : f.ocr?.status === 'error' || f.ocr?.vision?.status === 'error' ? (
+              <span className="text-destructive" title={f.ocr.error ?? f.ocr.vision?.error ?? 'OCR error'}>
+                OCR failed
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1">
+                {f.ocr?.status === 'done' && f.ocr.low > 0 && (
+                  <span title={`${f.ocr.low} ${f.ocr.low === 1 ? 'page was' : 'pages were'} read poorly (open to re-read with vision)`}>
+                    <AlertTriangle className="size-3 text-amber-500" />
+                  </span>
+                )}
+                {f.mime.startsWith('image/') ? 'image' : fmtTokens(f.tokens)}
+              </span>
+            )}
           </Trailing>
         </li>
       ))}

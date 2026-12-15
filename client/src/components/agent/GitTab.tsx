@@ -20,7 +20,7 @@ export default function GitTab({ conversationId, busy, multi }: { conversationId
   const { data, isPending } = useQuery({ queryKey: key, queryFn: () => api<{ worktrees: WorktreeStatus[] }>(`/conversations/${conversationId}/git`), refetchInterval: busy ? 5000 : false });
   const refresh = () => queryClient.invalidateQueries({ queryKey: key });
   if (isPending) return <Spinner className="mx-auto mt-8 size-5" />;
-  if (!data?.worktrees.length) return <p className="py-12 text-center text-muted-foreground">This run has no worktree.</p>;
+  if (!data?.worktrees.length) return <p className="py-12 text-center text-muted-foreground">No git repository in this run&apos;s folders.</p>;
   return (
     <div className="space-y-4">
       {data.worktrees.map((w, i) => (
@@ -71,19 +71,22 @@ function Worktree({ conversationId, root, w, busy, multi, onDone }: { conversati
     if (rel !== null) setParams((q) => (q.set('file', multi ? `${rootName}/${rel}` : rel), q), { replace: true });
   };
   const pushed = w.unpushed === 0;
+  const isRepo = w.kind === 'repo';
+  const defaultBase = w.base ? w.base.replace(/^origin\//, '') : '';
+  const canPush = !w.detached && !pushed && (isRepo ? (w.unpushed !== null ? w.unpushed > 0 : w.commits > 0) : w.commits > 0);
+  const canPr = !w.detached && w.github && w.commits > 0 && (!isRepo || (!!defaultBase && w.branch !== defaultBase));
   return (
     <section className="space-y-3" aria-label={`Branch ${w.branch}`}>
       <div className="rounded-lg border bg-background px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2" title={w.path}>
           <GitBranch className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate font-mono text-[13px] font-medium">{w.branch}</span>
+          <span className="truncate font-mono text-[13px] font-medium">{w.detached ? `detached at ${w.branch}` : w.branch}</span>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
-          from <span className="font-mono">{w.base}</span>
-          {' · '}
-          {w.commits} commit{w.commits === 1 ? '' : 's'}
+          {isRepo ? `working tree${w.base ? ` · tracking ${w.base}` : ''}` : <>from <span className="font-mono">{w.base}</span></>}
+          {(!isRepo || w.commits > 0) && ` · ${w.commits} commit${w.commits === 1 ? '' : 's'}`}
           {w.uncommitted > 0 && ` · ${w.uncommitted} not committed`}
-          {w.unpushed === null ? ' · not pushed' : w.unpushed > 0 ? ` · ${w.unpushed} not pushed` : ' · pushed'}
+          {w.unpushed === null ? (isRepo ? ' · no upstream' : ' · not pushed') : w.unpushed > 0 ? ` · ${w.unpushed} not pushed` : ' · pushed'}
         </p>
         <p className="mt-1.5 text-sm tabular-nums">
           <span className="text-green-600 dark:text-green-400">+{fmt(w.added)}</span> <span className="text-red-600 dark:text-red-400">−{fmt(w.removed)}</span>
@@ -109,17 +112,17 @@ function Worktree({ conversationId, root, w, busy, multi, onDone }: { conversati
       ) : (
         <div className="flex flex-wrap gap-2">
           {w.uncommitted > 0 && (
-            <Button variant="outline" size="sm" disabled={!!doing || busy} onClick={() => void start('commit')} title={busy ? 'Wait for the run to finish' : 'Commit every change in the worktree'}>
+            <Button variant="outline" size="sm" disabled={!!doing || busy} onClick={() => void start('commit')} title={busy ? 'Wait for the run to finish' : isRepo ? 'Commit all working tree changes' : 'Commit every change in the worktree'}>
               {doing === 'message' ? <Spinner className="size-4" /> : <GitCommitHorizontal />} Commit
             </Button>
           )}
           {/* a branch not pushed yet, all committed: one commit on top of its base, which moves to it */}
-          {w.commits > 0 && w.local && w.unpushed === null && w.uncommitted === 0 && (
+          {!isRepo && w.commits > 0 && w.local && w.unpushed === null && w.uncommitted === 0 && (
             <Button variant="outline" size="sm" disabled={!!doing || busy} onClick={() => void start('squash')} title={`Rebase on ${w.base}, make the commits one, and move ${w.base} to it`}>
               {doing === 'message' && box === 'squash' ? <Spinner className="size-4" /> : <GitMerge />} Squash into {w.base}
             </Button>
           )}
-          {w.commits > 0 && !pushed && (
+          {canPush && (
             <Button variant="outline" size="sm" disabled={!!doing} onClick={() => void pushIt()} title={`git push -u origin ${w.branch}`}>
               {doing === 'push' ? <Spinner className="size-4" /> : <Upload />} Push
             </Button>
@@ -131,16 +134,15 @@ function Worktree({ conversationId, root, w, busy, multi, onDone }: { conversati
               </a>
             </Button>
           ) : (
-            w.github &&
-            w.commits > 0 && (
-              <Button size="sm" disabled={!!doing} onClick={() => void pr()} title={w.gh ? `gh pr create into ${w.base}` : "GitHub CLI is not signed in: pushes, then opens GitHub's page for the pull request"}>
+            canPr && (
+              <Button size="sm" disabled={!!doing} onClick={() => void pr()} title={w.gh ? `gh pr create into ${defaultBase}` : "GitHub CLI is not signed in: pushes, then opens GitHub's page for the pull request"}>
                 {doing === 'pr' ? <Spinner className="size-4" /> : <GitPullRequest />} Create PR
               </Button>
             )
           )}
         </div>
       )}
-      {w.github && !w.gh && !w.pr && w.commits > 0 && <p className="text-xs text-muted-foreground">GitHub CLI unavailable: Create PR opens the page on GitHub.</p>}
+      {w.github && !w.gh && !w.pr && canPr && <p className="text-xs text-muted-foreground">GitHub CLI unavailable: Create PR opens the page on GitHub.</p>}
 
       {w.files.length > 0 && (
         <ul className="divide-y rounded-lg border bg-background" aria-label="Changed files">

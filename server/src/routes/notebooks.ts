@@ -23,27 +23,20 @@ import { choiceProvider } from '../models/endpoint.ts';
 import { getProvider } from '../models/providers.ts';
 import { embedAllSources, embedChoice, notebookEmbedStatus } from '../rag/embed.ts';
 import { picturesIn, startImages } from '../rag/images.ts';
-import { attachmentIdsOf, dropUnusedAttachments, flushDeleted } from '../chat/store.ts';
+import { resolveOcrTarget, startVisionOcr, stopVisionOcr } from '../rag/ocr-vision.ts';
+import { attachmentIdsOf, contentUploadIdsOf, dropUnusedAttachments, flushDeleted, shotIdsOf } from '../chat/store.ts';
 import { fetchSource, paperSource } from '../chat/web-sources.ts';
 import { academicEmail, SEARCH_KINDS, searchLinks } from '../tools/search.ts';
 import { dropWebResearch, normalUrl, runs, sameRuns, startWebResearch, suggestSearches, thin, webResearchOf } from '../chat/web-research.ts';
-import { ingest } from './uploads.ts';
+import { ingest, ocrStatusMap } from './uploads.ts';
 
 export const notebooks = Router();
 
 // The notebook page: the notebook and its sources.
 function view(id: string) {
   const notebook = getNotebook(id);
-  const jobs = new Map(
-    all<{ attachment_id: string; status: string; error: string | null; pages: string; done: number; low: number }>(
-      `SELECT j.attachment_id, j.status, j.error, j.pages,
-         (SELECT count(*) FROM ocr_pages p WHERE p.attachment_id = j.attachment_id) AS done,
-         (SELECT count(*) FROM ocr_pages p WHERE p.attachment_id = j.attachment_id AND p.confidence < 60) AS low
-       FROM ocr_jobs j WHERE j.attachment_id IN (SELECT attachment_id FROM notebook_sources WHERE notebook_id = ?)`,
-      id,
-    ).map((j) => [j.attachment_id, { status: j.status, error: j.error, done: j.done, total: (JSON.parse(j.pages) as number[]).length, low: j.low }]),
-  );
   const list = notebookSources(id);
+  const jobs = ocrStatusMap(list.map((s) => s.id));
   const summaries = summaryStates(id, list);
   const sources = list.map((s) => ({ id: s.id, name: s.name, mime: s.mime, size: s.size, selected: !!s.selected, note: !!s.note, ...meta(s.meta_json), tokens: sourceTokens(s.id, s.text ?? ''), ocr: jobs.get(s.id), summary: summaries.get(s.id) }));
   return { notebook, sources };
@@ -181,7 +174,7 @@ const PaperPick = z.object({
   abstract: z.string().max(20_000).default(''),
   citations: z.number().int().nullable().default(null),
 });
-const WebPick = z.object({ url: Url, title: z.string().trim().max(300).default(''), engine: z.string().trim().max(200).default(''), paper: PaperPick.optional() });
+const WebPick = z.object({ url: Url, title: z.string().trim().max(300).default(''), engine: z.string().trim().max(200).default(''), content: z.string().max(20_000).optional(), paper: PaperPick.optional() });
 notebooks.post('/:id/web/import', async (req, res) => {
   webAllowed();
   const n = getNotebook(req.params.id);
@@ -218,9 +211,30 @@ export async function importWebPages(notebookId: string, items: WebItem[], signa
     if (again) failed.push({ url: it.url, error: 'already a source of this notebook' });
     return !again;
   });
+  const contentSource = (it: (typeof items)[number]) => {
+    let host = 'page';
+    try {
+      host = new URL(it.url).hostname;
+    } catch {
+      /* keep fallback */
+    }
+    const safe = it.title.replace(/[\\/:*?"<>|\s]+/g, ' ').trim().slice(0, 80).trim() || host;
+    return { url: it.url, name: `${safe}.md`, mime: 'text/plain' as const, data: Buffer.from(it.content!, 'utf8'), abstractOnly: false };
+  };
   // read four at a time; added one by one (names are checked against those taken)
-  const read = (it: (typeof items)[number]) =>
-    it.paper ? paperSource(it.paper, academicEmail(), signal) : fetchSource(it.url, it.title, signal).then((p) => ({ ...p, abstractOnly: false }));
+  const read = async (it: (typeof items)[number]) => {
+    if (it.paper) return paperSource(it.paper, academicEmail(), signal);
+    try {
+      const got = await fetchSource(it.url, it.title, signal);
+      if (got.mime !== 'application/pdf' && thin(got.data.toString('utf8')) && it.content && !thin(it.content)) {
+        return contentSource(it);
+      }
+      return { ...got, abstractOnly: false };
+    } catch (err) {
+      if (signal.aborted || !it.content || thin(it.content)) throw err;
+      return contentSource(it);
+    }
+  };
   const pages: PromiseSettledResult<Awaited<ReturnType<typeof read>>>[] = [];
   for (let i = 0; i < todo.length; i += 4) pages.push(...(await Promise.allSettled(todo.slice(i, i + 4).map(read))));
   // the notebook's files and pages, and those added now: a page with the text of one is not added again
@@ -318,9 +332,23 @@ notebooks.post('/:id/notes/:attachmentId/history/:version/restore', (req, res) =
 // Removes a source; its file goes too unless a chat, a project or another notebook still uses it.
 notebooks.delete('/:id/sources/:attachmentId', (req, res) => {
   const n = getNotebook(req.params.id);
+  stopVisionOcr(req.params.attachmentId);
   run('DELETE FROM notebook_sources WHERE notebook_id = ? AND attachment_id = ?', n.id, req.params.attachmentId);
   dropUnusedAttachments([req.params.attachmentId]);
   touch(n.id);
+  res.json(view(n.id));
+});
+
+// Re-reads low-confidence (or specified) pages of a scanned source using the Vision OCR role (or chat model).
+notebooks.post('/:id/sources/:attachmentId/ocr-vision', async (req, res) => {
+  const n = getNotebook(req.params.id);
+  const s = notebookSources(n.id).find((x) => x.id === req.params.attachmentId);
+  if (!s) throw new HttpError(404, 'Source not found');
+  const { providerId, model, pages } = z
+    .object({ providerId: z.string().optional(), model: z.string().min(1).optional(), pages: z.array(z.number().int().min(1)).max(50).optional() })
+    .parse(req.body ?? {});
+  const target = resolveOcrTarget({ providerId, model });
+  await startVisionOcr(s.id, target.provider, target.model, { notebookId: n.id, pages });
   res.json(view(n.id));
 });
 
@@ -690,11 +718,15 @@ notebooks.delete('/:id/studio/:outputId', (req, res) => {
 notebooks.delete('/:id', (req, res) => {
   const n = getNotebook(req.params.id);
   dropWebResearch(n.id);
+  for (const s of notebookSources(n.id)) stopVisionOcr(s.id);
   for (const o of studioOutputs(n.id)) stopStudio(o.id), dropAudio(o.id), dropPictures(o.id);
   for (const { id } of all<{ id: string }>('SELECT id FROM conversations WHERE notebook_id = ?', n.id)) activeJob(id)?.ac.abort();
+  const msgs = all<{ attachments_json: string; steps_json: string | null; content: string }>('SELECT m.attachments_json, m.steps_json, m.content FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.notebook_id = ?', n.id);
   const files = [
     ...notebookSources(n.id).map((s) => s.id),
-    ...attachmentIdsOf(all('SELECT m.attachments_json FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.notebook_id = ?', n.id)),
+    ...attachmentIdsOf(msgs),
+    ...shotIdsOf(msgs),
+    ...contentUploadIdsOf(msgs),
   ];
   tx(() => {
     run('DELETE FROM conversations WHERE notebook_id = ? AND agent_dir IS NULL', n.id);

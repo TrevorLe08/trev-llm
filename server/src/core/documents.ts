@@ -15,14 +15,91 @@ export async function pdfText(data: Uint8Array) {
   return joinPages(await pdfPages(data));
 }
 
+// Normalizes a header/footer candidate line so varying page numbers collapse to one key while content headings
+// ("Example 1", "Problem 2") never match each other.
+const PURE_PAGE_NUM = /^(?:page|trang|p\.|slide)?\s*(?:\d+|[ivxlcdm]+)\s*(?:(?:of|\/|-)\s*\d+)?$/i;
+const DECORATED_PAGE_NUM = /^[-–—·•|]\s*\d+\s*[-–—·•|]$/;
+const EDGE_PAGE_NUM = /(?:^(?:(?:page|trang|p\.)\s*\d+(?:\s*(?:of|\/)\s*\d+)?|\d+)\s*[|\-–—·•/]\s*|\s*[|\-–—·•/]\s*(?:(?:page|trang|p\.)\s*)?\d+(?:\s*(?:of|\/)\s*\d+)?$|\s+(?:page|trang|p\.)\s*\d+(?:\s*(?:of|\/)\s*\d+)?$)/i;
+
+function marginKey(line: string): string | null {
+  const clean = line.trim().replace(/\s+/g, ' ');
+  if (!clean || clean.length > 120) return null;
+  if (PURE_PAGE_NUM.test(clean) || DECORATED_PAGE_NUM.test(clean)) return '__PAGE_NUM__';
+  const stripped = clean.replace(EDGE_PAGE_NUM, '').trim().toLowerCase();
+  if (stripped.length < 4) return null;
+  return stripped;
+}
+
+// Removes lines repeated across most pages at the top or bottom (course titles, footers, page numbers).
+// Requires at least 4 non-empty pages so short handouts and tests are left untouched.
+export function stripRepeatedMargins(tidiedPages: string[]): string[] {
+  const nonEmpty = tidiedPages.filter(Boolean).length;
+  if (nonEmpty < 4) return tidiedPages;
+  const threshold = Math.max(3, Math.ceil(nonEmpty * 0.6));
+  const headerCounts = new Map<string, number>();
+  const footerCounts = new Map<string, number>();
+
+  for (const p of tidiedPages) {
+    if (!p) continue;
+    const lines = p.split('\n');
+    const seenTop = new Set<string>();
+    for (let i = 0; i < Math.min(2, lines.length); i++) {
+      const k = marginKey(lines[i]);
+      if (k && !seenTop.has(k)) {
+        seenTop.add(k);
+        headerCounts.set(k, (headerCounts.get(k) ?? 0) + 1);
+      }
+    }
+    const seenBot = new Set<string>();
+    for (let i = Math.max(0, lines.length - 2); i < lines.length; i++) {
+      const k = marginKey(lines[i]);
+      if (k && !seenBot.has(k)) {
+        seenBot.add(k);
+        footerCounts.set(k, (footerCounts.get(k) ?? 0) + 1);
+      }
+    }
+  }
+
+  const headerKeys = new Set([...headerCounts.entries()].filter(([, n]) => n >= threshold).map(([k]) => k));
+  const footerKeys = new Set([...footerCounts.entries()].filter(([, n]) => n >= threshold).map(([k]) => k));
+  if (!headerKeys.size && !footerKeys.size) return tidiedPages;
+
+  return tidiedPages.map((p) => {
+    if (!p) return '';
+    const lines = p.split('\n');
+    let topRemoved = 0;
+    while (topRemoved < 2 && lines.length > 0) {
+      const k = marginKey(lines[0]);
+      if (k && headerKeys.has(k)) {
+        lines.shift();
+        topRemoved++;
+      } else {
+        break;
+      }
+    }
+    let botRemoved = 0;
+    while (botRemoved < 2 && lines.length > 0) {
+      const k = marginKey(lines[lines.length - 1]);
+      if (k && footerKeys.has(k)) {
+        lines.pop();
+        botRemoved++;
+      } else {
+        break;
+      }
+    }
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  });
+}
+
 // A PDF's text and where each page starts in it (page 1 at 0), so a passage can be traced back to its page. Each page
 // is tidied the way unpdf's own merge does it (runs of spaces to one, no spaces around line breaks); pages are joined
 // by a blank line.
 export function joinPages(pages: string[]): { text: string; starts: number[] } {
+  const tidied = pages.map((page) => page.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim());
+  const cleaned = stripRepeatedMargins(tidied);
   let text = '';
   const starts: number[] = [];
-  for (const page of pages) {
-    const tidy = page.replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  for (const tidy of cleaned) {
     if (tidy && text) text += '\n\n';
     starts.push(text.length);
     text += tidy;

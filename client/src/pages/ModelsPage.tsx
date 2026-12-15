@@ -29,6 +29,7 @@ import EmbeddingPanel from '@/components/models/EmbeddingPanel.tsx';
 import ImagePanel from '@/components/models/ImagePanel.tsx';
 import VideoPanel from '@/components/models/VideoPanel.tsx';
 import VoicePanel from '@/components/models/VoicePanel.tsx';
+import OcrModelPanel from '@/components/models/OcrModelPanel.tsx';
 import TitlePanel from '@/components/models/TitlePanel.tsx';
 import DecisionPanel from '@/components/models/DecisionPanel.tsx';
 import AgentModelsPanel from '@/components/models/AgentModelsPanel.tsx';
@@ -57,6 +58,7 @@ const ROLES = [
   ['image', 'Image', 'Image generation and editing for chats, Trevs and agents.'],
   ['video', 'Video', 'Short video clips for chats, Trevs and agents.'],
   ['voice', 'Voice', 'Speech models that read notebook podcasts aloud.'],
+  ['ocr', 'Vision OCR', 'Dedicated vision model for re-reading low-confidence scanned pages (defaults to chat model).'],
   ['title', 'Title', 'Automatic chat naming after the first exchange.'],
   ['decision', 'Decision', 'Auto routing, notebook retries, risky commands & secret checks.'],
   ['agent', 'Agent', 'Dedicated models for Agent planning rounds and subagents.'],
@@ -203,6 +205,8 @@ export default function ModelsPage() {
           <DecisionPanel />
         ) : tab === 'voice' ? (
           <VoicePanel />
+        ) : tab === 'ocr' ? (
+          <OcrModelPanel />
         ) : tab === 'image' ? (
           <ImagePanel />
         ) : tab === 'video' ? (

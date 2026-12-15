@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Slider } from '@/components/ui/slider';
 import { fmtUsd } from '@/lib/cost.ts';
 import type { StudioSpend } from '@/lib/studio-tokens.ts';
 import { cn } from '@/lib/utils';
@@ -115,6 +116,8 @@ export default function ContextUsage({
   onCompact,
   canCompact = false,
   busy = false,
+  autoCompactPct = 90,
+  onAutoCompactChange,
 }: {
   stats?: Stats;
   ctx?: number;
@@ -125,8 +128,15 @@ export default function ContextUsage({
   onCompact?: () => void;
   canCompact?: boolean;
   busy?: boolean;
+  autoCompactPct?: number;
+  onAutoCompactChange?: (pct: number) => void;
 }) {
   const [hovered, setHovered] = useState<string | null>(null);
+  const clampedPropPct = Math.min(90, Math.max(10, Math.round(autoCompactPct)));
+  const [draftPct, setDraftPct] = useState(clampedPropPct);
+  useEffect(() => {
+    setDraftPct(clampedPropPct);
+  }, [clampedPropPct]);
 
   if (!stats)
     return (
@@ -185,12 +195,18 @@ export default function ContextUsage({
   const free = ctx ? Math.max(0, ctx - used) : 0;
   const ratio = ctx ? used / ctx : 0;
   const usedPct = ctx ? +((used / ctx) * 100).toFixed(used / ctx < 0.1 ? 1 : 0) : 0;
-  const untilAuto = ctx ? Math.max(0, Math.round(ctx * AUTO_COMPACT - used)) : 0;
+  const effectivePct = Math.min(90, Math.max(10, Math.round(draftPct)));
+  const autoRatio = effectivePct / 100;
+  const autoTokens = ctx
+    ? Math.min(Math.round(ctx * AUTO_COMPACT), Math.max(Math.round(ctx * autoRatio), Math.min(8_000, Math.round(ctx * AUTO_COMPACT))))
+    : 0;
+  const warnRatio = Math.min(COMPACT_WARN, autoRatio * 0.8);
+  const untilAuto = ctx ? Math.max(0, autoTokens - used) : 0;
 
   return (
     <div className="space-y-3 text-xs">
       <div className="flex items-baseline justify-between gap-2">
-        <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium', ratio >= 0.85 ? 'text-destructive' : ratio >= COMPACT_WARN && 'text-amber-600 dark:text-amber-400')}>
+        <span className={cn('inline-flex items-center gap-1.5 text-sm font-medium', ratio >= autoRatio * 0.95 ? 'text-destructive' : ratio >= warnRatio && 'text-amber-600 dark:text-amber-400')}>
           {live && <span aria-hidden className="size-1.5 rounded-full bg-sky-400 animate-pulse" />}
           {ctx ? `${usedPct}% used` : `${fmtTokens(used)} tokens`}
         </span>
@@ -225,8 +241,8 @@ export default function ContextUsage({
         )}
         {ctx && (
           <span
-            style={{ left: `${AUTO_COMPACT * 100}%` }}
-            title={`Auto-compact threshold (${AUTO_COMPACT * 100}%)`}
+            style={{ left: `${Math.min(100, (autoTokens / total) * 100)}%` }}
+            title={`Auto-compact threshold (${effectivePct}% · ${fmtTokens(autoTokens)})`}
             className="group/mark absolute inset-y-0 z-10 -translate-x-1/2 px-1"
           >
             <span className="block h-full w-0.5 bg-foreground/50 ring-1 ring-background/40 transition-colors group-hover/mark:bg-foreground/85" />
@@ -270,11 +286,11 @@ export default function ContextUsage({
           </ul>
         )}
       </div>
-      {ctx && !compacted && !live && ratio >= COMPACT_WARN && (
+      {ctx && !compacted && !live && ratio >= warnRatio && (
         <p role="status" className="rounded-md bg-amber-500/15 px-2 py-1.5 text-amber-700 dark:text-amber-400">
-          {ratio >= AUTO_COMPACT
-            ? `Context is at ${usedPct}% (≥ ${AUTO_COMPACT * 100}%). Earlier messages will auto-compact before your next message, or compact now.`
-            : `Context is at ${usedPct}%. Consider compacting now to save tokens and keep replies focused (auto-compacts at ${AUTO_COMPACT * 100}%).`}
+          {used >= autoTokens
+            ? `Context is at ${usedPct}% (≥ ${effectivePct}%). Earlier messages will auto-compact before your next message, or compact now.`
+            : `Context is at ${usedPct}%. Consider compacting now to save tokens and keep replies focused (auto-compacts at ${effectivePct}%).`}
         </p>
       )}
       <p className="text-[0.6875rem] text-muted-foreground">
@@ -287,20 +303,41 @@ export default function ContextUsage({
               : 'Total from the provider; the breakdown is estimated.'}
       </p>
       {onCompact && (ctx || canCompact) && (
-        <div className="flex items-center justify-between gap-2 border-t pt-2.5">
-          <span className="text-[0.6875rem] text-muted-foreground tabular-nums">
-            {ctx ? (ratio >= AUTO_COMPACT && !compacted ? 'Auto-compacts on next message' : `${fmtTokens(untilAuto)} until auto-compact`) : 'Free up context'}
-          </span>
-          <Button
-            type="button"
-            variant={ctx && !compacted && ratio >= COMPACT_WARN ? 'secondary' : 'outline'}
-            size="sm"
-            className="h-7 px-2.5 text-xs"
-            disabled={busy || !canCompact}
-            onClick={onCompact}
-          >
-            Compact
-          </Button>
+        <div className="space-y-2 border-t pt-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[0.6875rem] text-muted-foreground tabular-nums">
+              {ctx ? (used >= autoTokens && !compacted ? 'Auto-compacts on next message' : `${fmtTokens(untilAuto)} until auto-compact`) : 'Free up context'}
+            </span>
+            <Button
+              type="button"
+              variant={ctx && !compacted && ratio >= warnRatio ? 'secondary' : 'outline'}
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              disabled={busy || !canCompact}
+              onClick={onCompact}
+            >
+              Compact
+            </Button>
+          </div>
+          {ctx && onAutoCompactChange && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[0.6875rem] text-muted-foreground">
+                <span>Auto-compact</span>
+                <span className="tabular-nums">
+                  {effectivePct}% · {fmtTokens(autoTokens)}
+                </span>
+              </div>
+              <Slider
+                min={10}
+                max={90}
+                step={5}
+                value={[effectivePct]}
+                onValueChange={([v]) => setDraftPct(v)}
+                onValueCommit={([v]) => onAutoCompactChange(v)}
+                aria-label="Auto-compact threshold (%)"
+              />
+            </div>
+          )}
         </div>
       )}
       {studio && <StudioRow spend={studio} />}

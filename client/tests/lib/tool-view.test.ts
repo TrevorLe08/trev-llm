@@ -49,3 +49,26 @@ test('a search shows the lines found under each file, and counts them', () => {
   assert.equal(searchHits(call('source_search', { query: 'q' }, 'done', 'Passage 1 (p.3): …')), null); // written another way: shown as text
   assert.equal(searchHits(call('ws_read', { path: 'a' }, 'done', 'a:1: x')), null);
 });
+
+test('toolParts renders atomic multi-edit ws_edit diffs per edit', () => {
+  const parts = toolParts(
+    call(
+      'ws_edit',
+      {
+        path: 'src/app.ts',
+        edits: [
+          { old_str: 'const a = 1;', new_str: 'const a = 2;' },
+          { old_str: 'const b = 1;', new_str: 'const b = 3;' },
+        ],
+      },
+      'done',
+      'Edited src/app.ts: 2 edits (+0 −0 lines)',
+    ),
+  );
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0].label, 'Edit 1/2');
+  assert.equal(parts[0].lang, 'ts');
+  assert.equal(parts[0].marks, '-+');
+  assert.equal(parts[1].label, 'Edit 2/2');
+  assert.equal(parts[1].marks, '-+');
+});

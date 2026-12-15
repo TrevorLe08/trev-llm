@@ -69,6 +69,7 @@ const KINDS: Record<UsageKind, string> = {
   image: 'Pictures',
   video: 'Videos',
   speech: 'Voices (podcasts)',
+  ocr: 'Vision OCR',
   title: 'Chat titles',
   decision: 'Decisions (Auto)',
   test: 'Connection tests',

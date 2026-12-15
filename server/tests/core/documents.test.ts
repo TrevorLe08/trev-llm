@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, strToU8, zipSync } from 'fflate';
-import { garbled, officeImages, officeText, pdfText } from '../../src/core/documents.ts';
+import { garbled, joinPages, officeImages, officeText, pageAt, pdfText, stripRepeatedMargins } from '../../src/core/documents.ts';
 
 const zip = (files: Record<string, string>) => zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
 
@@ -93,4 +93,45 @@ test('pdfText accepts a Node Buffer without throwing Uint8Array error', async ()
   out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   const extracted = await pdfText(Buffer.from(out, 'latin1'));
   assert.equal(extracted.text, 'Hello Buffer PDF');
+});
+
+test('joinPages strips repeated PDF headers/footers while keeping starts and pageAt accurate', () => {
+  const pages = Array.from({ length: 5 }, (_, i) => `CSC10012 - Computer Systems\nBody ${i + 1} explains memory.\nCopyright FIT\nPage ${i + 1} of 5`);
+  const { text, starts } = joinPages(pages);
+  assert.equal(starts.length, 5);
+  assert.doesNotMatch(text, /CSC10012/);
+  assert.doesNotMatch(text, /Copyright FIT/);
+  assert.doesNotMatch(text, /Page \d+ of 5/);
+  assert.equal(pageAt(starts, text.indexOf('Body 1')), 1);
+  assert.equal(pageAt(starts, text.indexOf('Body 4')), 4);
+  assert.equal(pageAt(starts, text.indexOf('Body 5')), 5);
+
+  // Varying leading/trailing numbers with separator also collapse cleanly
+  const slidePages = Array.from({ length: 5 }, (_, i) => `${i + 1} | Operating Systems\nSlide body ${i + 1}\nLecture Notes - ${i + 1}`);
+  const slides = joinPages(slidePages);
+  assert.doesNotMatch(slides.text, /Operating Systems/);
+  assert.doesNotMatch(slides.text, /Lecture Notes/);
+  assert.equal(pageAt(slides.starts, slides.text.indexOf('Slide body 3')), 3);
+});
+
+test('stripRepeatedMargins keeps content headings, short docs (<4 pages), and empty-page offsets', () => {
+  const headings = Array.from({ length: 6 }, (_, i) => `Example ${i + 1}\nContent of example ${i + 1}.`);
+  const kept = joinPages(headings);
+  for (let i = 1; i <= 6; i++) assert.ok(kept.text.includes(`Example ${i}`), `Example ${i} stripped`);
+
+  const shortDoc = Array.from({ length: 3 }, (_, i) => `Course Header\nPage ${i + 1} text`);
+  assert.deepEqual(stripRepeatedMargins(shortDoc), shortDoc);
+
+  const mixed = [
+    'Header A\nFirst page\n1',
+    '',
+    'Header A\nThird page\n3',
+    'Header A\nFourth page\n4',
+    'Header A\nFifth page\n5',
+  ];
+  const { text, starts } = joinPages(mixed);
+  assert.equal(starts.length, 5);
+  assert.doesNotMatch(text, /Header A/);
+  assert.equal(pageAt(starts, text.indexOf('Third page')), 3);
+  assert.equal(pageAt(starts, text.indexOf('Fifth page')), 5);
 });

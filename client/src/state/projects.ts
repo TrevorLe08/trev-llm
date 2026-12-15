@@ -25,10 +25,10 @@ export async function updateProject(id: string, patch: { name?: string; icon?: s
 }
 
 // Uploads one file per request, a few at a time, so a file the server can't read is skipped instead of sinking the
-// rest (each skipped one is reported). Returns the uploaded ones with their folder paths. ocr: a scanned PDF is
-// accepted and read in the background (notebook sources). onProgress: how many files are done, and how much of all the
+// rest (each skipped one is reported). Returns the uploaded ones with their folder paths. ocr: true reads scans and images
+// (notebook sources); 'pdf' reads scanned/garbled PDFs only (Trevs). onProgress: how many files are done, and how much of all the
 // bytes has been sent (0 to 1; at 1 the server is still reading the last ones).
-export async function uploadFiles(files: File[], onProgress?: (done: number, sent: number) => void, ocr = false) {
+export async function uploadFiles(files: File[], onProgress?: (done: number, sent: number) => void, ocr: boolean | 'pdf' = false) {
   const added: { id: string; path: string }[] = [];
   const failed: string[] = [];
   const total = files.reduce((n, f) => n + f.size, 0) || 1;
@@ -42,7 +42,8 @@ export async function uploadFiles(files: File[], onProgress?: (done: number, sen
       const form = new FormData();
       form.append('files', f);
       try {
-        const [a] = await upload<Attachment[]>(ocr ? '/uploads?ocr=1' : '/uploads', form, (b) => (sent.set(f, Math.min(b, f.size)), report()));
+        const endpoint = ocr === true ? '/uploads?ocr=1' : ocr === 'pdf' ? '/uploads?ocr=pdf' : '/uploads';
+        const [a] = await upload<Attachment[]>(endpoint, form, (b) => (sent.set(f, Math.min(b, f.size)), report()));
         added.push({ id: a.id, path: relPath(f) });
       } catch (e) {
         failed.push((e as Error).message);
@@ -59,7 +60,7 @@ export async function uploadFiles(files: File[], onProgress?: (done: number, sen
 
 // Uploads the files and adds them to the project with their folder paths. Returns how many were added.
 export async function addProjectFiles(id: string, files: File[], onProgress?: (done: number) => void) {
-  const added = await uploadFiles(files, onProgress);
+  const added = await uploadFiles(files, onProgress, 'pdf');
   if (!added.length) return 0;
   const v = await guard(() => api<ProjectView>(`/projects/${id}/files`, 'POST', { files: added }));
   if (!v) return 0;

@@ -4,7 +4,7 @@ import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
 import { estTokens } from '../chat/context.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
-import { assertMayUse } from '../chat/privacy.ts';
+import { assertMayUse, mayUseHelper } from '../chat/privacy.ts';
 import { asSaved, choiceProvider, resolveChoice } from '../models/endpoint.ts';
 import { isEmbeddingModel } from '../models/gguf.ts';
 import { rerankRouterKey, scanModels } from '../models/llama.ts';
@@ -78,6 +78,11 @@ export const toUnit = (scores: number[]) => (scores.filter(Number.isFinite).ever
 export async function rerankHits(query: string, hits: Passage[], conv?: Pick<ConversationRow, 'id' | 'project_id'>): Promise<Passage[]> {
   const c = rerankChoice();
   if (!c || hits.length < 2) return hits;
+  try {
+    if (!mayUseHelper(choiceProvider(c), conv)) return hits;
+  } catch {
+    return hits;
+  }
   const top = hits.slice(0, POOL);
   try {
     const s = toUnit(await rerank(c, query, top.map((p) => p.text), AbortSignal.timeout(WAIT), { explicit: false, conv }));

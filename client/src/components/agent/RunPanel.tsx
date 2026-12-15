@@ -305,12 +305,25 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
       </li>
     );
   };
-  // commands left running (a dev server, a watcher)
-  const bg = useBackground(conversationId, busy, !!data.conversation.agent_dir || (data.conversation.agent_dirs?.length ?? 0) > 0);
+  // run_command with background answers "Started in the background as bg<N>"; ids stay monotonic across restarts
+  const hasFolder = !!data.conversation.agent_dir || (data.conversation.agent_dirs?.length ?? 0) > 0;
+  const hooksKey = ['hooks', conversationId];
+  type HookStatusItem = { dir: string; file: string; hash: string; trusted: boolean; hasCommands: boolean; commands: string[]; declarativeCount: number; error?: string };
+  const { data: hooksData } = useQuery({
+    queryKey: hooksKey,
+    queryFn: () => api<{ hooks: HookStatusItem[] }>(`/conversations/${conversationId}/hooks`),
+    enabled: hasFolder,
+  });
+  const hooks = hooksData?.hooks ?? [];
+  const untrustedHooks = hooks.filter((h) => h.hasCommands && !h.trusted && !h.error);
+  const trustHook = (dir: string, hash: string, trusted: boolean) =>
+    void guard(() => api(`/conversations/${conversationId}/hooks/trust`, 'POST', { dir, hash, trusted })).then((r) => {
+      if (!r) return;
+      void queryClient.invalidateQueries({ queryKey: hooksKey });
+    });
+  const bg = useBackground(conversationId, busy, hasFolder);
   const jobs = bg.data ?? [];
   const live = jobs.filter((j) => j.code === null).length;
-  // run_command with background answers "Started in the background as bg1": that command shows as its job, live
-  // shortcut: job ids restart at bg1 when the server restarts, so an old call may take a new job's place; key jobs by run if that shows
   const jobOf = (c: ToolCall) => /background as (bg\d+)/.exec(c.result ?? '')?.[1];
   const title = (c: ToolCall | undefined, command: string) => String((c && argsOf(c).description) || '').trim() || command;
   const rawHiddenCmds = agentSettings(data.conversation.agent_json).hiddenCommands;
@@ -376,7 +389,7 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
     <div className="flex h-full flex-col bg-sidebar/50">
       <PanelHeader
         label="Run"
-        tabs={data.conversation.agent_worktrees?.length ? TABS : TABS.filter(([id]) => id !== 'git')}
+        tabs={data.conversation.agent_worktrees?.length || hasFolder ? TABS : TABS.filter(([id]) => id !== 'git')}
         tab={tab}
         onTab={(id) => setTab(id)}
         onClose={onClose}
@@ -389,6 +402,26 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
           : null
         }
       />
+      {untrustedHooks.length > 0 && (
+        <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium text-amber-700 dark:text-amber-300">
+              Project hooks ({untrustedHooks[0].file}) include shell command{untrustedHooks.reduce((n, h) => n + h.commands.length, 0) > 1 ? 's' : ''} — untrusted
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-6 px-2 text-xs"
+              onClick={() => untrustedHooks.forEach((h) => trustHook(h.dir, h.hash, true))}
+            >
+              Trust &amp; enable
+            </Button>
+          </div>
+          <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground" title={untrustedHooks.flatMap((h) => h.commands).join(' · ')}>
+            {untrustedHooks.flatMap((h) => h.commands).join(' · ')}
+          </p>
+        </div>
+      )}
       {tab === 'browser' && (
         <div className="flex min-h-0 flex-1">
         <BrowserView
@@ -693,7 +726,38 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
           </>
         )}
 
-        {tab === 'info' && <InfoPanel conversationId={conversationId} notebook />}
+        {tab === 'info' && (
+          <>
+            <InfoPanel conversationId={conversationId} notebook />
+            {hooks.length > 0 && (
+              <section className="space-y-2 border-t pt-3" aria-label="Project hooks">
+                <h3 className="text-xs font-medium text-muted-foreground">Project hooks (.trev/hooks.json)</h3>
+                <ul className="space-y-2">
+                  {hooks.map((h) => (
+                    <li key={h.dir} className="rounded-lg border bg-background p-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-[11px] font-medium" title={h.dir}>{h.dir}</span>
+                        {h.hasCommands && !h.error && (
+                          <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => trustHook(h.dir, h.hash, !h.trusted)}>
+                            {h.trusted ? 'Disable commands' : 'Trust & enable'}
+                          </Button>
+                        )}
+                      </div>
+                      {h.error ? (
+                        <p className="mt-1 text-destructive">{h.error}</p>
+                      ) : (
+                        <p className="mt-1 text-muted-foreground">
+                          {h.declarativeCount} block rule{h.declarativeCount === 1 ? '' : 's'}
+                          {h.hasCommands ? ` · ${h.commands.length} command hook${h.commands.length === 1 ? '' : 's'} (${h.trusted ? 'trusted' : 'disabled until trusted'})` : ''}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

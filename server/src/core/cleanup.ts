@@ -3,7 +3,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gitDir } from '../agent/snapshot.ts';
 import { PLANS_DIR } from '../agent/plans.ts';
+import { clearSubagentState, subagentStateStats } from '../agent/sub.ts';
 import { attachmentUsed, dropUnusedAttachments, unsentUploads } from '../chat/store.ts';
+import { clearWebResearchState, webResearchStateStats } from '../chat/web-research.ts';
 import { readConfig, writeConfig } from './config.ts';
 import { DATA_DIR, LLAMA_DIR, UPLOAD_DIR, db, get } from './db.ts';
 
@@ -15,6 +17,7 @@ export interface Junk {
   detail: string;
   bytes: number;
   count: number;
+  optional?: boolean;
 }
 
 const DAY = 24 * 3600_000;
@@ -102,6 +105,21 @@ const kinds: Record<string, { label: string; detail: string; find: () => string[
   },
 };
 
+const stateKinds: Record<string, { label: string; detail: string; stats: () => { count: number; bytes: number }; clear: () => number }> = {
+  'subagent-state': {
+    label: 'Saved subagent history',
+    detail: 'Follow-up context kept in SQLite so subagents can continue after a restart. Chats stay; continuing old subagents starts fresh.',
+    stats: subagentStateStats,
+    clear: clearSubagentState,
+  },
+  'web-research-state': {
+    label: 'Saved web research results',
+    detail: 'Unimported notebook web search and deep research results kept in SQLite across restarts. Imported sources and notes stay.',
+    stats: webResearchStateStats,
+    clear: clearWebResearchState,
+  },
+};
+
 const freePages = () => {
   const n = (db.prepare('PRAGMA freelist_count').get() as { freelist_count: number }).freelist_count;
   return n * (db.prepare('PRAGMA page_size').get() as { page_size: number }).page_size;
@@ -112,6 +130,10 @@ export function findJunk(): Junk[] {
     const paths = k.find();
     return { key, label: k.label, detail: key === 'left-behind' && paths.length ? `${k.detail} ${paths.join(', ')}` : k.detail, bytes: paths.reduce((n, p) => n + size(p), 0), count: paths.length };
   });
+  for (const [key, s] of Object.entries(stateKinds)) {
+    const { count, bytes } = s.stats();
+    found.push({ key, label: s.label, detail: s.detail, bytes, count, optional: true });
+  }
   found.push({ key: 'database', label: 'Free space in the database', detail: 'Room deleted chats and sources left inside the database file, given back to the disk.', bytes: freePages(), count: freePages() ? 1 : 0 });
   return found;
 }
@@ -120,14 +142,18 @@ export function findJunk(): Junk[] {
 export function cleanUp(keys: string[]): { freed: number; failed: string[] } {
   let freed = 0;
   const failed: string[] = [];
+  let vacuum = false;
   for (const key of keys) {
-    const k = kinds[key];
     if (key === 'database') {
-      const before = freePages();
-      db.exec('PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);');
-      freed += before;
+      vacuum = true;
       continue;
     }
+    const sk = stateKinds[key];
+    if (sk) {
+      freed += sk.clear();
+      continue;
+    }
+    const k = kinds[key];
     if (!k) continue;
     for (const p of k.find()) {
       const n = size(p);
@@ -140,6 +166,11 @@ export function cleanUp(keys: string[]): { freed: number; failed: string[] } {
       }
     }
     k.drop?.();
+  }
+  if (vacuum) {
+    const before = freePages();
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE);');
+    freed += before;
   }
   return { freed, failed };
 }

@@ -4,10 +4,10 @@ import { Link } from 'react-router';
 import { ChevronDown, PanelRightClose, Plug, Puzzle } from 'lucide-react';
 import { toggleFold, useStore } from '@/state/store.ts';
 import { compact } from '@/state/chat.ts';
-import { useModels, usePrices, useSelectedModel } from '@/state/models.ts';
-import { conversationQuery, notebookQuery, projectQuery, providersQuery, skillsQuery } from '@/api/queries.ts';
+import { saveModelSettings, useModels, usePrices, useSelectedModel } from '@/state/models.ts';
+import { conversationQuery, modelSettingsQuery, notebookQuery, projectQuery, providersQuery, skillsQuery } from '@/api/queries.ts';
 import { cacheHitRate, fmtPct, fmtUsd, replyCacheSaved, replyCost } from '@/lib/cost.ts';
-import type { Attachment, Message, Stats } from '@/types.ts';
+import type { Attachment, Message, Params, Stats } from '@/types.ts';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import ContextUsage, { fmtTokens } from '@/components/chat/ContextUsage.tsx';
@@ -119,6 +119,8 @@ function LiveContext({
 }) {
   const { models } = useModels();
   const selectedModel = useSelectedModel();
+  const providerId = useStore((s) => s.providerId);
+  const { data: allSettings = [] } = useQuery(modelSettingsQuery);
   const ctxNow = useStore((s) => (conversationId && s.streaming?.conversationId === conversationId ? s.streaming.ctx : undefined));
   const live = useStore((s) => (conversationId && s.streaming?.conversationId === conversationId ? s.streaming.live : 0));
   const liveModel = useStore((s) => (conversationId && s.streaming?.conversationId === conversationId ? s.streaming.model : undefined));
@@ -126,6 +128,9 @@ function LiveContext({
   const model = selectedModel ?? models.find((m) => m.id === (liveModel ?? lastModel));
   const ctx = model?.loaded[0]?.contextLength ?? model?.maxContext ?? undefined;
   const liveStats = ctxNow ? { ...ctxNow, completionTokens: (ctxNow.completionTokens ?? 0) + Math.round(live) } : stats;
+  const baseSetting = allSettings.find((s) => s.providerId === '*');
+  const ownSetting = providerId && model?.id ? allSettings.find((s) => s.providerId === providerId && s.model === model.id) : undefined;
+  const autoCompactPct = ownSetting?.params.auto_compact_pct ?? baseSetting?.params.auto_compact_pct ?? 90;
   return (
     <ContextUsage
       stats={liveStats}
@@ -137,6 +142,17 @@ function LiveContext({
       onCompact={onCompact}
       canCompact={canCompact}
       busy={busy}
+      autoCompactPct={autoCompactPct}
+      onAutoCompactChange={
+        providerId && model?.id
+          ? (pct) => {
+              const prev = ownSetting?.params ?? {};
+              const { auto_compact_pct: _drop, ...rest } = prev;
+              const next: Params = pct === 90 && baseSetting?.params.auto_compact_pct === undefined ? rest : { ...prev, auto_compact_pct: pct };
+              void saveModelSettings({ providerId, model: model.id, systemPrompt: ownSetting?.systemPrompt ?? '', params: next });
+            }
+          : undefined
+      }
     />
   );
 }

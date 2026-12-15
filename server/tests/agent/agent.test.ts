@@ -937,7 +937,18 @@ test('a message sent while a run works goes in before its next step, and stays i
   const { decide } = await import('../../src/tools/index.ts');
   const conv = await newRun({ agent: { approval: 'ask', planModel: 'big' } }); // asks before writing: the run waits there, and the message is sent meanwhile
   seen.length = 0;
-  reply = (b) => (b.messages.some((m) => m.role === 'tool') ? { call: { name: 'finish', args: { summary: 'Wrote y.txt.' } } } : { call: { name: 'ws_write', args: { path: 'x.txt', content: 'x' } } });
+  reply = (b) => {
+    const toolsDone = b.messages.filter((m) => m.role === 'tool').length;
+    if (b.model === 'big' && toolsDone === 0) return { call: { name: 'exit_plan_mode', args: { plan: 'Write x.txt' } } };
+    if (b.messages.some((m) => m.role === 'user' && String(m.content).includes('Call it y.txt instead'))) {
+      return b.model === 'big'
+        ? { call: { name: 'exit_plan_mode', args: { plan: 'Write y.txt instead' } } }
+        : { call: { name: 'finish', args: { summary: 'Wrote y.txt.' } } };
+    }
+    return b.messages.some((m) => m.role === 'tool' && String(m.content).includes('denied'))
+      ? { call: { name: 'finish', args: { summary: 'Wrote y.txt.' } } }
+      : { call: { name: 'ws_write', args: { path: 'x.txt', content: 'x' } } };
+  };
   const running = ask(conv.id, 'Write x.txt');
   let replyId = '';
   for (let i = 0; i < 50 && !replyId; i++) {
@@ -946,15 +957,15 @@ test('a message sent while a run works goes in before its next step, and stays i
   }
   await untilAsked(replyId);
   assert.equal((await post(`/messages/${replyId}/say`, { content: 'Call it y.txt instead' })).status, 200);
-  decide(`${replyId}/c1`, 'deny');
+  decide(`${replyId}/c2`, 'deny');
   await running;
-  assert.equal(seen.length, 2);
-  assert.deepEqual(seen[1].messages.slice(-1), [{ role: 'user', content: `${MIDRUN}\nCall it y.txt instead` }]);
-  assert.deepEqual(seen.map((s) => s.model), ['big', 'big']); // the step that takes the message in is a planning one
+  assert.equal(seen.length, 4);
+  assert.deepEqual(seen[2].messages.slice(-1), [{ role: 'user', content: `${MIDRUN}\nCall it y.txt instead` }]);
+  assert.deepEqual(seen.map((s) => s.model), ['big', 'small', 'big', 'small']); // mid-run message returns control to the planner
   // what to do with it: a stop ends the work, a new task replaces it, more is added to it
   assert.match(MIDRUN, /^The user says, while you work\. If it tells you to stop.*stop now: no more changes or commands.*call finish.*drop the task.*do both.*take it into account from now on:$/);
   const steps = (await lastReply(conv.id)).steps;
-  assert.deepEqual(steps[1].said, ['Call it y.txt instead']);
+  assert.deepEqual(steps[2].said, ['Call it y.txt instead']);
   assert.equal((await post(`/messages/${replyId}/say`, { content: 'late' })).status, 409); // the run has ended
   // the next message sends it again, in its place
   seen.length = 0;
@@ -985,25 +996,28 @@ test('what the user types with a No goes to the model in that call\'s result, no
   assert.equal(steps[1].said, undefined);
 });
 
-test('the planning model also takes the step after finish was sent back, and every 12th step of a long run', async () => {
+test('dual-phase execution stays on chat model across 12+ steps and returns to planner only via enter_plan_mode', async () => {
   const conv = await newRun({ agent: { approval: 'all', planModel: 'big' } });
   seen.length = 0;
-  // 13 reads, then finish twice: the first is sent back (a todo step is still open), the second is taken
+  // Planner creates todo and calls exit_plan_mode; executor runs 13 reads + rejected finish continuously on 'small', then calls enter_plan_mode
   reply = (b) => {
     const n = b.messages.filter((m) => m.role === 'tool').length;
     if (n === 0) return { call: { name: 'todo_write', args: { todos: [{ text: 'List', status: 'in_progress' }] } } };
-    if (n <= 13) return { call: { name: 'ws_list', args: { pattern: `*${n}*` } } }; // never the same call twice
-    if (n === 14) return { call: { name: 'finish', args: { summary: 'Done.' } } };
-    if (n === 15) return { call: { name: 'todo_write', args: { todos: [{ text: 'List', status: 'completed' }] } } };
+    if (n === 1) return { call: { name: 'exit_plan_mode', args: { plan: '1. List files 13 times then mark completed.' } } };
+    if (n <= 14) return { call: { name: 'ws_list', args: { pattern: `*${n}*` } } }; // never the same call twice
+    if (n === 15) return { call: { name: 'finish', args: { summary: 'Done.' } } }; // rejected because todo step is still open
+    if (n === 16) return { call: { name: 'enter_plan_mode', args: { reason: 'Finish was rejected due to open todo.' } } };
+    if (n === 17) return { call: { name: 'exit_plan_mode', args: { plan: 'Complete todo then finish.' } } };
+    if (n === 18) return { call: { name: 'todo_write', args: { todos: [{ text: 'List', status: 'completed' }] } } };
     return { call: { name: 'finish', args: { summary: 'Done.' } } };
   };
   await ask(conv.id, 'List the folder');
   const models = seen.map((b) => b.model);
-  assert.match(String(seen[15].messages.at(-1)?.content), /^Not finished: /); // the first finish was sent back
-  assert.equal(models[0], 'big'); // step 1
-  assert.equal(models[12], 'big'); // step 13: 12 steps on
-  assert.deepEqual(models.slice(1, 12), Array(11).fill('small'));
-  assert.equal(models[15], 'big'); // the step after finish was sent back
+  assert.match(String(seen[16].messages.at(-1)?.content), /^Not finished: /); // the first finish was sent back
+  assert.deepEqual(models.slice(0, 2), ['big', 'big']); // plan phase
+  assert.deepEqual(models.slice(2, 17), Array(15).fill('small')); // continuous execute phase (no PLAN_EVERY interruption)
+  assert.equal(models[17], 'big'); // returned to planner via enter_plan_mode
+  assert.deepEqual(models.slice(18), ['small', 'small']); // back to executor
   assert.equal((await lastReply(conv.id)).content, 'Done.');
 });
 
@@ -1015,7 +1029,7 @@ test('planning rounds use the planning model; a run still too long is summarized
     const last = String(b.messages.at(-1)?.content);
     if (last.startsWith('This conversation is too long')) return { content: 'SUMMARY: listed the folder once.' };
     if (b.messages.some((m) => String(m.content).includes('SUMMARY: listed'))) return { call: { name: 'finish', args: { summary: 'Done.' } } };
-    return { call: { name: 'ws_list', args: {} }, usage: { prompt_tokens: 200_000, completion_tokens: 10 } };
+    return { call: { name: 'exit_plan_mode', args: { plan: '1. Finish.' } }, usage: { prompt_tokens: 200_000, completion_tokens: 10 } };
   };
   await ask(conv.id, 'List the folder');
   assert.deepEqual(

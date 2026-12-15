@@ -21,6 +21,8 @@ test('toolAction: verbs, targets and line counts', () => {
   // one section of a Trev file: its name in the verb, so the file keeps its icon
   assert.deepEqual(toolAction(call('project_edit_file', { path: 'deck.pptx', section: 'Planets', content: '- a\n- b' })), { kind: 'edit', verb: 'Edited "Planets" in', target: 'deck.pptx', file: true, add: 2 });
   assert.deepEqual(toolAction(call('project_replace', { path: 'p.html', old_str: 'Chartt', new_str: 'Chart' })), { kind: 'edit', verb: 'Edited', target: 'p.html', file: true, add: 1, del: 1 });
+  assert.deepEqual(toolAction(call('source_clip', { name: 'slides.pdf', page: 4, box: [0, 0, 500, 1000] })), { kind: 'read', verb: 'Clipped', target: 'slides.pdf p.4', file: true });
+  assert.deepEqual(toolAction(call('source_clip', { name: 'diagram.png' })), { kind: 'read', verb: 'Clipped', target: 'diagram.png', file: true });
   assert.equal(toolAction(call('ws_search', { query: 'KEY' })).target, '"KEY"');
   assert.equal(toolAction(call('mcp__github__get_issue', {})).verb, 'github › get_issue');
   // a command left running, and the web
@@ -197,4 +199,46 @@ test('toolAction: command_remove and sub_agent_close cleanup labels', () => {
   assert.deepEqual(toolAction(call('command_remove', { id: 'bg1' })), { kind: 'other', verb: 'Removed command', target: 'bg1' });
   assert.deepEqual(toolAction(call('command_remove', { cleanup: 'failed' })), { kind: 'other', verb: 'Removed command', target: 'failed commands' });
   assert.deepEqual(toolAction(call('sub_agent_close', { cleanup: 'failed' })), { kind: 'other', verb: 'Closed subagents', target: 'failed subagents' });
+});
+
+test('toolAction: exit_plan_mode and enter_plan_mode labels', () => {
+  assert.deepEqual(toolAction(call('exit_plan_mode', { plan: '1. Edit a.ts' })), {
+    kind: 'plan',
+    verb: 'Handed off plan',
+    target: '',
+  });
+  assert.deepEqual(toolAction(call('enter_plan_mode', { reason: 'Build failed twice' })), {
+    kind: 'plan',
+    verb: 'Returned to planner',
+    target: '',
+  });
+  assert.equal(stepsSummary([call('exit_plan_mode', { plan: 'p' })]).text, 'Planned');
+  assert.equal(stepsSummary([call('enter_plan_mode', { reason: 'r' })]).text, 'Planned');
+});
+
+test('toolAction: ws_edit multi-edit line diff aggregation, ws_delete, and ws_move', () => {
+  assert.deepEqual(
+    toolAction(
+      call('ws_edit', {
+        path: 'src/a.ts',
+        edits: [
+          { old_str: 'a\nb', new_str: 'a\nb\nc' },
+          { old_str: 'x\ny', new_str: 'x' },
+        ],
+      }),
+    ),
+    { kind: 'edit', verb: 'Edited', target: 'src/a.ts', file: true, add: 1, del: 1 },
+  );
+  assert.deepEqual(toolAction(call('ws_delete', { path: 'old.ts' })), {
+    kind: 'edit',
+    verb: 'Deleted',
+    target: 'old.ts',
+    file: true,
+  });
+  assert.deepEqual(toolAction(call('ws_move', { from: 'a.ts', to: 'dir/b.ts' })), {
+    kind: 'edit',
+    verb: 'Moved',
+    target: 'a.ts → dir/b.ts',
+    file: true,
+  });
 });

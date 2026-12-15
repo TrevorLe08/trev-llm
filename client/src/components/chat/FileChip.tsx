@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fileIconUrl } from '@/lib/file-icons.ts';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
@@ -33,10 +34,10 @@ export function FileIcon({ name, className }: { name: string; className?: string
 
 const ext = (name: string) => /\.([^.]+)$/.exec(name)?.[1]?.toUpperCase() ?? 'FILE';
 
-// Card-style chip for an attachment: thumbnail or type icon, name, extension, optional action (remove button).
-export function FileChip({ name, thumb, busy, children }: { name: string; thumb?: string; busy?: boolean; children?: ReactNode }) {
+// Card-style chip for an attachment: thumbnail or type icon, name, extension, optional status/warning, optional action (remove button).
+export function FileChip({ name, thumb, busy, status, warn, children }: { name: string; thumb?: string; busy?: boolean; status?: string; warn?: string; children?: ReactNode }) {
   return (
-    <div className={cn('relative flex max-w-56 items-center gap-2 rounded-lg border bg-muted/50 p-1.5', children && 'pr-7', busy && 'opacity-60')}>
+    <div className={cn('relative flex max-w-56 items-center gap-2 rounded-lg border bg-muted/50 p-1.5', children && 'pr-7', busy && 'opacity-60')} title={warn}>
       {thumb ? (
         <ZoomImage src={thumb} alt={name} className="size-9 rounded-md object-cover" />
       ) : (
@@ -48,7 +49,10 @@ export function FileChip({ name, thumb, busy, children }: { name: string; thumb?
         <div className="truncate text-xs font-medium" title={name}>
           {name}
         </div>
-        <div className="text-[0.625rem] text-muted-foreground">{busy ? 'Uploading…' : ext(name)}</div>
+        <div className="flex items-center gap-1 text-[0.625rem] text-muted-foreground">
+          {warn && <AlertTriangle className="size-3 shrink-0 text-amber-500" />}
+          <span className="truncate">{busy ? 'Uploading…' : status || ext(name)}</span>
+        </div>
       </div>
       {children}
     </div>
