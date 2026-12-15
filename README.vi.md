@@ -70,6 +70,10 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 
 > AI có thể sai. Hãy dùng trích dẫn để kiểm lại, nhất là trước khi thi.
 
+### Vì sao có dự án này
+
+Trev LLM ban đầu ra đời từ một nhu cầu học tập cá nhân khá đơn giản: có một không gian **Chat & Notebooks** chạy ngay trên máy mình để nạp giáo trình, slide, sách scan, hỏi đáp có trích dẫn số trang đối chiếu được và tự tạo tài liệu ôn tập mà không phụ thuộc hoàn toàn vào các web app bên ngoài. Trong quá trình sử dụng hằng ngày cho việc học và làm đồ án, các phần **Trevs** (không gian project xuất file Office/slide) và **Agent** (tự động hoá tác vụ học tập, lập trình nhiều bước) dần phát triển thêm xoay quanh cốt lõi đó.
+
 <p align="right">(<a href="#readme-top">lên đầu trang</a>)</p>
 
 ## Tính năng

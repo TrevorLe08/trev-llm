@@ -71,6 +71,10 @@ It is a web app served from your own computer (a Node.js server and a React page
 
 > AI can be wrong. Use the citations to check what it says, especially before an exam.
 
+### Why it started
+
+Trev LLM started from a simple personal need: having a local-first **Chat & Notebooks** workspace where I could upload textbooks, slides, and scanned PDFs, get verifiable page-cited answers, and study with custom revision tools without relying strictly on external web apps. As I used it daily for coursework and side projects, **Trevs** (structured project spaces with Office/slide exports) and **Agent** (multi-step folder and notebook automation) grew organically around that core.
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## Features
