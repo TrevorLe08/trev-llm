@@ -21,6 +21,7 @@ import TrevPanel from '@/components/projects/TrevPanel.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { api } from '@/api/client.ts';
 import { desktop, nativeBrowser } from '@/lib/native-browser.ts';
+import { hasBrowserCall } from '@/lib/tool-label.ts';
 
 // Model-facing: what Continue sends to an agent run that was stopped, or cut short by a server restart.
 const CONTINUE = 'Continue the task from where you stopped.';
@@ -123,7 +124,7 @@ export function ChatPage() {
   const artifactFull = useStore((s) => s.artifactFull) && inTrev && showParams;
   const paneFull = browserFull || artifactFull;
   const trevFixedSplit = inTrev && panelWide && showParams;
-  const browsing = useStore((s) => !!s.streaming && s.streaming.conversationId === conversationId && s.streaming.rounds.some((r) => r.calls.some((c) => c.name.startsWith('browser_'))));
+  const browsing = useStore((s) => !!s.streaming && s.streaming.conversationId === conversationId && s.streaming.rounds.some((r) => r.calls.some(hasBrowserCall)));
   const showBrowser = (at: string | null) => setParams((p) => (at ? p.set('browser', at) : p.delete('browser'), p), { replace: true });
   useEffect(() => {
     if (browserShown && !showParams) toggleParams();

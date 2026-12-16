@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { Captions, Download, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Captions, Download, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Undo2, WandSparkles } from 'lucide-react';
 import { toJpeg } from 'html-to-image';
+import { ask } from '@/components/layout/AskDialog.tsx';
 import { HtmlSlide, type DeckView } from '@/components/notebooks/HtmlSlide.tsx';
 import { Button } from '@/components/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { cn } from '@/lib/utils';
 import { captionCues } from '@/lib/captions.ts';
@@ -10,7 +12,21 @@ import { captionCues } from '@/lib/captions.ts';
 // A Studio video (server chat/studio.ts: KINDS.video) as one MP4: the first time it opens, a picture of each slide
 // (HtmlSlide, drawn off screen) goes to the server, whose ffmpeg shows each as long as its narration and keeps the file.
 // Then it plays as a video (Player), the narration as subtitles, and downloads as that file.
-export default function VideoPlayer({ base, deck, narration, marks }: { base: string; deck: DeckView; narration: number[]; marks?: Parameters<typeof captionCues>[2] }) {
+export default function VideoPlayer({
+  base,
+  deck,
+  narration,
+  marks,
+  onRevise,
+  onUndo,
+}: {
+  base: string;
+  deck: DeckView;
+  narration: number[];
+  marks?: Parameters<typeof captionCues>[2];
+  onRevise?: (slide: number, instruction: string) => Promise<void>;
+  onUndo?: () => void;
+}) {
   const src = `${base}/video.mp4`;
   const [state, setState] = useState<'checking' | 'making' | 'ready' | { error: string }>('checking');
   const [attempt, setAttempt] = useState(0);
@@ -37,7 +53,18 @@ export default function VideoPlayer({ base, deck, narration, marks }: { base: st
     return () => ac.abort();
   }, [src, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (state === 'ready') return <Player src={src} cues={captionCues([deck.title, ...deck.slides.map((s) => s.notes)], narration, marks)} />;
+  if (state === 'ready') {
+    return (
+      <Player
+        src={src}
+        deck={deck}
+        narration={narration}
+        cues={captionCues([deck.title, ...deck.slides.map((s) => s.notes)], narration, marks)}
+        onRevise={onRevise}
+        onUndo={onUndo}
+      />
+    );
+  }
   return (
     <div className="mx-auto flex h-full max-w-5xl flex-col">
       <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-xl border bg-black p-6 text-center text-sm text-white" role="status">
@@ -72,7 +99,21 @@ const BAR = "size-11 text-white hover:bg-white/15 hover:text-white [&_svg:not([c
 
 // The video with its own controls (the bar, ±10 s, speed, subtitles, download, full screen) and its subtitles drawn
 // in the app's font. Keys while it has focus: Space/K play, ←/→ 10 s, F full screen, C subtitles.
-function Player({ src, cues }: { src: string; cues: ReturnType<typeof captionCues> }) {
+function Player({
+  src,
+  deck,
+  narration,
+  cues,
+  onRevise,
+  onUndo,
+}: {
+  src: string;
+  deck: DeckView;
+  narration: number[];
+  cues: ReturnType<typeof captionCues>;
+  onRevise?: (slide: number, instruction: string) => Promise<void>;
+  onUndo?: () => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [t, setT] = useState(0);
@@ -82,7 +123,48 @@ function Player({ src, cues }: { src: string; cues: ReturnType<typeof captionCue
   const [subs, setSubs] = useState(true);
   const [full, setFull] = useState(false);
   const [idle, setIdle] = useState(false); // the mouse rested while playing: controls and cursor hide
+  const [revising, setRevising] = useState(false);
   const timer = useRef(0);
+
+  const starts = useMemo(() => {
+    const out: number[] = [];
+    let acc = 0;
+    for (const ms of narration) {
+      out.push(acc / 1000);
+      acc += ms;
+    }
+    return out;
+  }, [narration]);
+  const activeSlide = useMemo(() => {
+    let idx = 0;
+    for (let i = 0; i < starts.length; i++) {
+      if (t + 0.05 >= starts[i]) idx = i;
+    }
+    return Math.min(idx, deck.slides.length);
+  }, [starts, t, deck.slides.length]);
+  const [pickedSlide, setPickedSlide] = useState<number | null>(null);
+  const targetSlide = pickedSlide ?? Math.max(1, activeSlide);
+
+  const reviseThis = async () => {
+    if (!onRevise || targetSlide < 1 || targetSlide > deck.slides.length) return;
+    const s = deck.slides[targetSlide - 1];
+    const instruction = (
+      await ask({
+        title: `Revise slide ${targetSlide + 1} (${s.title})`,
+        description: 'What should change on this slide or its narration? Only this slide clip is re-recorded and the video is rebuilt.',
+        input: '',
+        confirm: 'Revise',
+      })
+    )?.trim();
+    if (!instruction) return;
+    v().pause();
+    setRevising(true);
+    try {
+      await onRevise(targetSlide - 1, instruction);
+    } finally {
+      setRevising(false);
+    }
+  };
 
   useEffect(() => {
     const on = () => setFull(document.fullscreenElement === box.current);
@@ -121,7 +203,8 @@ function Player({ src, cues }: { src: string; cues: ReturnType<typeof captionCue
   const cueMs = t * 1000 + 80;
   const caption = subs ? cues.find((c) => cueMs >= c.start && cueMs < c.end)?.text : undefined;
   const pct = `${dur ? (t / dur) * 100 : 0}%`;
-  return (
+  const hasReviseBar = !!(onRevise || onUndo);
+  const playerBox = (
     <div
       ref={box}
       tabIndex={0}
@@ -195,6 +278,45 @@ function Player({ src, cues }: { src: string; cues: ReturnType<typeof captionCue
             {full ? <Minimize /> : <Maximize />}
           </Button>
         </div>
+      </div>
+    </div>
+  );
+  if (!hasReviseBar) return playerBox;
+  return (
+    <div className="mx-auto flex h-full w-full max-w-5xl flex-col gap-2">
+      <div className="min-h-0 flex-1">{playerBox}</div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs">
+        {deck.slides.length > 0 && (
+          <Select
+            value={String(targetSlide)}
+            onValueChange={(val) => {
+              const n = Number(val);
+              setPickedSlide(n);
+              if (video.current && starts[n] !== undefined) video.current.currentTime = starts[n];
+            }}
+          >
+            <SelectTrigger size="sm" aria-label="Slide to revise" className="max-w-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {deck.slides.map((s, idx) => (
+                <SelectItem key={idx} value={String(idx + 1)}>
+                  Slide {idx + 2}: {s.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {onRevise && (
+          <Button variant="outline" size="sm" onClick={() => void reviseThis()} disabled={revising || !deck.slides.length} title="Revise the selected slide and re-record only its narration">
+            {revising ? <Spinner kind="busy" className="h-4 w-6" /> : <WandSparkles />} Revise slide {targetSlide + 1}
+          </Button>
+        )}
+        {onUndo && (
+          <Button variant="ghost" size="sm" onClick={onUndo} disabled={revising} title="Put back the slide as it was before the last revise">
+            <Undo2 /> Undo
+          </Button>
+        )}
       </div>
     </div>
   );

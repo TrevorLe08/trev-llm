@@ -1,11 +1,15 @@
+import { useState } from 'react';
 import { Link } from 'react-router';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, History } from 'lucide-react';
 import { GROUPS, SECTIONS } from '@/components/help/sections.ts';
 import { LangToggle, useHelpLang } from '@/components/help/HelpLang.tsx';
+import { APP_VERSION } from '@/components/help/changelog.ts';
+import ChangelogDialog from '@/components/help/ChangelogDialog.tsx';
 
 // Help index: the guides under three headings, each a row that opens /help/<id>.
 export default function HelpPage() {
   const [lang, setLang] = useHelpLang();
+  const [changelogOpen, setChangelogOpen] = useState(false);
   const vi = lang === 'vi';
   return (
     <div className="flex-1 overflow-y-auto px-6 py-10">
@@ -17,8 +21,21 @@ export default function HelpPage() {
             </h1>
             <p className="mt-1.5 text-sm text-muted-foreground">{vi ? 'Cách dùng Trev LLM, từ thêm model tới giao việc cho Agent.' : 'How to use Trev LLM, from adding a model to giving the Agent a job.'}</p>
           </div>
-          <LangToggle lang={lang} onPick={setLang} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setChangelogOpen(true)}
+              className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border bg-card/80 px-3 text-sm font-medium text-foreground/85 transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <History className="size-4 text-muted-foreground" />
+              <span>Changelog</span>
+              <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">v{APP_VERSION}</span>
+            </button>
+            <LangToggle lang={lang} onPick={setLang} />
+          </div>
         </header>
+
+        <ChangelogDialog open={changelogOpen} onOpenChange={setChangelogOpen} lang={lang} />
 
         <div className="space-y-10">
           {GROUPS.map((g, gi) => (

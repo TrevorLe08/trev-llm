@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Globe } from 'lucide-react';
 import type { ToolCall } from '@/types.ts';
 import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { Code } from '@/components/chat/Markdown.tsx';
@@ -91,14 +91,87 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
   const [open, setOpen] = useState(false);
   const running = call.status === 'running';
   const now = useNow(live && running && !!call.startedAt);
-  const shown = open || waiting;
   const failed = call.status === 'error' || call.status === 'denied';
+  const compactPlanHandoff = call.name === 'exit_plan_mode' && !failed && !waiting;
+  const isBrowserSub = call.name === 'sub_agent' && call.sub?.mode === 'browser';
+  const [subOpen, setSubOpen] = useState<boolean | null>(null);
+  const shown = !compactPlanHandoff && !isBrowserSub && (open || waiting);
   const parts = useMemo(() => (shown ? toolParts(call) : []), [shown, call]);
   const found = searchHits(call); // "3 matches in 2 files", and where it looked
   // an agent's file: its name opens it in the run panel's Files tab (?file=, RunPanel)
   const [, setParams] = useSearchParams();
   const filePath = /^ws_(read|write|edit)$/.test(call.name) ? String(argsOf(call).path ?? '').replace(/\\/g, '/') : '';
   const openFile = () => setParams((p) => (p.set('file', filePath), p));
+
+  if (isBrowserSub) {
+    const steps = call.sub?.steps ?? [];
+    const subShown = live ? (subOpen ?? true) : (subOpen ?? false);
+    const latestShot = steps.findLast((s) => s.shot)?.shot ?? call.shot;
+    const subHasPending = steps.some((s) => s.status === 'pending');
+    const expanded = subShown || (live && subHasPending);
+    const openBrowser = () => setParams((p) => (p.set('browser', 'live'), p), { replace: true });
+    return (
+      <div className="w-full text-sm">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className={cn('group/call flex min-w-0 max-w-full flex-1 cursor-pointer items-center gap-1.5 py-0.5 text-left text-muted-foreground transition-colors hover:text-foreground', failed && 'text-destructive/80 hover:text-destructive')}
+            onClick={() => setSubOpen(!expanded)}
+            aria-expanded={expanded}
+            title={call.name}
+          >
+            {running && <Spinner kind="helper" className="size-3.5 shrink-0" />}
+            <span className="shrink-0">{act.verb}</span>
+            {act.target && <span className={cn('min-w-0 truncate font-medium', !failed && 'text-foreground/85')}>{act.target}</span>}
+            {call.sub?.model && <span className="hidden shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] sm:inline">{call.sub.model}</span>}
+            {steps.length > 0 && <span className="shrink-0 text-xs tabular-nums">· {steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>}
+            {running && call.startedAt && <span className="shrink-0 text-xs tabular-nums">· {fmtDuration(now - call.startedAt)}</span>}
+            {!running && call.ms !== undefined && <span className="shrink-0 text-xs tabular-nums">· {fmtDuration(call.ms)}</span>}
+            {failed && <span className="shrink-0">· {call.status === 'denied' ? 'denied' : 'failed'}</span>}
+            <ChevronRight className={cn('size-3.5 shrink-0 transition-[transform,opacity] pointer-fine:opacity-0 pointer-fine:group-hover/call:opacity-100', expanded && 'rotate-90 pointer-fine:opacity-100')} />
+          </button>
+          <button
+            type="button"
+            onClick={openBrowser}
+            className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            title="Watch live in the Browser view"
+          >
+            <Globe className="size-3" />
+            <span>{running ? 'Watch live' : 'Browser'}</span>
+          </button>
+          {!expanded && latestShot && <ShotThumb id={latestShot} alt={`Screenshot of ${act.target || 'browser subagent'}`} />}
+        </div>
+        {expanded && (
+          <div className="mt-1 mb-2 space-y-1.5 rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
+            {steps.length === 0 && running && <div className="text-xs text-muted-foreground">Starting browser check…</div>}
+            {steps.map((s) => (
+              <div key={s.id} className="space-y-1">
+                {s.note && <p className="text-sm text-foreground/90">{s.note}</p>}
+                <ToolCallCard call={s} live={live && (s.status === 'running' || s.status === 'pending')} />
+              </div>
+            ))}
+            {failed && call.result && <p className="text-xs text-destructive">{call.result}</p>}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (compactPlanHandoff) {
+    return (
+      <div className="w-full text-sm">
+        <div className="flex items-center gap-1.5 py-0.5 text-muted-foreground" title={call.name}>
+          <span className="shrink-0">{act.verb}</span>
+          {running && (
+            <span className="flex shrink-0 items-center gap-1 tabular-nums">
+              <Spinner kind="tool" className="size-3.5" />
+              {call.startedAt && fmtDuration(now - call.startedAt)}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full text-sm">

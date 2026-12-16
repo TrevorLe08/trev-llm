@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
-import { modelIconsQuery, modelPricesQuery, modelSettingsQuery, modelsQuery, presetsQuery, providersQuery, queryClient, refreshModels, removedModelsQuery } from '@/api/queries.ts';
+import { modelIconsQuery, modelPricesQuery, modelSettingsQuery, modelsQuery, presetsQuery, providersQuery, queryClient, refreshModels, reloadModels, removedModelsQuery } from '@/api/queries.ts';
 import type { ModelInfo, ModelPrice, ModelSettings, Params, Preset } from '@/types.ts';
 import { get, guard, set, useStore, type TestResult } from '@/state/store.ts';
 
@@ -74,6 +74,10 @@ export function useModelSync() {
 }
 
 export const loadModels = () => refreshModels(get().providerId);
+export const reloadModelsNow = () => {
+  const id = get().providerId;
+  return id ? guard(() => reloadModels(id)) : Promise.resolve();
+};
 
 // ---------- model settings (system prompt + params per model, '*' = defaults for every model) ----------
 export async function saveModelSettings(v: ModelSettings) {

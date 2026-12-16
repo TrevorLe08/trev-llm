@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { STYLES, WIDTH, contrast, layoutPoster, planSections, seeded, wrap, type Item, type Section, type Size } from '../../src/lib/infographic.ts';
+import { ASPECTS, STYLES, WIDTH, contrast, layoutPoster, planSections, seeded, wrap, type Item, type Section, type Size } from '../../src/lib/infographic.ts';
 import type { InfographicContent, PosterStyle } from '../../src/types.ts';
 
 // A monospace font: every character is half the font size wide.
@@ -167,4 +167,27 @@ test('layout: insights labels its parts with their number, on the side of their 
   const labels = of(l.items, 'text').filter((t) => t.spacing === 4);
   assert.deepEqual(labels.map((t) => t.lines[0].slice(0, 2)), s.map((_, i) => String(i + 1).padStart(2, '0')));
   assert.equal(of(l.items, 'rect').filter((r) => r.fill === 'panel').length, 0);
+});
+
+test('layout: landscape (1920) and square (1360) aspects keep every item inside bounds across styles', () => {
+  for (const aspect of ['landscape', 'square'] as const) {
+    const spec = ASPECTS[aspect];
+    const data: InfographicContent = { ...full, aspect };
+    for (const style of STYLE_NAMES) {
+      const s = planSections(data, icon, aspect);
+      const l = layoutPoster(data, style, s, sizes(s, ['chart0']), measure, aspect);
+      assert.equal(l.width, spec.width);
+      assert.ok(l.height >= spec.minHeight, `${aspect} ${style}: height ${l.height} < ${spec.minHeight}`);
+      assert.ok(
+        l.items.every((i) =>
+          i.kind === 'line'
+            ? Math.max(i.x1, i.x2) <= spec.width + 0.01
+            : i.kind === 'rect' || i.kind === 'embed' || i.kind === 'grid'
+              ? i.x >= 0 && i.x + i.w <= spec.width + 0.01
+              : i.x <= spec.width + 0.01,
+        ),
+        `${aspect} ${style}: item out of horizontal bounds`,
+      );
+    }
+  }
 });

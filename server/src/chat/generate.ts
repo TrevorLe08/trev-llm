@@ -46,7 +46,7 @@ import { existsSync } from 'node:fs';
 import { savePlan } from '../agent/plans.ts';
 import { SubJobs, subAgentCloseTool, subAgentTool, subAgentWaitTool, type SubRound } from '../agent/sub.ts';
 import { WEB_PROMPT, webTools } from '../agent/web.ts';
-import { matchModelInfo, planChoice, resolveAgentModel, resolveRequestedSubModel, subChoice, subMoreChoices } from '../agent/models.ts';
+import { browserChoice, matchModelInfo, planChoice, planEffortChoice, resolveAgentModel, resolveRequestedSubModel, subChoice, subMoreChoices } from '../agent/models.ts';
 import { conversationDirs, projectDirs } from '../routes/agent-projects.ts';
 import { branchSlug, createWorktrees, worktreeNote } from '../agent/worktree.ts';
 import { assertMayUse, localOnlyMode } from './privacy.ts';
@@ -189,6 +189,7 @@ function planModeBlockReason(c: ToolCall, toolset: Toolset, folders: string[] | 
     try {
       const parsed = JSON.parse(c.args || '{}') as { mode?: unknown };
       if (parsed.mode === 'write') mode = 'write';
+      else if (parsed.mode === 'browser') mode = 'browser';
     } catch {
       return null; // let sub_agent report malformed JSON
     }
@@ -497,11 +498,14 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // the chat box keeps one level for chats (up to high) and one for agent runs (up to ultra: ultraOptions)
     // Auto: the decision model (models/decision.ts), if one is picked, says what the message needs and how hard it is
     if (s.model === AUTO && !compact) send('phase', { label: 'Auto is picking a model…' });
+    const isAgentRun = conv.agent_dir !== null && !compact;
     const decided = s.model === AUTO && !compact ? await decideAuto(history.findLast((m) => m.role === 'user')?.content ?? '', conv, ac.signal) : null;
     // a chat with Auto and no level picked (the chat box's Auto effort): the decision model's, Medium without one
-    const level = s.effort ?? (conv.agent_dir === null && s.model === AUTO ? (decided?.effort ?? 'medium') : undefined);
-    const effort = conv.agent_dir !== null ? s.agentEffort : level && EFFORTS.indexOf(level) > EFFORTS.indexOf('high') ? 'high' : level;
-    const opts = conv.agent_dir !== null && !compact ? agentOptions(conv.agent_json) : null;
+    const level = s.effort ?? (conv.agent_dir === null && s.model === AUTO && !compact ? (decided?.effort ?? 'medium') : undefined);
+    const chatLevel = level && EFFORTS.indexOf(level) > EFFORTS.indexOf('high') ? 'high' : level;
+    const effort = isAgentRun ? s.agentEffort : chatLevel;
+    const planEffort: Effort | undefined = isAgentRun ? (s.planEffort ?? planEffortChoice() ?? undefined) : undefined;
+    const opts = isAgentRun ? agentOptions(conv.agent_json) : null;
     const agent = opts && effort === 'ultra' ? ultraOptions(opts) : opts;
     // reads the latest approval mode so switching it in the chat box applies to the next tool call in the active run
     const liveApproval = () => {
@@ -640,8 +644,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         (hasFolders &&
           ([subTarget, ...moreSubs].some((t) => !!t && namesModel(lastUserText, t.model, s.model)) ||
             (SUBAGENT_NAMED.test(lastUserText) && ((await asksForSubagents(lastUserText, conv, ac.signal)) ?? SUBAGENT_ASKED.test(lastUserText))))));
+    const explicitBrowserTarget = agent ? resolveAgentModel(browserChoice(), conv) : null;
+    const browserNeeded = !!agent && history.some((m) => (m.role === 'user' && BROWSER_ASKED.test(m.content)) || m.steps_json?.includes('"browser_') || m.steps_json?.includes('"mode":"browser"'));
     const paidGuard = guardOf(provider);
-    const allowImplicitSubagents = !paidGuard || paidGuard.unrestricted || !paidGuard.manualOnly || !!subTarget;
+    const allowImplicitSubagents = !paidGuard || paidGuard.unrestricted || !paidGuard.manualOnly || !!subTarget || !!explicitBrowserTarget;
     const applyPaidAgentDefaults = !!agent && !!paidGuard && !paidGuard.unrestricted && !agent.unlimited;
     const paidStepCap = applyPaidAgentDefaults && paidGuard.agentDefaultMaxSteps > 0 ? paidGuard.agentDefaultMaxSteps : 0;
     const paidTokenCap = applyPaidAgentDefaults && paidGuard.agentDefaultMaxTokens > 0 ? paidGuard.agentDefaultMaxTokens : 0;
@@ -649,6 +655,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const effectiveMaxTokens = agent ? (agent.maxTokens || paidTokenCap) : 0;
     let planInfos: ModelInfo[] | undefined;
     let subInfos: ModelInfo[] | undefined;
+    let browserInfos: ModelInfo[] | undefined;
     let subInfo: ModelInfo | undefined;
     const invokedSkills = new Set(history.flatMap((m) => (m.role === 'user' ? [...m.content.matchAll(SKILL_TOKEN)].map((x) => x[1]) : [])));
     // A model on this computer gets the ```ui shapes from ui_format when it draws: its context is small and nothing is
@@ -746,12 +753,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             screenshotTool(folders, () => info?.vision !== false, web, liveApproval), // to see the pages it made (and of the web)
             // and to click through them: when the task asks for it, or a browser was already used in this chat
             // any message of the chat: after a plan, the user's "Proceed" names no page, though the task did
-            ...(history.some((m) => (m.role === 'user' && BROWSER_ASKED.test(m.content)) || m.steps_json?.includes('"browser_'))
-              ? browserTools(folders, liveApproval, mustPlan, () => info?.vision !== false, conv.id, web)
-              : []),
-            // a subagent reads the folder in a context of its own; a run in the app only has nothing for one to read.
-            // Only when the user's last message asks for subagents, or the run is Ultracode (ULTRA_SPLIT says when to use one).
-            ...(hasFolders && allowImplicitSubagents && subagentsAsked
+            ...(browserNeeded ? browserTools(folders, liveApproval, mustPlan, () => info?.vision !== false, conv.id, web) : []),
+            // a subagent reads the folder in a context of its own, writes inside a scope, or tests the UI in a dedicated browser context.
+            ...(allowImplicitSubagents && ((hasFolders && subagentsAsked) || browserNeeded)
               ? [
                   subAgentTool({
                     dir: dirs,
@@ -764,7 +768,14 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     note: (label) => {
                       if (waitingForSubs) send('phase', { key: 'sub_wait', label: subJobs.waitLabel(label) });
                     },
-                    allowWrite: true,
+                    allowWrite: hasFolders,
+                    allowBrowser: browserNeeded,
+                    browserTools: (visionFn) => [...browserTools(folders, liveApproval, mustPlan, visionFn, conv.id, web), screenshotTool(folders, visionFn, web, liveApproval)],
+                    browserModelName: explicitBrowserTarget?.model ?? subTarget?.model,
+                    notes: !!agent?.notes && providerCapabilities(provider).supportsAgentNotes,
+                    onBrowserChecked: () => {
+                      check.tried = (check.tried ?? 0) + 1;
+                    },
                     usedIds,
                     chatId: conv.id,
                     jobs: subJobs,
@@ -772,10 +783,54 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                     defaultReadSame: isCloud && (!effort || EFFORTS.indexOf(effort) <= EFFORTS.indexOf('high')),
                     resolveTarget: async (req) => {
                       const infoFor = async (p: ProviderRow, modelId: string) => {
-                        const list = p.id === provider.id ? infos : await listModels(p).catch(() => [] as ModelInfo[]);
+                        const list =
+                          p.id === provider.id
+                            ? infos
+                            : p.id === explicitBrowserTarget?.provider.id && browserInfos
+                              ? browserInfos
+                              : await listModels(p).catch(() => [] as ModelInfo[]);
                         return list?.find((i) => i.id === modelId);
                       };
                       if (!req.model) {
+                        if (req.mode === 'browser') {
+                          if (explicitBrowserTarget) {
+                            const bInfo = await infoFor(explicitBrowserTarget.provider, explicitBrowserTarget.model);
+                            return {
+                              provider: explicitBrowserTarget.provider,
+                              model: explicitBrowserTarget.model,
+                              info: bInfo,
+                              vision: bInfo?.vision !== false,
+                              context: bInfo?.loaded[0]?.contextLength ?? bInfo?.maxContext ?? undefined,
+                              effort: req.effort === 'lower' ? oneLower(bInfo?.reasoning, effort) : effort,
+                            };
+                          }
+                          const candidates = [
+                            ...(subTarget ? [{ provider: subTarget.provider, model: subTarget.model }] : []),
+                            ...moreSubs.map((t) => ({ provider: t.provider, model: t.model })),
+                          ];
+                          if (candidates.length) {
+                            const withInfos = await Promise.all(candidates.map(async (c) => ({ ...c, info: await infoFor(c.provider, c.model) })));
+                            const chosen = withInfos.find((c) => c.info?.vision === true) ?? withInfos.find((c) => c.info?.vision !== false);
+                            if (chosen) {
+                              return {
+                                provider: chosen.provider,
+                                model: chosen.model,
+                                info: chosen.info,
+                                vision: chosen.info?.vision !== false,
+                                context: chosen.info?.loaded[0]?.contextLength ?? chosen.info?.maxContext ?? undefined,
+                                effort: req.effort === 'lower' ? oneLower(chosen.info?.reasoning, effort) : effort,
+                              };
+                            }
+                            return {
+                              provider,
+                              model,
+                              info,
+                              vision: info?.vision !== false,
+                              context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
+                              effort: req.effort === 'lower' ? oneLower(info?.reasoning, effort) : effort,
+                            };
+                          }
+                        }
                         const baseProvider = subTarget?.provider ?? provider;
                         const baseModel = subTarget?.model ?? model;
                         const baseInfo = subTarget ? subInfo : info;
@@ -784,6 +839,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                           provider: baseProvider,
                           model: baseModel,
                           info: baseInfo,
+                          vision: baseInfo?.vision !== false,
                           context: baseInfo?.loaded[0]?.contextLength ?? baseInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
                           effort: subEffort,
                         };
@@ -803,6 +859,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                             provider: chosen.provider,
                             model: chosen.model,
                             info: tInfo,
+                            vision: tInfo?.vision !== false,
                             context: tInfo?.loaded[0]?.contextLength ?? tInfo?.maxContext ?? undefined,
                             effort: req.effort === 'lower' ? oneLower(tInfo?.reasoning, effort) : effort,
                           };
@@ -813,6 +870,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                             provider,
                             model,
                             info,
+                            vision: info?.vision !== false,
                             context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
                             effort: subEffort,
                           };
@@ -829,6 +887,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                           provider,
                           model,
                           info,
+                          vision: info?.vision !== false,
                           context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
                           effort: subEffort,
                         };
@@ -840,6 +899,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                         provider: r.provider,
                         model: r.model,
                         info: r.info,
+                        vision: r.info?.vision !== false,
                         context: r.info?.loaded[0]?.contextLength ?? r.info?.maxContext ?? undefined,
                         effort: subEffort,
                       };
@@ -1010,6 +1070,25 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let lastMain: { prompt: number; cached: number; at: number } | undefined; // main provider's latest completed round (excludes subagents)
     let prevMainHit = 0; // previous main-round cache hit ratio (for sharp-drop detection)
     let cacheDropped = false;
+    type RoleCost = { steps: number; prompt: number; cached: number; out: number; usd: number; models?: string[] };
+    const breakdown: { plan?: RoleCost; execute?: RoleCost; subagent?: RoleCost } = {};
+    const addRoleUsage = (role: 'plan' | 'execute' | 'subagent', u: typeof usage, reqUsd: number, reqModel: string) => {
+      const b = (breakdown[role] ??= { steps: 0, prompt: 0, cached: 0, out: 0, usd: 0 });
+      b.steps += 1;
+      b.prompt += u?.prompt_tokens ?? 0;
+      b.cached += u?.cached ?? 0;
+      b.out += u?.completion_tokens ?? 0;
+      b.usd += reqUsd;
+      if (reqModel && !(b.models ??= []).includes(reqModel)) b.models.push(reqModel);
+    };
+    const cloneBreakdown = () => {
+      const out: { plan?: RoleCost; execute?: RoleCost; subagent?: RoleCost } = {};
+      for (const k of ['plan', 'execute', 'subagent'] as const) {
+        const b = breakdown[k];
+        if (b) out[k] = { ...b, ...(b.models && { models: [...b.models] }) };
+      }
+      return out;
+    };
     // the run's tokens and cost so far, for the run panel while it works
     const spent = () =>
       send('spent', {
@@ -1018,6 +1097,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         out: completionTokens,
         usd,
         ...(savedUsd > 0 && { savedUsd }),
+        ...(Object.keys(breakdown).length > 0 && { breakdown: cloneBreakdown() }),
         ...(lastMain && { lastPrompt: lastMain.prompt, lastCached: lastMain.cached, at: lastMain.at }),
         ...(cacheDropped && { cacheDropped: true }),
       });
@@ -1095,6 +1175,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
 
     for (let attempt = 1; ; attempt++) {
       try {
+        if (compact && model === AUTO) {
+          const sessionModel = rest.findLast((m) => m.role === 'assistant' && m.model && m.model !== AUTO)?.model;
+          if (sessionModel) {
+            infos = await listModels(provider).catch(() => []);
+            if (!infos.length || infos.some((i) => i.id === sessionModel)) useModel(sessionModel);
+          }
+        }
         if (model === AUTO) {
           const lastUser = history.findLast((m) => m.role === 'user')?.content ?? '';
           const promptTokens =
@@ -1128,6 +1215,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         if ((effort || conv.project_id || conv.notebook_id || conv.agent_dir !== null) && !infos) infos = await listModels(provider).catch(() => []);
         if (planTarget && planTarget.provider.id !== provider.id && !planInfos) planInfos = await listModels(planTarget.provider).catch(() => []);
         if (subTarget && subTarget.provider.id !== provider.id && !subInfos) subInfos = await listModels(subTarget.provider).catch(() => []);
+        if (explicitBrowserTarget && explicitBrowserTarget.provider.id !== provider.id && !browserInfos) browserInfos = await listModels(explicitBrowserTarget.provider).catch(() => []);
         info = infos?.find((i) => i.id === model);
         subInfo = subTarget ? (subTarget.provider.id === provider.id ? infos : subInfos)?.find((i) => i.id === subTarget.model) : info;
         if ((conv.project_id || conv.notebook_id) && !agent) {
@@ -1152,7 +1240,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         // an agent run's money limit, at each model's price typed on the Models page, else the one the provider lists
         const priceOf = (pid: string, m: string, fallbackInfo?: ModelInfo) =>
           get<NonNullable<ModelInfo['price']>>('SELECT input, cached, output FROM model_prices WHERE provider_id = ? AND model = ?', pid, m) ??
-          (pid === provider.id ? infos : pid === planTarget?.provider.id ? planInfos : pid === subTarget?.provider.id ? subInfos : undefined)?.find((i) => i.id === m)?.price ??
+          (pid === provider.id ? infos : pid === planTarget?.provider.id ? planInfos : pid === subTarget?.provider.id ? subInfos : pid === explicitBrowserTarget?.provider.id ? browserInfos : undefined)?.find((i) => i.id === m)?.price ??
           fallbackInfo?.price;
         const costOf = (u: typeof usage, pid: string, m: string, fallbackInfo?: ModelInfo) => {
           const p = priceOf(pid, m, fallbackInfo);
@@ -1165,11 +1253,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           return (cached * (p.input - p.cached)) / 1e6;
         };
         trackNbUsage = (u, pid, m) => {
-          usd += costOf(u, pid, m);
+          const nbCost = costOf(u, pid, m);
+          usd += nbCost;
           savedUsd += savedOf(u, pid, m);
           billed.prompt += u?.prompt_tokens ?? 0;
           billed.cached += u?.cached ?? 0;
           completionTokens += u?.completion_tokens ?? 0;
+          addRoleUsage('execute', u, nbCost, m);
           spent();
         };
         // a helper's request: no thinking shown and nothing streamed to the page, but paid for like the run's own
@@ -1183,7 +1273,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const subParams = subProvider.id === provider.id && subModel === model ? cfg.params : settingsFor(subProvider.id, subModel).params;
           const r = await streamRound(
             subProvider,
-            { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(subParams, subProvider), ...effortParams(subTargetInfo, subEffort, subProvider.kind), tools, tool_choice: 'required' } as ChatCompletionCreateParamsStreaming,
+            { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(subParams, subProvider), ...effortParams(subTargetInfo, subEffort, subProvider.kind), tools, ...(target?.allowText && tools.length > 1 ? {} : { tool_choice: 'required' }) } as ChatCompletionCreateParamsStreaming,
             own ? AbortSignal.any([ac.signal, own]) : ac.signal,
             () => {},
             said.add,
@@ -1201,6 +1291,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           billed.prompt += r.usage?.prompt_tokens ?? 0;
           billed.cached += r.usage?.cached ?? 0;
           completionTokens += r.usage?.completion_tokens ?? 0;
+          addRoleUsage('subagent', r.usage, cost, subModel);
           spent();
           const u = r.usage && {
             prompt: r.usage.prompt_tokens,
@@ -1238,10 +1329,17 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             }
           }
           // reports of subagents that worked in the background while it went on
-          const reports = subJobs.take();
+          const { texts: reports, images: reportImages } = subJobs.takeReports();
           const subParts = [...reports, ...(pendingWaitNote ? [pendingWaitNote] : [])];
           pendingWaitNote = '';
           if (subParts.length) apiMessages.push({ role: 'user', content: subParts.join('\n\n') });
+          if (reportImages.length && info?.vision !== false) {
+            apiMessages.push({
+              role: 'user',
+              content: [{ type: 'text', text: `browser_subagent result (${reportImages.length} screenshot${reportImages.length > 1 ? 's' : ''}):` }, ...reportImages],
+            });
+            if (agent) pruneOldImages(apiMessages, 2, isCloud ? 8 : 2);
+          }
           if (agent && rounds.length - todoNudgedAt > TODO_NUDGE && toolset?.defs.some((d) => 'function' in d && d.function.name === 'todo_write')) {
             const nudge = todoNudge(rounds, check.todo);
             if (nudge) {
@@ -1280,10 +1378,12 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               }
               if (summary) {
                 const { text } = said.done();
-                usd += costOf(summary.usage, provider.id, model);
+                const sumCost = costOf(summary.usage, provider.id, model);
+                usd += sumCost;
                 billed.prompt += summary.usage?.prompt_tokens ?? 0; // it counts towards the run's cost and limits
                 billed.cached += summary.usage?.cached ?? 0;
                 completionTokens += summary.usage?.completion_tokens ?? 0;
+                addRoleUsage('execute', summary.usage, sumCost, model);
                 spent();
                 const task = history.findLast((m) => m.role === 'user')?.content ?? '';
                 // the plan goes along as it was last written, so the steps it ticks stay the same ones
@@ -1312,7 +1412,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               before.some((c) => c.status === 'error' && (!ENDS_RUN.includes(c.name) || c.name === 'finish')));
           const inPlanPhase = dualPhase && phase === 'plan' && !wrapUp;
           const planRound = dualPhase ? inPlanPhase : legacyPlanRound;
-          const planning = planRound && effort === 'none';
+          const phaseEffort = inPlanPhase ? (planEffort ?? effort) : effort;
+          const planning = planRound && phaseEffort === 'none';
           const stepProvider = inPlanPhase ? planTarget!.provider : provider;
           const stepModel = inPlanPhase ? planTarget!.model : model;
           const stepKey = `${stepProvider.id}:${stepModel}`;
@@ -1322,7 +1423,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           // Layer 6: on local models, intermediate steps think one level less than the picked effort to save latency;
           // cloud models keep the full picked effort on every step.
           const stepIsLocal = stepProvider.location === 'local' || stepProvider.kind === 'llamacpp';
-          const stepEffort = agent && !planRound && !wrapUp && stepIsLocal ? oneLower(stepInfo?.reasoning, effort) : effort;
+          const stepEffort = agent && !planRound && !wrapUp && stepIsLocal ? oneLower(stepInfo?.reasoning, phaseEffort) : phaseEffort;
           failingProvider = stepProvider;
           failing = stepModel;
           liveContext(known ? Math.round(known.prompt + estMessages(apiMessages.slice(known.len))) : undefined, undefined, true);
@@ -1401,8 +1502,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           completionTokens += usage?.completion_tokens ?? 0;
           billed.prompt += usage?.prompt_tokens ?? 0;
           billed.cached += usage?.cached ?? 0;
-          usd += costOf(usage, stepProvider.id, stepModel);
+          const stepCost = costOf(usage, stepProvider.id, stepModel);
+          usd += stepCost;
           savedUsd += savedOf(usage, stepProvider.id, stepModel);
+          addRoleUsage(inPlanPhase ? 'plan' : 'execute', usage, stepCost, stepModel);
           if (stepProvider.id === provider.id) {
             const pTokens = usage?.prompt_tokens ?? 0;
             const cTokens = usage?.cached ?? 0;
@@ -1619,6 +1722,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                   if (pic) c.shot = saveUpload(`${c.name}.${pic[1].slice(6)}`, { bytes: Buffer.from(pic[2], 'base64'), mime: pic[1] });
                 }
               }
+              if (r.images?.length && info?.vision !== false) {
+                shown.push({ type: 'text', text: `${c.name} result (${r.images.length} screenshot${r.images.length > 1 ? 's' : ''}):` }, ...r.images);
+              }
               if (r.file) c.file = r.file;
               const stepGuard = guardOf(stepProvider);
               if (agent && stepGuard && !stepGuard.unrestricted && stepGuard.consecutiveToolErrors > 0 && streak >= stepGuard.consecutiveToolErrors) {
@@ -1726,6 +1832,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         billed: billed.prompt ? { ...billed, provider: provider.id } : undefined, // for its cost (model prices, on the client)
         usd: usd || undefined, // each request at its own model's price: a subagent's at the subagent's, not the run model's
         savedUsd: savedUsd || undefined,
+        ...(Object.keys(breakdown).length > 0 && { costBreakdown: cloneBreakdown() }),
         ...(lastMain && { lastCache: { prompt: lastMain.prompt, cached: lastMain.cached, at: lastMain.at, ...(cacheDropped && { dropped: true }) } }),
         tokensPerSec: completionTokens && genSec > 0 ? completionTokens / genSec : undefined,
         ttftMs: ttft,

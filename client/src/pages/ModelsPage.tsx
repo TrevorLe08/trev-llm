@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useShallow } from 'zustand/react/shallow';
 import { ArrowLeft, Cpu, Eye, EyeOff, MoreHorizontal, SlidersHorizontal, Star, FlaskConical, MessageSquare, RefreshCw, Search, Trash2, Undo2 } from 'lucide-react';
 import { useStore, type TestResult } from '@/state/store.ts';
-import { loadModel, loadModels, setModel, setModelIcon, setHidden, setRemoved, setProvider, starredFirst, toggleStar, testKey, testModel, testModels, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
+import { loadModel, reloadModelsNow, setModel, setModelIcon, setHidden, setRemoved, setProvider, starredFirst, toggleStar, testKey, testModel, testModels, unloadModel, useCurrentProvider, useModels } from '@/state/models.ts';
 import ModelErrorBadge from '@/components/models/ModelErrorBadge.tsx';
 import { modelSettingsQuery, providersQuery, removedModelsQuery } from '@/api/queries.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
@@ -233,7 +233,7 @@ export default function ModelsPage() {
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button variant="outline" size="icon" onClick={() => void loadModels()} aria-label="Reload the model list" title="Reload the model list">
+                  <Button variant="outline" size="icon" onClick={() => void reloadModelsNow()} aria-label="Reload the model list" title="Reload the model list">
                     <RefreshCw />
                   </Button>
                   {s.providerId && (

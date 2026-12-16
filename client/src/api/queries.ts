@@ -34,7 +34,9 @@ export const queryClient = new QueryClient({
 
 export const providersQuery = queryOptions({ queryKey: ['providers'], queryFn: () => api<Provider[]>('/providers') });
 
-export const modelsQuery = (providerId: string) => queryOptions({ queryKey: ['models', providerId], queryFn: () => api<ModelInfo[]>(`/providers/${providerId}/models`), enabled: !!providerId, staleTime: 10_000 });
+export const modelsQuery = (providerId: string) => queryOptions({ queryKey: ['models', providerId], queryFn: () => api<ModelInfo[]>(`/providers/${providerId}/models`), enabled: !!providerId, staleTime: 120_000 });
+
+export const rolesSummaryQuery = queryOptions({ queryKey: ['roles-summary'], queryFn: () => api<{ configured: number; total: number }>('/settings/roles-summary') });
 
 // polled while a reply runs, so an agent run that stops to wait for the user shows it (Sidebar's dot)
 export const conversationsQuery = (q: string) =>
@@ -110,3 +112,12 @@ export const refreshConversations = () => queryClient.invalidateQueries({ queryK
 // Models removed from this app's lists (the provider still has them), to bring back.
 export const removedModelsQuery = (providerId: string) => queryOptions({ queryKey: ['models-removed', providerId], queryFn: () => api<string[]>(`/providers/${providerId}/removed`) });
 export const refreshModels = (providerId: string) => queryClient.invalidateQueries({ queryKey: ['models', providerId] });
+
+/** Forces a live upstream refresh of a provider's model list and updates cached queries. */
+export async function reloadModels(providerId: string): Promise<void> {
+  const data = await api<ModelInfo[]>(`/providers/${providerId}/models?refresh=1`);
+  if (Array.isArray(data)) queryClient.setQueryData(modelsQuery(providerId).queryKey, data);
+  for (const tab of ['agent', 'title', 'ocr']) {
+    void queryClient.invalidateQueries({ queryKey: [`${tab}-models`, providerId] });
+  }
+}

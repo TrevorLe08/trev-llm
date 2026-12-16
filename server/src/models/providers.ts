@@ -64,7 +64,26 @@ export function priceOf(p?: { prompt?: string; completion?: string; input_cache_
   return input === null || output === null ? undefined : { input, cached: per(p?.input_cache_read), output };
 }
 
-export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
+const MODEL_LIST_TTL_MS = 3 * 60_000;
+const modelListCache = new Map<string, { items: ModelInfo[]; exp: number }>();
+const modelListInFlight = new Map<string, Promise<ModelInfo[]>>();
+
+const modelListKey = (p: ProviderRow) => `${p.id}\0${p.kind}\0${p.base_url}\0${p.api_key}`;
+const cloneModels = (items: ModelInfo[]): ModelInfo[] => items.map((m) => ({ ...m, loaded: [...m.loaded] }));
+
+/** Clears cached upstream model lists (for one provider, or all providers when omitted). */
+export function clearModelListCache(providerId?: string): void {
+  if (!providerId) {
+    modelListCache.clear();
+    modelListInFlight.clear();
+    return;
+  }
+  const prefix = `${providerId}\0`;
+  for (const k of modelListCache.keys()) if (k.startsWith(prefix)) modelListCache.delete(k);
+  for (const k of modelListInFlight.keys()) if (k.startsWith(prefix)) modelListInFlight.delete(k);
+}
+
+export async function listModels(p: ProviderRow, opts?: { refresh?: boolean }): Promise<ModelInfo[]> {
   if (p.kind === 'llamacpp') {
     const files = new Map(scanModels().map((m) => [m.id, m]));
     const { data } = await routerApi<{ data: RouterModel[] }>('/models');
@@ -88,72 +107,89 @@ export async function listModels(p: ProviderRow): Promise<ModelInfo[]> {
       };
     });
   }
-  try {
-    if (p.kind === 'gemini') {
-      // Google SDK: the models that answer generateContent, minus the ones that only draw, speak or transcribe
-      const out: ModelInfo[] = [];
-      for await (const m of await googleClient(p).models.list({ config: { pageSize: 1000 } })) {
-        const id = modelId(m.name ?? '');
-        if (!m.supportedActions?.includes('generateContent') || !isChatModel('gemini', id)) continue;
-        out.push({ id, name: m.displayName, vision: true, maxContext: m.inputTokenLimit || undefined, loaded: [], reasoning: m.thinking ? geminiEffort(id) : undefined });
+  const key = modelListKey(p);
+  if (!opts?.refresh) {
+    const cached = modelListCache.get(key);
+    if (cached && Date.now() < cached.exp) return cloneModels(cached.items);
+    const pending = modelListInFlight.get(key);
+    if (pending) return cloneModels(await pending);
+  }
+  const fetchList = (async (): Promise<ModelInfo[]> => {
+    try {
+      if (p.kind === 'gemini') {
+        // Google SDK: the models that answer generateContent, minus the ones that only draw, speak or transcribe
+        const out: ModelInfo[] = [];
+        for await (const m of await googleClient(p).models.list({ config: { pageSize: 1000 } })) {
+          const id = modelId(m.name ?? '');
+          if (!m.supportedActions?.includes('generateContent') || !isChatModel('gemini', id)) continue;
+          out.push({ id, name: m.displayName, vision: true, maxContext: m.inputTokenLimit || undefined, loaded: [], reasoning: m.thinking ? geminiEffort(id) : undefined });
+        }
+        return out;
       }
-      return out;
-    }
-    const vendor = vendorOf(p);
-    // Anthropic's list comes in pages of 20 unless asked for more; an Anthropic-compatible provider is read with Anthropic's SDK
-    const list: { data: { id: string }[] } = p.kind === 'anthropic' ? { data: [] } : await (await openaiClient(p)).models.list(vendor === 'anthropic' ? { query: { limit: 1000 } } : undefined);
-    if (p.kind === 'anthropic') for await (const m of claudeClient(p).models.list({ limit: 1000 })) list.data.push(m);
-    // 9router adds capabilities/context_length to the OpenAI model list; plain OpenAI servers don't.
-    // Anthropic names its models in display_name and gives max_input_tokens; its capabilities are shaped differently.
-    // OpenRouter adds architecture, supported_parameters, reasoning, and name; Groq adds active and context_window; Mistral adds max_context_length and capabilities.completion_chat.
-    type Extra = {
-      name?: string;
-      active?: boolean;
-      context_window?: number;
-      max_context_length?: number;
-      architecture?: { input_modalities?: string[]; output_modalities?: string[] };
-      supported_parameters?: string[];
-      reasoning?: { supported_efforts?: string[]; mandatory?: boolean } | null;
-      thinking_levels?: string[];
-      capabilities?: {
-        vision?: boolean;
-        reasoning?: boolean;
-        thinkingCanDisable?: boolean;
-        completion_chat?: boolean;
-        image_input?: { supported?: boolean };
-        effort?: Record<string, { supported?: boolean } | null>;
+      const vendor = vendorOf(p);
+      // Anthropic's list comes in pages of 20 unless asked for more; an Anthropic-compatible provider is read with Anthropic's SDK
+      const list: { data: { id: string }[] } = p.kind === 'anthropic' ? { data: [] } : await (await openaiClient(p)).models.list(vendor === 'anthropic' ? { query: { limit: 1000 } } : undefined);
+      if (p.kind === 'anthropic') for await (const m of claudeClient(p).models.list({ limit: 1000 })) list.data.push(m);
+      // 9router adds capabilities/context_length to the OpenAI model list; plain OpenAI servers don't.
+      // Anthropic names its models in display_name and gives max_input_tokens; its capabilities are shaped differently.
+      // OpenRouter adds architecture, supported_parameters, reasoning, and name; Groq adds active and context_window; Mistral adds max_context_length and capabilities.completion_chat.
+      type Extra = {
+        name?: string;
+        active?: boolean;
+        context_window?: number;
+        max_context_length?: number;
+        architecture?: { input_modalities?: string[]; output_modalities?: string[] };
+        supported_parameters?: string[];
+        reasoning?: { supported_efforts?: string[]; mandatory?: boolean } | null;
+        thinking_levels?: string[];
+        capabilities?: {
+          vision?: boolean;
+          reasoning?: boolean;
+          thinkingCanDisable?: boolean;
+          completion_chat?: boolean;
+          image_input?: { supported?: boolean };
+          effort?: Record<string, { supported?: boolean } | null>;
+        };
+        context_length?: number;
+        max_input_tokens?: number | null;
+        display_name?: string;
+        pricing?: { prompt?: string; completion?: string; input_cache_read?: string }; // OpenRouter: USD per token
       };
-      context_length?: number;
-      max_input_tokens?: number | null;
-      display_name?: string;
-      pricing?: { prompt?: string; completion?: string; input_cache_read?: string }; // OpenRouter: USD per token
-    };
-    const limits = vendor === 'gemini' ? await geminiLimits(p.api_key) : new Map<string, { context: number; chat: boolean }>();
-    return list.data
-      .filter((m) => isChatModelFor(p, m.id, m as Extra) && limits.get(modelId(m.id))?.chat !== false)
-      .map((m) => {
-        const x = m as typeof m & Extra;
-        // Claude lists each effort level it takes; OpenRouter lists supported_efforts; 9router lists thinking_levels or capabilities.reasoning
-        const own = vendorOf(p) === 'anthropic' ? EFFORTS.filter((e) => x.capabilities?.effort?.[e]?.supported) : [];
-        const orEfforts = Array.isArray(x.reasoning?.supported_efforts) ? EFFORTS.filter((e) => x.reasoning!.supported_efforts!.includes(e)) : [];
-        const tlEfforts = Array.isArray(x.thinking_levels) ? EFFORTS.filter((e) => x.thinking_levels!.includes(e)) : [];
-        const reasoning = own.length
-          ? own
-          : orEfforts.length
-            ? orEfforts
-            : tlEfforts.length
-              ? tlEfforts
-              : x.capabilities?.reasoning
-                ? ROUTED.slice(x.capabilities.thinkingCanDisable ? 0 : 1)
-                : x.supported_parameters?.includes('reasoning')
-                  ? ROUTED.slice(1)
-                  : undefined;
-        const vision = x.capabilities?.vision ?? x.capabilities?.image_input?.supported ?? (x.architecture?.input_modalities ? x.architecture.input_modalities.includes('image') : undefined);
-        const maxContext = x.context_length ?? x.context_window ?? x.max_context_length ?? x.max_input_tokens ?? limits.get(modelId(m.id))?.context ?? undefined;
-        return { id: modelId(m.id), name: x.display_name ?? x.name, vision, maxContext: maxContext || undefined, loaded: [], reasoning, price: priceOf(x.pricing) };
-      });
-  } catch (err) {
-    throw new HttpError(502, friendlyError(err, p.name));
+      const limits = vendor === 'gemini' ? await geminiLimits(p.api_key) : new Map<string, { context: number; chat: boolean }>();
+      return list.data
+        .filter((m) => isChatModelFor(p, m.id, m as Extra) && limits.get(modelId(m.id))?.chat !== false)
+        .map((m) => {
+          const x = m as typeof m & Extra;
+          // Claude lists each effort level it takes; OpenRouter lists supported_efforts; 9router lists thinking_levels or capabilities.reasoning
+          const own = vendorOf(p) === 'anthropic' ? EFFORTS.filter((e) => x.capabilities?.effort?.[e]?.supported) : [];
+          const orEfforts = Array.isArray(x.reasoning?.supported_efforts) ? EFFORTS.filter((e) => x.reasoning!.supported_efforts!.includes(e)) : [];
+          const tlEfforts = Array.isArray(x.thinking_levels) ? EFFORTS.filter((e) => x.thinking_levels!.includes(e)) : [];
+          const reasoning = own.length
+            ? own
+            : orEfforts.length
+              ? orEfforts
+              : tlEfforts.length
+                ? tlEfforts
+                : x.capabilities?.reasoning
+                  ? ROUTED.slice(x.capabilities.thinkingCanDisable ? 0 : 1)
+                  : x.supported_parameters?.includes('reasoning')
+                    ? ROUTED.slice(1)
+                    : undefined;
+          const vision = x.capabilities?.vision ?? x.capabilities?.image_input?.supported ?? (x.architecture?.input_modalities ? x.architecture.input_modalities.includes('image') : undefined);
+          const maxContext = x.context_length ?? x.context_window ?? x.max_context_length ?? x.max_input_tokens ?? limits.get(modelId(m.id))?.context ?? undefined;
+          return { id: modelId(m.id), name: x.display_name ?? x.name, vision, maxContext: maxContext || undefined, loaded: [], reasoning, price: priceOf(x.pricing) };
+        });
+    } catch (err) {
+      throw new HttpError(502, friendlyError(err, p.name));
+    }
+  })();
+  modelListInFlight.set(key, fetchList);
+  try {
+    const items = await fetchList;
+    modelListCache.set(key, { items, exp: Date.now() + MODEL_LIST_TTL_MS });
+    return cloneModels(items);
+  } finally {
+    if (modelListInFlight.get(key) === fetchList) modelListInFlight.delete(key);
   }
 }
 
@@ -213,12 +249,12 @@ export function effectiveEffort(info: ModelInfo | undefined, effort: Effort | un
 
 // The model list plus what the app knows about each model: starred by the user, its icon, last error. Models the user
 // removed are left out (a router lists hundreds), so the pickers, Auto and the Models page never see them.
-export async function listModelsWithState(p: ProviderRow): Promise<ModelInfo[]> {
+export async function listModelsWithState(p: ProviderRow, opts?: { refresh?: boolean }): Promise<ModelInfo[]> {
   const customRows = all<{ model: string; name: string }>('SELECT model, name FROM model_custom WHERE provider_id = ? ORDER BY model', p.id);
   const customMap = new Map(customRows.map((c) => [c.model, c.name]));
   let upstream: ModelInfo[];
   try {
-    upstream = await listModels(p);
+    upstream = await listModels(p, opts);
   } catch (err) {
     if (!customRows.length) throw err;
     upstream = [];

@@ -30,7 +30,12 @@ type Body = {
   tools?: { function: { name: string } }[];
 };
 type Call = { name: string; args: unknown };
-type MockReply = { content?: string; call?: Call; calls?: Call[] };
+type MockReply = {
+  content?: string;
+  call?: Call;
+  calls?: Call[];
+  usage?: { prompt_tokens: number; completion_tokens: number; prompt_tokens_details?: { cached_tokens: number } };
+};
 type MockHandler = (b: Body) => MockReply | Promise<MockReply>;
 
 let onModel: MockHandler = () => ({ call: { name: 'finish', args: { summary: 'done' } } });
@@ -71,6 +76,7 @@ const mock = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       res.write(chunk({ choices: [{ index: 0, delta }] }));
       res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: calls.length ? 'tool_calls' : 'stop' }] }));
+      if (r.usage) res.write(chunk({ choices: [], usage: r.usage }));
       res.end('data: [DONE]\n\n');
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: (err as Error).message } }));
@@ -348,8 +354,141 @@ test('mid-run user message during execution hands control back to planner', asyn
   assert.deepEqual(seen.map((b) => b.model), ['big', 'small', 'big', 'small']);
 });
 
+test('dual-phase persists separate plan and execute costBreakdown summing to stats.usd', async (t) => {
+  run(
+    'INSERT OR REPLACE INTO model_prices (provider_id, model, input, cached, output) VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)',
+    'p-main', 'big', 2, 0.5, 10,
+    'p-main', 'small', 1, 0.2, 4,
+  );
+  t.after(() => run('DELETE FROM model_prices WHERE provider_id = ?', 'p-main'));
+
+  seen.length = 0;
+  let step = 0;
+  onModel = () => {
+    step++;
+    if (step === 1) {
+      return {
+        call: { name: 'ws_read', args: { path: 'src/app.ts' } },
+        usage: { prompt_tokens: 10_000, completion_tokens: 1_000, prompt_tokens_details: { cached_tokens: 2_000 } },
+      };
+    }
+    if (step === 2) {
+      return {
+        call: { name: 'exit_plan_mode', args: { plan: '1. Finish cleanly.' } },
+        usage: { prompt_tokens: 12_000, completion_tokens: 500, prompt_tokens_details: { cached_tokens: 10_000 } },
+      };
+    }
+    return {
+      call: { name: 'finish', args: { summary: 'Done.' } },
+      usage: { prompt_tokens: 20_000, completion_tokens: 2_000, prompt_tokens_details: { cached_tokens: 5_000 } },
+    };
+  };
+
+  const conv = await createRun({ approval: 'all', planModel: 'big' });
+  const res = await sendRun(conv.id, 'Inspect and finish');
+  assert.equal(res.status, 200);
+
+  const view = (await apiReq('GET', `/conversations/${conv.id}`)).json as {
+    messages: {
+      role: string;
+      stats?: {
+        usd?: number;
+        costBreakdown?: {
+          plan?: { steps: number; prompt: number; cached: number; out: number; usd: number; models?: string[] };
+          execute?: { steps: number; prompt: number; cached: number; out: number; usd: number; models?: string[] };
+        };
+      };
+    }[];
+  };
+  const reply = view.messages.findLast((m) => m.role === 'assistant');
+  assert.ok(reply?.stats?.costBreakdown);
+  const { plan, execute } = reply.stats.costBreakdown;
+  assert.ok(plan && execute);
+
+  // Plan: (8k*2 + 2k*0.5 + 1k*10)/1e6 + (2k*2 + 10k*0.5 + 0.5k*10)/1e6 = 0.027 + 0.014 = 0.041
+  assert.equal(plan.steps, 2);
+  assert.equal(plan.prompt, 22_000);
+  assert.equal(plan.cached, 12_000);
+  assert.equal(plan.out, 1_500);
+  assert.deepEqual(plan.models, ['big']);
+  assert.ok(Math.abs(plan.usd - 0.041) < 1e-9);
+
+  // Execute: (15k*1 + 5k*0.2 + 2k*4)/1e6 = 0.024
+  assert.equal(execute.steps, 1);
+  assert.equal(execute.prompt, 20_000);
+  assert.equal(execute.cached, 5_000);
+  assert.equal(execute.out, 2_000);
+  assert.deepEqual(execute.models, ['small']);
+  assert.ok(Math.abs(execute.usd - 0.024) < 1e-9);
+
+  assert.ok(Math.abs((reply.stats.usd ?? 0) - (plan.usd + execute.usd)) < 1e-9);
+});
+
 test('expandAgentCommand /plan includes Cross-file contracts guidance', () => {
   const expanded = expandAgentCommand('/plan Refactor combat loop') ?? '';
   assert.match(expanded, /## Cross-file contracts/);
   assert.match(expanded, /parameter types and units/);
+});
+
+test('compact and non-agent chats never invoke planner model or ultra effort', async (t) => {
+  await apiReq('PUT', '/settings/agent-models', {
+    plan: { providerId: 'p-main', model: 'big' },
+    planEffort: 'high',
+  });
+  t.after(async () => {
+    await apiReq('PUT', '/settings/agent-models', { plan: null, planEffort: null });
+  });
+
+  // 1) Normal non-agent chat with global planner configured -> never calls 'big', no plan tools
+  seen.length = 0;
+  onModel = () => ({ content: 'Regular chat reply.' });
+  const chatConv = ((await apiReq('POST', '/conversations', {})).json as { conversation: { id: string } }).conversation;
+  const chatRes = await sendRun(chatConv.id, 'Explain closures');
+  assert.equal(chatRes.status, 200);
+  assert.deepEqual(seen.map((b) => b.model), ['small']);
+  assert.equal(toolNames(seen[0]).includes('exit_plan_mode'), false);
+  assert.equal(toolNames(seen[0]).includes('enter_plan_mode'), false);
+
+  // 2) /compact on normal chat with model: 'auto' uses session AI ('small'), not planner ('big')
+  seen.length = 0;
+  onModel = () => ({ content: 'Compact summary from session AI.' });
+  const compactChatRes = await fetch(`${base}/conversations/${chatConv.id}/compact`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ providerId: 'p-main', model: 'auto', instructions: '' }),
+  });
+  await compactChatRes.text();
+  assert.equal(compactChatRes.status, 200);
+  assert.deepEqual(seen.map((b) => b.model), ['small']);
+
+  // 3) Agent run -> 2-phase uses 'big' then 'small'; /compact on it even with agentEffort:'ultra' uses ONLY 'small'
+  seen.length = 0;
+  let step = 0;
+  onModel = () => {
+    step++;
+    if (step === 1) return { call: { name: 'exit_plan_mode', args: { plan: 'Quick edit' } } };
+    return { call: { name: 'finish', args: { summary: 'Agent done.' } } };
+  };
+  const agentConv = await createRun({ approval: 'all' });
+  assert.equal((await sendRun(agentConv.id, 'Do something')).status, 200);
+  assert.deepEqual(seen.map((b) => b.model), ['big', 'small']);
+
+  seen.length = 0;
+  onModel = () => ({ content: 'Agent summary from session model.' });
+  const compactAgentRes = await fetch(`${base}/conversations/${agentConv.id}/compact`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      providerId: 'p-main',
+      model: 'auto',
+      agentEffort: 'ultra',
+      effort: 'medium',
+      planEffort: 'high',
+      instructions: '',
+    }),
+  });
+  await compactAgentRes.text();
+  assert.equal(compactAgentRes.status, 200);
+  assert.deepEqual(seen.map((b) => b.model), ['small']);
+  assert.equal(seen[0].tools?.length ?? 0, 0);
 });

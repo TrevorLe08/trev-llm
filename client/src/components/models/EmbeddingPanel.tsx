@@ -5,7 +5,7 @@ import { Link, useLocation } from 'react-router';
 import { toast } from 'sonner';
 import { Database, Folder, List, Play, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
-import { embeddingQuery, llamaQuery, modelsQuery, providersQuery, queryClient } from '@/api/queries.ts';
+import { embeddingQuery, llamaQuery, modelsQuery, providersQuery, queryClient, rolesSummaryQuery } from '@/api/queries.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import ModelDropdown from '@/components/models/ModelDropdown.tsx';
 import ModelCard, { EmptyModelCard, RoleHeader } from '@/components/models/ModelCard.tsx';
@@ -51,6 +51,7 @@ export default function EmbeddingPanel() {
     setSaving(true);
     try {
       queryClient.setQueryData(embeddingQuery.queryKey, await api<EmbedStatus>('/settings/embedding', 'PUT', { choice, confirmCloud }));
+      void queryClient.invalidateQueries({ queryKey: rolesSummaryQuery.queryKey });
       setDraft(null);
       toast.success(choice ? `Notebook search now uses ${choice.model} too` : 'Notebook search uses keywords only');
     } catch (err) {
@@ -230,6 +231,7 @@ function RerankSection() {
     setSaving(true);
     try {
       queryClient.setQueryData(['rerank'], await api('/settings/rerank', 'PUT', { choice, confirmCloud }));
+      void queryClient.invalidateQueries({ queryKey: rolesSummaryQuery.queryKey });
       setDraft(null);
       toast.success(choice ? `Notebook search is reranked by ${choice.model}` : 'Reranking off');
     } catch (err) {

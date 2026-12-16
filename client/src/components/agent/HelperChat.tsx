@@ -146,6 +146,7 @@ function Turn({ call, parent, name }: { call: ToolCall; parent?: string | null; 
             <span className="min-w-0 truncate">
               {name}
               {call.sub?.mode === 'write' && ' · Changes files'}
+              {call.sub?.mode === 'browser' && ' · Browser testing'}
               {call.sub?.model && ` · ${call.sub.model}`}
             </span>
             {busy && call.startedAt && <Elapsed start={call.startedAt} />}

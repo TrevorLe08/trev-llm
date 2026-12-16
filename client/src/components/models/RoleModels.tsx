@@ -62,15 +62,20 @@ export default function RoleModels({
   const { providerId } = browse;
   const { data: providers = [] } = useQuery(providersQuery);
   const provider = providers.find((p) => p.id === providerId);
-  const { data: ids = [], error, isFetching } = useQuery({
+  const reuseProvider = (tab === 'agent' || tab === 'title' || tab === 'ocr') && !!provider && provider.kind !== 'llamacpp' && providerId !== CUSTOM;
+  const { data: fetchedIds = [], error: fetchedError, isFetching: fetchedBusy } = useQuery({
     queryKey: [`${tab}-models`, providerId], // the same list ModelPicker fetches
     queryFn: () => api<string[]>(`/settings/${tab}/models`, 'POST', { providerId }),
-    enabled: !!providerId && providerId !== CUSTOM,
+    enabled: !!providerId && providerId !== CUSTOM && !reuseProvider,
     staleTime: 60_000,
     retry: false,
   });
   // names, context and listed prices where the provider lists them (never llama.cpp's: listing can start llama-server)
-  const { data: meta = [] } = useQuery({ ...modelsQuery(providerId), enabled: !!provider && provider.kind !== 'llamacpp', retry: false });
+  const metaQuery = useQuery({ ...modelsQuery(providerId), enabled: !!provider && provider.kind !== 'llamacpp', retry: false });
+  const meta = metaQuery.data ?? [];
+  const ids = reuseProvider ? meta.filter((m) => m.type !== 'embedding').map((m) => m.id) : fetchedIds;
+  const error = reuseProvider ? metaQuery.error : fetchedError;
+  const isFetching = reuseProvider ? metaQuery.isFetching : fetchedBusy;
   const { data: icons = [] } = useQuery(modelIconsQuery);
   const [q, setQ] = useState('');
   const [only, setOnly] = useState<keyof typeof FILTERS>('all');

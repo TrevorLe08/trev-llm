@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AlertTriangle, ArrowRightLeft, BookOpen, Binary, Calculator, CheckCircle, Clock, Code, Cpu, Database, Download, FlaskConical, Gauge, GitBranch, Globe, GraduationCap, HardDrive, Layers, Lightbulb, ListChecks, MemoryStick, Network, Puzzle, Scale, Shield, Sigma, Target, Timer, TrendingUp, Users, Zap, type LucideIcon } from 'lucide-react';
-import type { InfographicContent } from '@/types.ts';
-import { STYLES, layoutPoster, planSections, posterStyle } from '@/lib/infographic.ts';
+import { AlertTriangle, ArrowRightLeft, BookOpen, Binary, Calculator, CheckCircle, Clock, Code, Cpu, Database, Download, FlaskConical, Gauge, GitBranch, Globe, GraduationCap, HardDrive, Layers, Lightbulb, ListChecks, MemoryStick, Network, Puzzle, Scale, Shield, Sigma, Target, Timer, TrendingUp, Undo2, Users, WandSparkles, Zap, type LucideIcon } from 'lucide-react';
+import type { InfographicContent, PosterAspect } from '@/types.ts';
+import { ASPECTS, STYLES, layoutPoster, planSections, posterAspect, posterStyle } from '@/lib/infographic.ts';
 import type { Card } from '@/components/notebooks/antv.ts';
 import { downloadBlob } from '@/lib/study-export.ts';
 import { fontStack, useAppearance } from '@/state/appearance.ts';
+import { ask } from '@/components/layout/AskDialog.tsx';
+import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 
 // The icons the server's request offers (server/src/chat/studio.ts); any other name shows a lightbulb.
 const ICONS: Record<string, LucideIcon> = {
@@ -71,14 +74,47 @@ async function embeddedFont(font: string) {
 // An infographic made by Studio: one long poster in the style picked before it was made, each part in a layout of the app's
 // or a card drawn by AntV Infographic (loaded with the first poster). A passage the app could not find in its source has an amber mark or a ⚠, in the files
 // too: the picture carries nothing else to say that it was not checked.
-export function Infographic({ title, data, onStyle }: { title: string; data: InfographicContent; onStyle?: (style: string) => void }) {
+export function Infographic({
+  title,
+  data,
+  onStyle,
+  onAspect,
+  onRevise,
+  onUndo,
+}: {
+  title: string;
+  data: InfographicContent;
+  onStyle?: (style: string) => void;
+  onAspect?: (aspect: PosterAspect) => void;
+  onRevise?: (instruction: string) => Promise<void>;
+  onUndo?: () => void;
+}) {
   const style = posterStyle(data.style); // an old name as the look it became; one from a newer app: the default, not a crash
+  const aspect = posterAspect(data.aspect);
   const c = STYLES[style].colors;
-  const sections = useMemo(() => planSections(data, iconUri), [data]);
+  const sections = useMemo(() => planSections(data, iconUri, aspect), [data, aspect]);
   const font = useFont();
   const measure = useMemo(() => measureIn(font), [font]);
   const [cards, setCards] = useState<Record<string, Card> | null>(null);
   const [failed, setFailed] = useState('');
+  const [revising, setRevising] = useState(false);
+  const reviseThis = async () => {
+    const instruction = (
+      await ask({
+        title: 'Revise infographic',
+        description: 'Describe what to change (e.g. shorter points, highlight X, add a comparison or change chart). Unchanged panels stay as they are.',
+        input: '',
+        confirm: 'Revise',
+      })
+    )?.trim();
+    if (!instruction || !onRevise) return;
+    setRevising(true);
+    try {
+      await onRevise(instruction);
+    } finally {
+      setRevising(false);
+    }
+  };
   useEffect(() => {
     let live = true;
     setCards(null);
@@ -94,7 +130,7 @@ export function Infographic({ title, data, onStyle }: { title: string; data: Inf
       live = false;
     };
   }, [sections, style, font]);
-  const layout = useMemo(() => cards && layoutPoster(data, style, sections, cards, measure), [cards, data, style, sections, measure]);
+  const layout = useMemo(() => cards && layoutPoster(data, style, sections, cards, measure, aspect), [cards, data, style, sections, measure, aspect]);
   const svg = useRef<SVGSVGElement>(null);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null); // the mark under the pointer
 
@@ -131,10 +167,10 @@ export function Infographic({ title, data, onStyle }: { title: string; data: Inf
   if (!layout || !cards) return <p className="p-6 text-sm text-muted-foreground">Drawing the poster…</p>;
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {onStyle ? (
           <Select value={style} onValueChange={onStyle}>
-            <SelectTrigger size="sm" aria-label="Style" className="mr-auto">
+            <SelectTrigger size="sm" aria-label="Style">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -146,8 +182,33 @@ export function Infographic({ title, data, onStyle }: { title: string; data: Inf
             </SelectContent>
           </Select>
         ) : (
-          <span className="mr-auto text-xs text-muted-foreground">{STYLES[style].label}</span>
+          <span className="text-xs text-muted-foreground">{STYLES[style].label}</span>
         )}
+        {onAspect && (
+          <Select value={aspect} onValueChange={(v) => onAspect(v as PosterAspect)}>
+            <SelectTrigger size="sm" aria-label="Aspect ratio">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.entries(ASPECTS) as [PosterAspect, (typeof ASPECTS)[PosterAspect]][]).map(([k, a]) => (
+                <SelectItem key={k} value={k}>
+                  {a.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {onRevise && (
+          <Button variant="outline" size="sm" onClick={() => void reviseThis()} disabled={revising}>
+            {revising ? <Spinner kind="busy" className="h-4 w-6" /> : <WandSparkles />} Revise
+          </Button>
+        )}
+        {onUndo && (
+          <Button variant="ghost" size="sm" onClick={onUndo} disabled={revising} title="Put back the infographic as it was before the last revise">
+            <Undo2 /> Undo
+          </Button>
+        )}
+        <span className="flex-1" />
         <Button variant="outline" size="sm" onClick={() => void saveSvg()}>
           <Download /> SVG
         </Button>
@@ -155,7 +216,7 @@ export function Infographic({ title, data, onStyle }: { title: string; data: Inf
           <Download /> PNG
         </Button>
       </div>
-      <div className="relative mx-auto max-w-[1080px]">
+      <div className={cn('relative mx-auto', aspect === 'landscape' ? 'max-w-full' : aspect === 'square' ? 'max-w-[1200px]' : 'max-w-[1080px]')}>
         <div className="overflow-hidden rounded-lg border">
         <svg ref={svg} xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${layout.width} ${layout.height}`} width={layout.width} height={layout.height} className="block h-auto w-full" role="img" aria-label={`Infographic: ${data.title}`} fontFamily={font}>
           <rect width={layout.width} height={layout.height} fill={c.bg} />

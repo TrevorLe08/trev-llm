@@ -974,4 +974,122 @@ test('slides: illustrate places source:<id> and page:<sourceId>:<page> without a
   assert.equal(r1.status, 200);
   assert.equal(r1.headers.get('content-type'), 'image/png');
   assert.ok(Buffer.from(await r1.arrayBuffer()).length > 100);
+
+  // Revise slide can also attach/place a source:<id> visual immediately.
+  script = [
+    {
+      content: JSON.stringify({
+        markdown: `## Hình nguồn cập nhật\nLayout: picture\nImage: source:${imgA}\nMô tả mới cho hình trang 1.\nNote: Đã cập nhật ghi chú.`,
+      }),
+    },
+  ];
+  const rev = await call('POST', `/notebooks/${nbA}/studio/${made.id}/revise`, { slide: 2, instruction: 'attach source image' });
+  assert.equal(rev.status, 200);
+  const revSlide = (rev.data as { id: string; content: Deck }[]).find((x) => x.id === made.id)!.content.slides[2];
+  assert.equal(revSlide.title, 'Hình nguồn cập nhật');
+  assert.equal(revSlide.picture, 'png');
+});
+
+test('infographic: aspect ratio, PATCH aspect, reviseInfographic with verified citations, and undoRevise', async () => {
+  const nb = (await call('POST', '/notebooks', { name: 'InfoRevise' })).data.notebook.id as string;
+  const now = Date.now();
+  const srcText = 'CPU cache reduces latency to 1 ns compared with 100 ns in RAM. Cache hits reach 95% on sequential code.';
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'inf-src', 'cache.md', 'text/plain', srcText.length, srcText, now);
+  writeFileSync(path.join(UPLOAD_DIR, 'inf-src'), srcText);
+  await call('POST', `/notebooks/${nb}/sources`, { files: [{ id: 'inf-src' }] });
+
+  const initialPoster = {
+    title: 'Memory Cache',
+    subtitle: 'Why latency matters',
+    stats: [{ value: '1 ns', label: 'L1 latency', source: 'cache.md', quote: 'CPU cache reduces latency to 1 ns compared with 100 ns in RAM' }],
+    pointsHeading: 'Core ideas',
+    points: [
+      { icon: 'cpu', heading: 'Fast L1', text: 'CPU cache cuts latency dramatically.', source: 'cache.md', quote: 'CPU cache reduces latency to 1 ns compared with 100 ns in RAM' },
+      { icon: 'zap', heading: 'High hit rate', text: 'Sequential access gets 95% hits.', source: 'cache.md', quote: 'Cache hits reach 95% on sequential code' },
+      { icon: 'layers', heading: 'RAM fallback', text: 'RAM takes 100 ns on miss.', source: 'cache.md', quote: 'compared with 100 ns in RAM' },
+    ],
+    takeaway: 'Locality drives cache speed.',
+  };
+  const made = (await make(nb, [{ content: JSON.stringify(initialPoster) }], 'infographic', { aspect: 'landscape' })) as Out & {
+    content: { title: string; style?: string; aspect?: string; stats: { verified: boolean }[]; undo?: unknown };
+  };
+  assert.equal(made.status, 'done');
+  assert.equal(made.content.aspect, 'landscape');
+
+  // Switch aspect & style via PATCH
+  const patched = await call('PATCH', `/notebooks/${nb}/studio/${made.id}`, { style: 'neon', aspect: 'square' });
+  assert.equal(patched.status, 200);
+  const afterPatch = (patched.data as (typeof made)[]).find((x) => x.id === made.id)!;
+  assert.equal(afterPatch.content.style, 'neon');
+  assert.equal(afterPatch.content.aspect, 'square');
+
+  // Non-infographic rejects aspect updates
+  const deckMade = (await make(nb, [{ content: JSON.stringify({ title: 'Deck', markdown: '## One\n- Point\nNote: n' }) }], 'slides')) as Out;
+  const badPatch = await call('PATCH', `/notebooks/${nb}/studio/${deckMade.id}`, { aspect: 'landscape' });
+  assert.equal(badPatch.status, 400);
+
+  // Revise infographic keeps style/aspect, verifies quotes, and stores undo snapshot
+  script = [
+    {
+      content: JSON.stringify({
+        ...initialPoster,
+        title: 'Memory Cache Revised',
+        points: [
+          ...initialPoster.points.slice(0, 2),
+          { icon: 'layers', heading: 'Sequential speed', text: 'Sequential code reaches 95% hits.', source: 'cache.md', quote: 'Cache hits reach 95% on sequential code' },
+        ],
+      }),
+    },
+  ];
+  const revised = await call('POST', `/notebooks/${nb}/studio/${made.id}/revise`, { instruction: 'focus point 3 on hit rate' });
+  assert.equal(revised.status, 200);
+  const afterRevise = (revised.data as (typeof made)[]).find((x) => x.id === made.id)!;
+  assert.equal(afterRevise.content.title, 'Memory Cache Revised');
+  assert.equal(afterRevise.content.style, 'neon');
+  assert.equal(afterRevise.content.aspect, 'square');
+  assert.equal(afterRevise.content.stats[0].verified, true);
+  assert.ok(afterRevise.content.undo);
+
+  // Undo restores previous title and clears undo
+  const undone = await call('POST', `/notebooks/${nb}/studio/${made.id}/revise`, { undo: true });
+  assert.equal(undone.status, 200);
+  const afterUndo = (undone.data as (typeof made)[]).find((x) => x.id === made.id)!;
+  assert.equal(afterUndo.content.title, 'Memory Cache');
+  assert.equal(afterUndo.content.undo, undefined);
+});
+
+test('notebooks view exposes academic citation metadata from notebook_sources.meta_json', async () => {
+  const nb = (await call('POST', '/notebooks', { name: 'CitationsNb' })).data.notebook.id as string;
+  const now = Date.now();
+  const body = 'Transformer attention paper abstract.';
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'cite-src', 'Vaswani2017.pdf', 'text/plain', body.length, body, now);
+  writeFileSync(path.join(UPLOAD_DIR, 'cite-src'), body);
+  run(
+    'INSERT INTO notebook_sources (notebook_id, attachment_id, added_at, meta_json) VALUES (?, ?, ?, ?)',
+    nb,
+    'cite-src',
+    now,
+    JSON.stringify({
+      title: 'Attention Is All You Need',
+      authors: ['Ashish Vaswani', 'Noam Shazeer'],
+      year: 2017,
+      venue: 'NeurIPS',
+      doi: '10.5555/3295222.3295349',
+      arxiv: '1706.03762',
+      url: 'https://arxiv.org/abs/1706.03762',
+    }),
+  );
+  const view = (await call('GET', `/notebooks/${nb}`)).data as {
+    sources: { id: string; citation?: { title?: string; authors?: string[]; year?: number; venue?: string; doi?: string; arxiv?: string; url?: string } }[];
+  };
+  const src = view.sources.find((s) => s.id === 'cite-src')!;
+  assert.deepEqual(src.citation, {
+    title: 'Attention Is All You Need',
+    authors: ['Ashish Vaswani', 'Noam Shazeer'],
+    year: 2017,
+    venue: 'NeurIPS',
+    doi: '10.5555/3295222.3295349',
+    arxiv: '1706.03762',
+    url: 'https://arxiv.org/abs/1706.03762',
+  });
 });

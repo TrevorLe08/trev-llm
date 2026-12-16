@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
-import { providersQuery, queryClient } from '@/api/queries.ts';
+import { providersQuery, queryClient, rolesSummaryQuery } from '@/api/queries.ts';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
 import { choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
 import ModelCard, { EmptyModelCard, RoleHeader } from '@/components/models/ModelCard.tsx';
@@ -33,6 +33,7 @@ export default function ImagePanel() {
     setSaving(true);
     try {
       queryClient.setQueryData(imageQuery.queryKey, await api<ImageSettings>('/settings/image', 'PUT', { choice: choice && { ...choice, model: choice.model.trim() } }));
+      void queryClient.invalidateQueries({ queryKey: rolesSummaryQuery.queryKey });
       setDraft(null);
       toast.success(choice ? `The AI now draws with ${choice.model}` : 'Pictures are off: the AI is not offered image_create');
     } catch (err) {

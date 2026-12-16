@@ -239,14 +239,14 @@ export default function ModelPicker({
   const { data: models = [], error, isFetching } = useQuery({
     queryKey: [`${tab}-models`, value.providerId],
     queryFn: () => api<string[]>(`/settings/${tab}/models`, 'POST', { providerId: value.providerId }),
-    enabled: !!value.providerId && value.providerId !== CUSTOM,
+    enabled: !browse && !!value.providerId && value.providerId !== CUSTOM,
     staleTime: 60_000,
     retry: false,
   });
   // llama.cpp models are never fetched here automatically because /providers/:id/models can start llama-server.
   const { data: meta } = useQuery({
     ...modelsQuery(value.providerId),
-    enabled: !!provider && provider.kind !== 'llamacpp',
+    enabled: !browse && !!provider && provider.kind !== 'llamacpp',
     retry: false,
   });
   const infoList = meta ?? (provider ? queryClient.getQueryData(modelsQuery(value.providerId).queryKey) : undefined) ?? [];

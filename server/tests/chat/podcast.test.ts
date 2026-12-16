@@ -399,3 +399,56 @@ test('the chime: a 16-bit mono WAV as long as the last scene, loud but never cli
   assert.ok(peak > 8000 && peak < 32767, `peak ${peak}`);
   assert.equal(w.readInt16LE(44), 0); // silent until the logo lands
 });
+
+test('video revise: rewrites 1 slide, re-narrates only its clip, drops stale video.mp4, and undo restores slide + audio', async () => {
+  await call('PUT', '/settings/voice', { choice: { providerId: 'lm', model: 'tts-1' } });
+  const nb = (await call('POST', '/notebooks', { name: 'VideoReviseNb' })).data.notebook.id as string;
+  const text = 'Cache keeps recent items fast. RAM stores working programs.';
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, ?, ?)', 'vid-src', 'notes.md', 'text/plain', text.length, text, Date.now());
+  writeFileSync(path.join(UPLOAD_DIR, 'vid-src'), text);
+  await call('POST', `/notebooks/${nb}/sources`, { files: [{ id: 'vid-src' }] });
+
+  const initialVideo = {
+    title: 'Fast Memory',
+    markdown: '## Why cache matters?\nNote: Ever wondered why programs run faster?\n\n## Cache speed\n- Saves recent values\nNote: Short original note.',
+  };
+  replies = [JSON.stringify(initialVideo)];
+  spoken.length = 0;
+  const started = (await call('POST', `/notebooks/${nb}/studio`, { kind: 'video', providerId: 'lm', model: 'main' })).data as { id: string }[];
+  const outId = started[0].id;
+  let item: { status: string; content: Video & { undo?: unknown } } | undefined;
+  for (let i = 0; i < 100; i++) {
+    item = ((await call('GET', `/notebooks/${nb}/studio`)).data as typeof item[]).find((x) => x && 'status' in x)!;
+    if (item && item.status !== 'running') break;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.equal(item?.status, 'done');
+  const origMs = item!.content.narration![2];
+  // Simulate a pre-rendered video.mp4 that must be invalidated after revise/undo
+  const mp4Path = path.join(audioDir(outId), 'video.mp4');
+  writeFileSync(mp4Path, Buffer.from('stale-mp4'));
+
+  spoken.length = 0;
+  const longerNote = 'This much longer revised narration explains exactly how L1 cache serves data.';
+  replies = [JSON.stringify({ markdown: `## Cache speed updated\n- Keeps hot data close\nNote: ${longerNote}` })];
+  const rev = await call('POST', `/notebooks/${nb}/studio/${outId}/revise`, { slide: 1, instruction: 'expand explanation' });
+  assert.equal(rev.status, 200);
+  // Only the revised slide (clip index 2) was spoken again
+  assert.equal(spoken.length, 1);
+  assert.equal(spoken[0].input, longerNote);
+  assert.equal(existsSync(mp4Path), false);
+  const afterRev = (rev.data as { id: string; content: Video & { undo?: unknown } }[]).find((x) => x.id === outId)!;
+  assert.equal(afterRev.content.slides[1].title, 'Cache speed updated');
+  assert.ok(afterRev.content.narration![2] > origMs);
+  assert.ok(afterRev.content.undo);
+
+  // Undo restores slide content, original narration ms, and removes stale video.mp4 if recreated
+  writeFileSync(mp4Path, Buffer.from('stale-mp4-2'));
+  const undone = await call('POST', `/notebooks/${nb}/studio/${outId}/revise`, { undo: true });
+  assert.equal(undone.status, 200);
+  assert.equal(existsSync(mp4Path), false);
+  const afterUndo = (undone.data as { id: string; content: Video & { undo?: unknown } }[]).find((x) => x.id === outId)!;
+  assert.equal(afterUndo.content.slides[1].title, 'Cache speed');
+  assert.equal(afterUndo.content.narration![2], origMs);
+  assert.equal(afterUndo.content.undo, undefined);
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deleteSlide, duplicateSlide, isRichDeckPath, parseRichDeck, reorderSlides, replaceSlideHtml } from '@/lib/rich-deck.ts';
+import { computeMoveSnap, computeResize, deleteSlide, duplicateSlide, isRichDeckPath, parseRichDeck, reorderSlides, replaceSlideHtml } from '@/lib/rich-deck.ts';
 
 const SAMPLE = `<!doctype html>
 <html>
@@ -82,4 +82,47 @@ test('replaceSlideHtml, reorderSlides, duplicateSlide, and deleteSlide preserve 
   const single = deleteSlide(deleteSlide(SAMPLE, 1), 1);
   assert.equal(parseRichDeck(single).length, 1);
   assert.equal(deleteSlide(single, 0), single);
+});
+
+test('computeMoveSnap aligns to slide center and sibling edges within tolerance', () => {
+  const targets = [{ left: 100, top: 200, w: 300, h: 100 }];
+  // Moving left edge close to target left (104 vs 100) and top close to target top (203 vs 200)
+  const nearSibling = computeMoveSnap({ left: 104, top: 203, w: 200, h: 80 }, targets);
+  assert.equal(nearSibling.dx, -4);
+  assert.equal(nearSibling.dy, -3);
+  assert.ok(nearSibling.guides.some((g) => g.axis === 'x' && g.pos === 100));
+  assert.ok(nearSibling.guides.some((g) => g.axis === 'y' && g.pos === 200));
+
+  // Center of 200px box at left=543 => centerX=643 -> snaps -3 to slide center 640
+  const nearCenter = computeMoveSnap({ left: 543, top: 10, w: 200, h: 80 }, []);
+  assert.equal(nearCenter.dx, -3);
+  assert.ok(nearCenter.guides.some((g) => g.axis === 'x' && g.pos === 640));
+
+  // Outside tolerance (all anchors > 6px away from targets and slide guides) does not snap
+  const far = computeMoveSnap({ left: 112, top: 230, w: 200, h: 80 }, targets);
+  assert.deepEqual(far, { dx: 0, dy: 0, guides: [] });
+});
+
+test('computeResize handles corners, opposite anchor edges, minSize clamp, Shift aspect lock, and snap', () => {
+  const start = { left: 100, top: 100, w: 200, h: 100 };
+
+  const se = computeResize(start, 'se', 50, -20);
+  assert.deepEqual(se.box, { left: 100, top: 100, w: 250, h: 80 });
+
+  // Pulling NW shifts top-left while keeping bottom-right fixed at (300, 200)
+  const nw = computeResize(start, 'nw', 20, 10);
+  assert.deepEqual(nw.box, { left: 120, top: 110, w: 180, h: 90 });
+
+  // Pulling past minimum size clamps cleanly to 24px
+  const clamped = computeResize(start, 'w', 500, 0);
+  assert.deepEqual(clamped.box, { left: 276, top: 100, w: 24, h: 100 });
+
+  // Shift locks initial 2:1 aspect ratio
+  const locked = computeResize(start, 'se', 100, 0, { lockAspect: true });
+  assert.deepEqual(locked.box, { left: 100, top: 100, w: 300, h: 150 });
+
+  // Snap east edge to sibling right edge (400)
+  const snapped = computeResize(start, 'e', 97, 0, { targets: [{ left: 300, top: 50, w: 100, h: 40 }], snap: true });
+  assert.deepEqual(snapped.box, { left: 100, top: 100, w: 300, h: 100 });
+  assert.ok(snapped.guides.some((g) => g.axis === 'x' && g.pos === 400));
 });

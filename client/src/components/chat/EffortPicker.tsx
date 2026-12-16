@@ -1,13 +1,19 @@
 import { useEffect, useId, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Popover, Slider } from 'radix-ui';
 import { ChevronDown, Sparkles, Zap } from 'lucide-react';
+import { toast } from 'sonner';
+import { api } from '@/api/client.ts';
+import { modelsQuery, providersQuery, queryClient } from '@/api/queries.ts';
+import { agentModelsQuery, type AgentModelsConfig } from '@/components/models/AgentModelsPanel.tsx';
 import { setEffort, useStore } from '@/state/store.ts';
 import { AUTO, useSelectedModel } from '@/state/models.ts';
 import { reducedMotion } from '@/state/appearance.ts';
-import { AGENT_LEVELS, CHAT_LEVELS, capEffort, effortOf, type Effort } from '@/types.ts';
+import { AGENT_LEVELS, CHAT_LEVELS, EFFORT_LABEL, PLAN_EFFORTS, capEffort, effortOf, type Effort } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
-export const EFFORT_LABEL: Record<Effort, string> = { none: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultracode' };
+export { EFFORT_LABEL };
+const SHORT_LABEL: Record<Exclude<Effort, 'ultra'>, string> = { none: 'Off', low: 'Low', medium: 'Med', high: 'High', xhigh: 'XHigh', max: 'Max' };
 // What each level is for, under the slider (Ultracode's is said with the model's own top level).
 const EFFORT_HINT: Record<Exclude<Effort, 'ultra'>, string> = {
   none: 'No thinking: it answers straight away.',
@@ -45,6 +51,27 @@ export function useEffort(agent: boolean) {
 // The effort slider, with what the level is for under it.
 export function EffortSlider({ agent }: { agent: boolean }) {
   const e = useEffort(agent);
+  const providerId = useStore((s) => s.providerId);
+  const activeModel = useStore((s) => s.model);
+  const { data: agentModels } = useQuery({ ...agentModelsQuery, enabled: agent });
+  const { data: providers = [] } = useQuery({ ...providersQuery, enabled: agent });
+  const hasSeparatePlanner = agent && !!agentModels?.plan && (agentModels.plan.providerId !== providerId || agentModels.plan.model !== activeModel);
+  const planProv = providers.find((p) => p.id === agentModels?.plan?.providerId);
+  const { data: planListed = [] } = useQuery({ ...modelsQuery(agentModels?.plan?.providerId ?? ''), enabled: hasSeparatePlanner && planProv?.kind !== 'llamacpp', retry: false });
+  const planMeta = agentModels?.plan ? planListed.find((m) => m.id === agentModels.plan!.model) : undefined;
+  const planLevels = planMeta?.reasoning?.length ? PLAN_EFFORTS.filter((x) => planMeta.reasoning!.includes(x)) : PLAN_EFFORTS;
+  const [savingPlan, setSavingPlan] = useState(false);
+  const setPlanEffort = async (next: Exclude<Effort, 'ultra'> | null) => {
+    setSavingPlan(true);
+    try {
+      const res = await api<AgentModelsConfig>('/settings/agent-models', 'PUT', { planEffort: next });
+      queryClient.setQueryData(agentModelsQuery.queryKey, res);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSavingPlan(false);
+    }
+  };
   // moved up to the top level just now: ripples and a violet glow for a few seconds (not on opening)
   const [burst, setBurst] = useState(0);
   useEffect(() => {
@@ -55,9 +82,17 @@ export function EffortSlider({ agent }: { agent: boolean }) {
   if (!e) return null;
   const { levels, level, picked, i, top, tone, name, isAuto, auto, own } = e;
   return (
-    <div data-burst={burst ? '' : undefined} className="relative p-3.5">
+    <div data-burst={burst ? '' : undefined} className="relative">
+      <div className="p-3.5">
       <p className={cn('mb-2.5 text-center text-sm font-semibold', top && tone)}>
-        {top ? 'Consumes tokens faster' : <><span className={tone}>{auto ? 'Auto' : EFFORT_LABEL[level]}</span> effort</>}
+        {top ? (
+          hasSeparatePlanner ? 'Consumes tokens faster · Execute' : 'Consumes tokens faster'
+        ) : (
+          <>
+            {hasSeparatePlanner && <span className="text-muted-foreground font-normal">Execute: </span>}
+            <span className={tone}>{auto ? 'Auto' : EFFORT_LABEL[level]}</span> effort
+          </>
+        )}
       </p>
       {/* a chat with Auto: the decision model may pick the level per message; moving the slider picks one instead */}
       {isAuto && !agent && (
@@ -115,6 +150,44 @@ export function EffortSlider({ agent }: { agent: boolean }) {
         : level === 'ultra' ? `${isAuto ? 'Its' : EFFORT_LABEL[own.at(-1)!]} thinking, twice the limits, helpers for wide jobs, checks everything.`
         : EFFORT_HINT[level]}
       </p>
+      </div>
+      {hasSeparatePlanner && (
+        <div className="border-t bg-muted/20 px-3.5 py-2.5">
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-medium text-foreground">Plan effort</span>
+            <span className="truncate font-mono text-[10px] text-muted-foreground" title={agentModels!.plan!.model}>
+              {agentModels!.plan!.model}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Planning effort">
+            <button
+              type="button"
+              disabled={savingPlan}
+              onClick={() => void setPlanEffort(null)}
+              className={cn(
+                'cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50',
+                !agentModels?.planEffort ? 'border-primary bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
+              )}
+            >
+              Same
+            </button>
+            {planLevels.map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                disabled={savingPlan}
+                onClick={() => void setPlanEffort(lvl)}
+                className={cn(
+                  'cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50',
+                  agentModels?.planEffort === lvl ? 'border-primary bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                {SHORT_LABEL[lvl]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -124,14 +197,19 @@ export function EffortSlider({ agent }: { agent: boolean }) {
 export default function EffortPicker({ agent }: { agent: boolean }) {
   const gradId = useId();
   const e = useEffort(agent);
+  const providerId = useStore((s) => s.providerId);
+  const activeModel = useStore((s) => s.model);
+  const { data: agentModels } = useQuery({ ...agentModelsQuery, enabled: agent });
   if (!e) return null;
   const ultra = e.level === 'ultra';
   const animate = typeof window !== 'undefined' && !reducedMotion();
+  const hasSeparatePlanner = agent && !!agentModels?.plan && (agentModels.plan.providerId !== providerId || agentModels.plan.model !== activeModel);
+  const planNote = hasSeparatePlanner ? ` · Plan: ${agentModels.planEffort ? EFFORT_LABEL[agentModels.planEffort] : 'Same as execute'}` : '';
   return (
     <Popover.Root>
       <Popover.Trigger
-        title={`Thinking effort: ${e.auto ? 'Auto' : EFFORT_LABEL[e.level]} — click to change`}
-        aria-label={`Thinking effort: ${e.auto ? 'Auto' : EFFORT_LABEL[e.level]}`}
+        title={`Thinking effort: ${e.auto ? 'Auto' : EFFORT_LABEL[e.level]}${planNote} — click to change`}
+        aria-label={`Thinking effort: ${e.auto ? 'Auto' : EFFORT_LABEL[e.level]}${planNote}`}
         className="group relative flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-muted @[400px]:gap-1.5 @[400px]:px-2.5"
       >
         {ultra && (

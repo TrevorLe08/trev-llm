@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
-import { Check, FlaskConical, SlidersHorizontal, Sparkles, Star, Trash2 } from 'lucide-react';
+import { Check, FlaskConical, Globe, SlidersHorizontal, Sparkles, Star, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
-import { modelIconsQuery, modelsQuery, providersQuery, queryClient } from '@/api/queries.ts';
+import { modelIconsQuery, modelsQuery, providersQuery, queryClient, rolesSummaryQuery } from '@/api/queries.ts';
 import ModelCard, { RoleHeader } from '@/components/models/ModelCard.tsx';
 import ModelConfigDialog, { type ConfigTarget } from '@/components/models/ModelConfig.tsx';
 import ModelIcon from '@/components/models/ModelIcon.tsx';
@@ -11,14 +11,17 @@ import { choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.
 import RoleModels from '@/components/models/RoleModels.tsx';
 import TestStatus from '@/components/models/TestStatus.tsx';
 import { modelLabel } from '@/lib/model-name.ts';
+import { EFFORT_LABEL, PLAN_EFFORTS, type Effort } from '@/types.ts';
 import type { TestResult } from '@/state/store.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 export interface AgentModelsConfig {
   plan: ModelChoice | null;
+  planEffort?: Exclude<Effort, 'ultra'> | null;
   sub: ModelChoice | null;
   more?: ModelChoice[]; // more subagent models: the run picks one of them all per job
+  browser?: ModelChoice | null;
 }
 
 export const agentModelsQuery = queryOptions({
@@ -121,23 +124,30 @@ export default function AgentModelsPanel() {
   const [draft, setDraft] = useState<ModelChoice | null>(null);
   const [saving, setSaving] = useState(false);
   const [config, setConfig] = useState<ConfigTarget | null>(null);
-  const [role, setRole] = useState<'plan' | 'sub'>('plan');
+  const [role, setRole] = useState<'plan' | 'sub' | 'browser'>('plan');
 
   const plan = data?.[role] ?? null;
   const pick = draft ?? plan ?? { providerId: '', model: '' };
   const target = choiceTarget(pick, providers);
   const using = choiceTarget(plan, providers);
   const settingsOf = providers.find((p) => p.id === plan?.providerId);
+  const planProv = providers.find((p) => p.id === data?.plan?.providerId);
+  const { data: planListed = [] } = useQuery({ ...modelsQuery(data?.plan?.providerId ?? ''), enabled: role === 'plan' && !!data?.plan && planProv?.kind !== 'llamacpp', retry: false });
+  const planMeta = data?.plan ? planListed.find((m) => m.id === data.plan!.model) : undefined;
+  const planLevels = planMeta?.reasoning?.length ? PLAN_EFFORTS.filter((e) => planMeta.reasoning!.includes(e)) : PLAN_EFFORTS;
 
   const save = async (patch: Partial<AgentModelsConfig>, msg: string) => {
     setSaving(true);
     try {
       const payload: Partial<AgentModelsConfig> = {};
       if ('plan' in patch) payload.plan = patch.plan ? { ...patch.plan, model: patch.plan.model.trim() } : null;
+      if ('planEffort' in patch) payload.planEffort = patch.planEffort ?? null;
       if ('sub' in patch) payload.sub = patch.sub ? { ...patch.sub, model: patch.sub.model.trim() } : null;
       if ('more' in patch) payload.more = (patch.more ?? []).map((x) => ({ ...x, model: x.model.trim() }));
+      if ('browser' in patch) payload.browser = patch.browser ? { ...patch.browser, model: patch.browser.model.trim() } : null;
       const res = await api<AgentModelsConfig>('/settings/agent-models', 'PUT', payload);
       queryClient.setQueryData(agentModelsQuery.queryKey, res);
+      void queryClient.invalidateQueries({ queryKey: rolesSummaryQuery.queryKey });
       setDraft(null);
       toast.success(msg);
     } catch (err) {
@@ -147,9 +157,16 @@ export default function AgentModelsPanel() {
     }
   };
 
-  const name = role === 'plan' ? 'Planning model' : 'Subagent model';
+  const name = role === 'plan' ? 'Planning model' : role === 'browser' ? 'Browser subagent model' : 'Subagent model';
   const savePlan = (choice: ModelChoice | null) =>
-    save({ [role]: choice }, choice ? `${name} set to ${choice.model.trim()}` : `${name} now uses the run's chat model`);
+    save(
+      { [role]: choice },
+      choice
+        ? `${name} set to ${choice.model.trim()}`
+        : role === 'browser'
+          ? 'Browser subagent now uses auto-pick / chat model'
+          : `${name} now uses the run's chat model`,
+    );
   const more = data?.more ?? [];
   const subCount = (data?.sub ? 1 : 0) + more.length;
   const pool: { choice: ModelChoice; isDefault: boolean }[] = [
@@ -189,12 +206,13 @@ export default function AgentModelsPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2">
-        {(['plan', 'sub'] as const).map((r) => (
+      <div className="flex flex-wrap gap-2">
+        {(['plan', 'sub', 'browser'] as const).map((r) => (
           <Button key={r} size="sm" variant={role === r ? 'default' : 'outline'} aria-pressed={role === r} onClick={() => (setRole(r), setDraft(null))}>
-            {r === 'plan' ? 'Planning' : 'Subagents'}
+            {r === 'plan' ? 'Planning' : r === 'sub' ? 'Subagents' : 'Browser'}
             {r === 'plan' && data?.plan && <Badge variant="secondary">{data.plan.model}</Badge>}
             {r === 'sub' && subCount > 0 && <Badge variant="secondary">{subCount === 1 ? data?.sub?.model ?? more[0]?.model : `${subCount} models`}</Badge>}
+            {r === 'browser' && data?.browser && <Badge variant="secondary">{data.browser.model}</Badge>}
           </Button>
         ))}
       </div>
@@ -212,6 +230,16 @@ export default function AgentModelsPanel() {
               : undefined
           }
         />
+      ) : role === 'browser' ? (
+        <RoleHeader
+          summary='Dedicated vision model for UI, web, and game testing subagents (sub_agent mode: "browser"). Defaults to auto-picking a vision-capable model from your Subagents pool (or the chat model).'
+          details={
+            <p>
+              Browser-testing runs take screenshots and inspect live pages across multiple rounds. Pin a cheaper vision-capable model here to keep the main model context clean while still streaming every step and screenshot live to the Browser view.
+            </p>
+          }
+          warning={target?.location === 'cloud' ? <>Cloud: browser screenshots and test prompts are sent to {target.name}.</> : undefined}
+        />
       ) : (
         <RoleHeader
           summary="Models configured for subagents (sub_agent). The main agent may only pick from this list (or use the chat model when empty)."
@@ -226,16 +254,47 @@ export default function AgentModelsPanel() {
 
       {role === 'plan' ? (
         plan ? (
-          <ModelCard
-            choice={plan}
-            provider={using?.name}
-            busy={saving}
-            offLabel="Use same model"
-            testTitle="Send a short prompt to see that it answers"
-            onTest={async () => `"${(await api<{ sample: string }>('/settings/agent/test', 'POST', { choice: plan })).sample}"`}
-            onSettings={settingsOf ? () => setConfig({ providerId: plan.providerId, model: plan.model, title: `Settings: ${plan.model}`, llama: settingsOf.kind === 'llamacpp' }) : undefined}
-            onOff={() => void savePlan(null)}
-          />
+          <div className="space-y-3">
+            <ModelCard
+              choice={plan}
+              provider={using?.name}
+              busy={saving}
+              offLabel="Use same model"
+              testTitle="Send a short prompt to see that it answers"
+              onTest={async () => `"${(await api<{ sample: string }>('/settings/agent/test', 'POST', { choice: plan })).sample}"`}
+              onSettings={settingsOf ? () => setConfig({ providerId: plan.providerId, model: plan.model, title: `Settings: ${plan.model}`, llama: settingsOf.kind === 'llamacpp' }) : undefined}
+              onOff={() => void savePlan(null)}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-3 shadow-xs">
+              <div className="space-y-0.5">
+                <div className="text-xs font-medium">Planning effort</div>
+                <div className="text-xs text-muted-foreground">Separate reasoning level used for planning rounds (independent of execution effort).</div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Planning effort">
+                <Button
+                  size="sm"
+                  variant={!data?.planEffort ? 'default' : 'outline'}
+                  className="h-7 px-2.5 text-xs"
+                  disabled={saving}
+                  onClick={() => void save({ planEffort: null }, 'Planning effort now follows the run effort')}
+                >
+                  Same as run
+                </Button>
+                {planLevels.map((lvl) => (
+                  <Button
+                    key={lvl}
+                    size="sm"
+                    variant={data?.planEffort === lvl ? 'default' : 'outline'}
+                    className="h-7 px-2.5 text-xs"
+                    disabled={saving}
+                    onClick={() => void save({ planEffort: lvl }, `Planning effort set to ${EFFORT_LABEL[lvl]}`)}
+                  >
+                    {EFFORT_LABEL[lvl]}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </div>
         ) : (
           <div className="flex w-full items-center gap-3 rounded-xl border bg-card p-5 shadow-xs">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
@@ -249,6 +308,34 @@ export default function AgentModelsPanel() {
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">Planning rounds use whichever model the run is running on.</p>
+            </div>
+          </div>
+        )
+      ) : role === 'browser' ? (
+        plan ? (
+          <ModelCard
+            choice={plan}
+            provider={using?.name}
+            busy={saving}
+            offLabel="Use auto / chat model"
+            testTitle="Send a short prompt to see that it answers"
+            onTest={async () => `"${(await api<{ sample: string }>('/settings/agent/test', 'POST', { choice: plan })).sample}"`}
+            onSettings={settingsOf ? () => setConfig({ providerId: plan.providerId, model: plan.model, title: `Settings: ${plan.model}`, llama: settingsOf.kind === 'llamacpp' }) : undefined}
+            onOff={() => void savePlan(null)}
+          />
+        ) : (
+          <div className="flex w-full items-center gap-3 rounded-xl border bg-card p-5 shadow-xs">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+              <Globe className="size-5 text-primary" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 font-medium">
+                Auto (vision subagent / chat model)
+                <Badge variant="secondary" className="text-primary">
+                  <Check /> In use
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">Automatically picks a vision-capable model from Subagents, or falls back to the active chat model.</p>
             </div>
           </div>
         )
@@ -317,8 +404,13 @@ export default function AgentModelsPanel() {
         inUse={plan}
         busy={saving}
         sameModel={{
-          label: 'Same as chat model',
-          description: role === 'sub' ? 'Uses the run chat model when no default is picked' : "Uses whichever model the run is running on",
+          label: role === 'browser' ? 'Auto (vision subagent / chat model)' : 'Same as chat model',
+          description:
+            role === 'sub'
+              ? 'Uses the run chat model when no default is picked'
+              : role === 'browser'
+                ? 'Picks a vision model from Subagents, else the active chat model'
+                : 'Uses whichever model the run is running on',
           selected: !plan,
           onPick: () => void savePlan(null),
         }}

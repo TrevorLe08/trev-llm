@@ -65,6 +65,8 @@ export interface ModelInfo {
 // Lowest to highest, as the server has them (models/providers.ts). 'ultra' (Ultracode) is the agent's step above max.
 export const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
 export type Effort = (typeof EFFORTS)[number];
+export const EFFORT_LABEL: Record<Effort, string> = { none: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultracode' };
+export const PLAN_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export const CHAT_LEVELS: Effort[] = ['low', 'medium', 'high'];
 export const AGENT_LEVELS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 // The level kept for a mode; anything else saved earlier ('' = model default, 'none' = off) starts at its middle.
@@ -122,6 +124,21 @@ export interface Cite {
   notebook?: string; // an agent's answer: the notebook the passage is from (its chat has none)
 }
 
+export interface RoleCost {
+  steps: number;
+  prompt: number;
+  cached: number;
+  out: number;
+  usd: number;
+  models?: string[];
+}
+
+export interface CostBreakdown {
+  plan?: RoleCost;
+  execute?: RoleCost;
+  subagent?: RoleCost;
+}
+
 export interface Stats {
   // estimated split of promptTokens; missing on replies made before this existed
   context?: {
@@ -152,6 +169,7 @@ export interface Stats {
   billed?: { prompt: number; cached: number; provider: string };
   usd?: number; // what the run cost, each request at its own model's price (subagents' and planning's too); 0: no price known // input tokens paid for over all rounds, for the cost (lib/cost.ts)
   savedUsd?: number; // USD saved by prompt caching across all rounds
+  costBreakdown?: CostBreakdown;
   lastCache?: { prompt: number; cached: number; at: number; dropped?: boolean }; // main provider's latest completed round
   completionTokens?: number;
   tokensPerSec?: number;
@@ -178,12 +196,13 @@ export interface ToolCall {
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height
   once?: boolean; // asked before a /plan task's plan was OK'd: its card has no Always allow (server PLAN_KEY)
   risky?: boolean; // a command asked only because the decision model rated it risky (server models/decision.ts)
+  note?: string; // brief progress sentence emitted by a subagent before this tool call
   // id: the helper's, the same on its follow-ups (continues); usage: its own tokens and cost; window: its context size
   sub?: {
     id?: string;
     model: string;
     providerKind?: Provider['kind'];
-    mode?: 'read' | 'write';
+    mode?: 'read' | 'write' | 'browser';
     steps: ToolCall[];
     usage?: { prompt: number; cached: number; out: number; usd: number; savedUsd?: number; last?: number };
     cacheAt?: number;
@@ -447,12 +466,14 @@ export interface ResearchContent {
 }
 
 export type PosterStyle = 'whiteboard' | 'warm' | 'fresh' | 'pastel' | 'earthy' | 'bold' | 'swiss' | 'neon' | 'blueprint' | 'chalk'; // the slides' looks too
+export type PosterAspect = 'portrait' | 'landscape' | 'square';
 // What Studio makes for an infographic (server/src/chat/studio.ts): the app lays it out and draws it
 // (lib/infographic.ts). Every stat and point carries the passage it came from, checked like a flashcard's.
 export interface InfographicContent {
   title: string;
   subtitle?: string;
   style?: PosterStyle | (string & {}); // picked in Studio, else by the AI; an older poster's may be an old name (lib/infographic.ts posterStyle)
+  aspect?: PosterAspect;
   stats: (Cited & { value: string; label: string })[];
   charts?: (Cited & { heading: string; kind: 'column' | 'bar' | 'line' | 'pie'; unit?: string; items: { label: string; value: number }[] })[];
   pointsHeading?: string;
@@ -461,6 +482,7 @@ export interface InfographicContent {
   steps?: { heading: string; items: { label: string; text: string }[] };
   compare?: { heading: string; columns: [string, string]; rows: { label: string; cells: [string, string] }[] };
   takeaway: string;
+  undo?: Omit<InfographicContent, 'undo'>;
 }
 
 export interface MindNode {
@@ -504,7 +526,7 @@ export interface StudioOutput {
   kind: string;
   title: string;
   status: 'running' | 'done' | 'error' | 'outline'; // outline: slides waiting for review, content { title, markdown }
-  content: { title: string; markdown?: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; undo?: { index: number; slide: StudioSlide }; narration?: number[]; marks?: ({ start: number; end: number; pauses: number[] } | null)[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
+  content: { title: string; markdown?: string; points?: (string | StudioPoint)[]; cards?: StudioCard[]; questions?: StudioQuestion[]; sections?: StudioSection[]; columns?: string[]; rows?: StudioRow[]; root?: MindNode; slides?: StudioSlide[]; undo?: unknown; narration?: number[]; marks?: ({ start: number; end: number; pauses: number[] } | null)[]; summary?: { sections: StudioSection[] }; faq?: StudioSection[]; table?: { columns: string[]; rows: StudioRow[] } } & Partial<Podcast> | null; // by kind; a study guide may also have points, summary, faq, table (StudioOptions.extras)
   error: string | null;
   progress: string; // how far a long job has got ("Recording 12/40"); '' = nothing to say
   provider_id?: string;
@@ -548,6 +570,7 @@ export interface StudioOptions {
   style?: 'talk' | 'brief' | 'critique' | 'debate' | 'talkshow' | 'lesson'; // podcast: its format (talk: the deep dive)
   look?: 'auto' | 'whiteboard' | 'warm' | 'fresh' | 'pastel' | 'earthy' | 'bold' | 'swiss' | 'neon' | 'blueprint' | 'chalk' | (string & {}); // slides, video: how the slides look (older outputs keep an old name: HtmlSlide lookName)
   poster?: 'auto' | PosterStyle; // infographic: its style
+  aspect?: PosterAspect; // infographic: aspect ratio (portrait, landscape, square)
   pictures?: 'default' | 'more'; // slides, video: how many drawn pictures
   deckFormat?: 'presenter' | 'detailed'; // slides: for a talk, or to read on their own
   review?: boolean; // slides, video: stop once written (status 'outline') for the person to read and change them first
@@ -572,6 +595,16 @@ export interface Voice {
   lang?: string;
 }
 
+export interface SourceCitation {
+  title?: string;
+  authors?: string[];
+  year?: number | null;
+  venue?: string;
+  doi?: string | null;
+  arxiv?: string | null;
+  url?: string;
+}
+
 export interface NotebookView {
   notebook: Notebook;
   sources: {
@@ -583,6 +616,7 @@ export interface NotebookView {
     note: boolean; // written in the app
     url?: string; // found on the web: the page it was read from
     abstractOnly?: boolean; // a paper whose full text was not found openly: only its abstract
+    citation?: SourceCitation; // metadata from web / academic import for BibTeX / APA export
     tokens: number;
     ocr?: OcrStatus; // a scan read by OCR: pages read, pages to read, pages read poorly
     summary?: { status: 'queued' | 'running' | 'done' | 'error'; done: number; total: number; tokens: number; error: string | null; stale: boolean }; // made by a model, once: sections summarised, sections to summarise, tokens spent; stale: the text changed since

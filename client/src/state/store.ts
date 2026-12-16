@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { toast } from 'sonner';
-import type { Effort, Params, Round, Stats } from '@/types.ts';
+import type { CostBreakdown, Effort, Params, Round, Stats } from '@/types.ts';
 
 export interface ArtifactDraft {
   path: string;
@@ -28,6 +28,7 @@ export interface Streaming {
     out: number;
     usd: number;
     savedUsd?: number;
+    breakdown?: CostBreakdown;
     lastPrompt?: number;
     lastCached?: number;
     at?: number;

@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ChevronRight, ExternalLink, Sparkles } from 'lucide-react';
+import { AlertTriangle, ChevronRight, Copy, ExternalLink, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { notebookQuery, providersQuery, queryClient } from '@/api/queries.ts';
+import { formatApaEntry, formatBibtexEntry } from '@/lib/citations.ts';
 import type { NotebookView, Provider } from '@/types.ts';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
@@ -85,6 +87,41 @@ export default function SourceView({ notebookId, source, onBack }: { notebookId:
         )}
       </nav>
       {source.abstractOnly && <p className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-400">Only the abstract of this paper: its full text was not found openly.</p>}
+      {source.citation && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-2.5 py-2 text-xs">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            {source.citation.title && <p className="font-medium text-foreground">{source.citation.title}</p>}
+            <p className="text-muted-foreground">
+              {[
+                source.citation.authors?.length ? `${source.citation.authors.slice(0, 3).join(', ')}${source.citation.authors.length > 3 ? ' et al.' : ''}` : '',
+                source.citation.year ?? '',
+                source.citation.venue ?? '',
+                source.citation.doi ? `DOI: ${source.citation.doi}` : source.citation.arxiv ? `arXiv:${source.citation.arxiv}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ') || source.url}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => void navigator.clipboard.writeText(formatBibtexEntry(source)).then(() => toast.success('Copied BibTeX'))}
+            >
+              <Copy className="size-3" /> BibTeX
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => void navigator.clipboard.writeText(formatApaEntry(source)).then(() => toast.success('Copied APA'))}
+            >
+              <Copy className="size-3" /> APA
+            </Button>
+          </div>
+        </div>
+      )}
       {vision?.status === 'running' ? (
         <div className="flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-400">
           <Spinner kind="make" className="size-3.5 shrink-0" />

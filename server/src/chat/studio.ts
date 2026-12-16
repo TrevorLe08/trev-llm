@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { z } from 'zod';
@@ -17,6 +17,7 @@ import { ensureIndexed, sourceChunks, type Passage } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
 import { CLIP_RENDER, cropImagePng, parseClipBox } from '../rag/clip.ts';
 import { sourcePicturesOf } from '../rag/images.ts';
+import { ocrModelChoice } from '../rag/ocr-vision.ts';
 import { pagePng } from '../rag/ocr.ts';
 import { pageStarts } from '../routes/uploads.ts';
 import type { Entry } from '../tools/index.ts';
@@ -71,6 +72,8 @@ const TOPIC_MIN_SCORE = 0.3; // of the best passage's score, for the passages th
 // (kinds with `counts`); language: a language name, none = the sources' own; topic: what to focus on, in their words;
 // sources: the ids to use, none = the ticked ones; ui: Interactive answers is on, so reports may hold ```ui blocks.
 export const POSTER_STYLES = LOOKS; // an infographic's styles: the slides' looks (client lib/infographic.ts STYLES draws them)
+export const POSTER_ASPECTS = ['portrait', 'landscape', 'square'] as const;
+export type PosterAspect = (typeof POSTER_ASPECTS)[number];
 export const StudioOptions = z.object({
   count: z.enum(['brief', 'fewer', 'standard', 'more']).optional(), // brief: a video of about a minute (any other kind: standard)
   difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
@@ -88,6 +91,7 @@ export const StudioOptions = z.object({
   look: z.enum(['auto', ...LOOKS]).optional(), // slides, video: how the slides look; absent or auto = the model picks (Style: line)
   pictures: z.enum(['default', 'more']).optional(), // slides, video: how many drawn pictures (picturesMax)
   poster: z.enum(['auto', ...POSTER_STYLES]).optional(), // infographic: its style; absent or auto = the model picks
+  aspect: z.enum(POSTER_ASPECTS).optional(), // infographic: layout aspect ratio (portrait default, landscape, square)
   deckFormat: z.enum(['presenter', 'detailed']).optional(), // slides: shown behind a speaker, or read on their own (FORMAT_ASK); absent = as before
   // slides, video: stop once the slides are written (status 'outline'), for the person to read and change them before
   // the pictures are drawn and the narration read, what costs the most (continueStudio)
@@ -252,6 +256,7 @@ const infographic = z.object({
   title: short(80),
   subtitle: z.string().trim().max(160, 'longer than 160 characters: shorten it').nullish(),
   style: z.enum(POSTER_STYLES).nullish().catch(null), // an unknown one is the default, not an error
+  aspect: z.enum(POSTER_ASPECTS).nullish().catch(null),
   stats: z.array(z.object({ value: short(12), label: short(60), ...Cited })).max(4, 'at most 4 stats').default([]),
   charts: z
     .array(
@@ -681,6 +686,7 @@ export const KINDS: Record<string, Kind> = {
       return {
         ...v,
         style: v.style ?? undefined,
+        aspect: v.aspect ?? undefined,
         steps: v.steps ?? undefined,
         compare: v.compare ?? undefined,
         subtitle: v.subtitle ?? undefined,
@@ -1110,14 +1116,85 @@ const DRAW_STYLE: Record<Look, string> = {
 const FILL = (aspect: string) => ` Landscape ${aspect}. The subject is drawn large and fills most of the picture, edge to edge with only a small margin; a diagram's shapes are big and bold, never a small figure in the middle of empty space. No border, frame or card drawn around it.`;
 const LABELS = ' One clear focal point and at most about 6 parts, with thick lines that read when the picture fills half a slide. The only text in it is the labels in single quotes below, copied letter for letter in large, clear handwriting; no other words, letters, numbers or code anywhere. The scene: ';
 
+const DIAGRAM_ASK = (slide: DeckSlide) =>
+  `Look at this PDF page. Find the diagram, flowchart, chart, table or figure that best illustrates this presentation slide and return ONLY its bounding box in 0..1000 normalized coordinates [left, top, right, bottom] (leave ~15 padding around arrows and labels, or null if the whole page is one figure).\n` +
+  `Slide title: ${slide.title}\n` +
+  (slide.bullets.length ? `Points: ${slide.bullets.join('; ')}\n` : '') +
+  (slide.notes ? `Notes: ${slide.notes.slice(0, 300)}\n` : '') +
+  `Reply with one JSON object and nothing else: {"box": [x1, y1, x2, y2]} or {"box": null}`;
+
+async function resolveSlideVisionTarget(providerId: string, model: string, conv?: Pick<ConversationRow, 'id' | 'project_id'>): Promise<{ provider: ProviderRow; model: string } | null> {
+  try {
+    const provider = getProvider(providerId);
+    assertMayUse(provider, conv);
+    const info = (await listModels(provider).catch(() => [])).find((m) => m.id === model);
+    if (info?.vision !== false) return { provider, model };
+  } catch {
+    // fall through to Vision OCR role
+  }
+  const ocr = ocrModelChoice();
+  if (!ocr) return null;
+  try {
+    const provider = choiceProvider(ocr);
+    assertMayUse(provider, conv);
+    return { provider, model: ocr.model };
+  } catch {
+    return null;
+  }
+}
+
+async function locateDiagramBox(
+  target: { provider: ProviderRow; model: string },
+  srcId: string,
+  pageNum: number,
+  slide: DeckSlide,
+  use: { kind: 'studio'; notebookId?: string; conversationId?: string | null; explicit: true; bypassScope: string; studioId: string },
+  signal: AbortSignal,
+): Promise<{ box: [number, number, number, number] | null; usage?: { prompt_tokens?: number; cached?: number; completion_tokens?: number } }> {
+  try {
+    const preview = await pagePng(srcId, pageNum, { dpi: 130, width: 1200 });
+    const url = `data:image/png;base64,${Buffer.from(preview).toString('base64')}`;
+    const body = {
+      model: target.model,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: DIAGRAM_ASK(slide) },
+            { type: 'image_url', image_url: { url } },
+          ],
+        },
+      ],
+      stream: true,
+      stream_options: { include_usage: true },
+    } as ChatCompletionCreateParamsStreaming;
+    const splitter = new ThinkSplitter();
+    let out = '';
+    const r = await streamRound(target.provider, body, signal, () => {}, (c) => (out += splitter.push(c).content), use);
+    out += splitter.flush().content;
+    const parsed = parseShape(out, z.object({ box: z.array(z.number()).length(4).nullable() }));
+    if (!parsed.ok || !parsed.value.box) return { box: null, usage: r.usage };
+    const clip = parseClipBox(parsed.value.box);
+    return { box: clip.ok ? clip.box : null, usage: r.usage };
+  } catch (err) {
+    if (signal.aborted) throw err;
+    return { box: null };
+  }
+}
+
 // Places source visuals (Image: source:<id> / Image: page:<sourceId>:<page>) and draws free-text Image: lines with
 // the Image tab's model (if picked). A picture that fails is left out so the slide renders cleanly; only abort throws.
-export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioOptions, signal: AbortSignal): Promise<T> {
+export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioOptions, signal: AbortSignal, onlyIndices?: Set<number>): Promise<T> {
   const choice = imageChoice();
   // k 0: the slide's picture; 1 on: the other items' of a pictures slide
-  const want = deck.slides.flatMap((s, i) => [s.image, ...(s.images ?? [])].flatMap((scene, k) => (scene ? [{ i, k, scene }] : []))).slice(0, picturesMax(o));
+  const want = deck.slides
+    .flatMap((s, i) => [s.image, ...(s.images ?? [])].flatMap((scene, k) => (scene && (!onlyIndices || onlyIndices.has(i)) ? [{ i, k, scene }] : [])))
+    .slice(0, picturesMax(o));
   if (!want.length) return deck;
-  const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
+  const row = get<{ notebook_id: string; conversation_id: string | null; provider_id: string; model: string }>(
+    'SELECT notebook_id, conversation_id, provider_id, model FROM studio_outputs WHERE id = ?',
+    id,
+  );
   const conv = convOf(row?.conversation_id);
   const nbSources = row ? notebookSources(row.notebook_id) : [];
   const sourceById = new Map(nbSources.map((s) => [s.id, s]));
@@ -1129,13 +1206,27 @@ export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioO
     const cur = slides[slideIdx];
     slides[slideIdx] = k ? { ...cur, more: Array.from({ length: cur.images!.length }, (_, x) => (x === k - 1 ? ext : (cur.more?.[x] ?? null))) } : { ...cur, picture: ext };
   };
+  let visionChecked = false;
+  let visionTarget: { provider: ProviderRow; model: string } | null = null;
+  const use = { kind: 'studio' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true as const, bypassScope: id, studioId: id };
+  const addLocateUsage = (u?: { prompt_tokens?: number; cached?: number; completion_tokens?: number }) => {
+    if (!u) return;
+    const inp = u.prompt_tokens ?? 0;
+    const cac = u.cached ?? 0;
+    const out = u.completion_tokens ?? 0;
+    if (!inp && !out) return;
+    run(
+      'UPDATE studio_outputs SET tokens = NULLIF(COALESCE(tokens, 0) + ?, 0), input_tokens = input_tokens + ?, cached_tokens = cached_tokens + ?, output_tokens = output_tokens + ? WHERE id = ?',
+      inp + out, inp, cac, out, id,
+    );
+  };
   const look = DRAW_STYLE[lookName(deck.style) ?? 'whiteboard'];
   let failed = 0; // misses in a row
   let aiStopped = !choice;
   for (const [n, { i, k, scene }] of want.entries()) {
     const s = slides[i];
     const had = k ? s.more?.[k - 1] : s.picture;
-    if (had && existsSync(path.join(picturesDir(id), `${pictureName(i, k)}.${had}`))) continue;
+    if (!onlyIndices && had && existsSync(path.join(picturesDir(id), `${pictureName(i, k)}.${had}`))) continue;
     const trimmed = scene.trim();
     const srcMatch = /^source:([\w-]+)$/i.exec(trimmed);
     if (srcMatch) {
@@ -1172,6 +1263,16 @@ export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioO
           continue;
         }
         if (!box.ok) continue;
+      }
+      if (!box.box && !visionChecked) {
+        visionChecked = true;
+        if (row?.provider_id && row?.model) visionTarget = await resolveSlideVisionTarget(row.provider_id, row.model, conv);
+      }
+      if (!box.box && visionTarget) {
+        run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Locating diagram ${n + 1}/${want.length}`, Date.now(), id);
+        const located = await locateDiagramBox(visionTarget, srcId, pageNum, s, use, signal);
+        addLocateUsage(located.usage);
+        if (located.box) box = { ok: true, box: located.box };
       }
       run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Rendering visual ${n + 1}/${want.length}`, Date.now(), id);
       try {
@@ -1291,19 +1392,21 @@ export function retryStudio(id: string) {
   void make(id, row.notebook_id, kind, JSON.parse(row.options) as StudioOptions, provider, row.model, ac.signal).finally(() => running.delete(id));
 }
 
-// One slide of a finished deck written again as the person asks ("shorter", "a table of A and B"), by the model that made
-// the deck, with the passages of its sources nearest to that slide: the rest of the deck stays as it was, and so does the
-// slide's picture (not drawn again). The slide it replaces is kept for Undo (undoRevise), one step back.
+// One slide of a finished deck or explainer video written again as the person asks ("shorter", "a table of A and B"), by
+// the model that made it, with the passages of its sources nearest to that slide: the rest stays as it was (pictures kept
+// unless a new Image: line is given). For a video, its clip is re-narrated only if Note: changed, and video.mp4 is rebuilt.
+// The slide it replaces is kept for Undo (undoRevise), one step back.
 const REVISE_ROOM = 6000; // tokens of sources sent with the slide
-export type Revised = Deck & { undo?: { index: number; slide: DeckSlide } };
+export type Revised = (Deck | Video) & { undo?: { index: number; slide: DeckSlide; ms?: number; marks?: SpeechMarks | null } };
 export async function reviseSlide(id: string, index: number, instruction: string, signal: AbortSignal) {
   const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
   if (!row) throw new HttpError(404, 'Not found');
-  if (row.kind !== 'slides' || row.status !== 'done' || !row.content) throw new HttpError(400, 'Only a finished slide deck has its slides revised');
+  if ((row.kind !== 'slides' && row.kind !== 'video') || row.status !== 'done' || !row.content) throw new HttpError(400, 'Only a finished slide deck or video has its slides revised');
   if (running.has(id)) throw new HttpError(409, 'It is being changed now');
   const deck = JSON.parse(row.content) as Revised;
   const old = deck.slides[index];
   if (!old) throw new HttpError(404, 'No such slide');
+  const isVideo = row.kind === 'video';
   const provider = getProvider(row.provider_id);
   const conv = convOf(row.conversation_id);
   assertMayUse(provider, conv);
@@ -1315,13 +1418,15 @@ export async function reviseSlide(id: string, index: number, instruction: string
     const o = JSON.parse(row.options) as StudioOptions;
     const docs = o.sources?.length ? notebookSources(row.notebook_id).filter((s) => o.sources!.includes(s.id) && s.text !== null) : readable(row.notebook_id);
     const sources = docs.length ? (await studioSample(docs, REVISE_ROOM, `${old.title} ${instruction}`)).text : '';
-    const { picture: _p, image: _i, ...shown } = old;
+    const { picture: _p, image: _i, images: _im, more: _m, ...shown } = old;
+    const visuals = docs.length ? sourceVisualsAsk(docs, o) : '';
     const shape = z.object({ markdown: z.string().trim().min(1) }).transform((v, ctx) => {
       try {
         const slides = markdownDeck(v.markdown).slides;
         if (slides.length !== 1) throw new Error(`it has ${slides.length} slides: write exactly one (one ## line)`);
         const long = slides[0].body ? undefined : slides[0].bullets.find((b) => b.length > MAX_BULLET);
         if (long) throw new Error(`a bullet is longer than ${MAX_BULLET} characters ("${long.slice(0, 40)}…"): shorten it and put the rest in Note:`);
+        if (isVideo && !slides[0].notes.trim()) throw new Error('a video slide needs a Note: line for what the narrator says over it');
         return slides[0];
       } catch (err) {
         ctx.addIssue({ code: 'custom', path: ['markdown'], message: (err as Error).message });
@@ -1333,9 +1438,11 @@ export async function reviseSlide(id: string, index: number, instruction: string
       {
         role: 'user',
         content:
-          `${sources}\n\n---\n\nThis is slide ${index + 2} of the slide deck "${deck.title}" (slide 1 is its cover), as JSON:\n${JSON.stringify(shown)}\n\n` +
+          `${sources}\n\n---\n\nThis is slide ${index + 2} of the ${isVideo ? 'video' : 'slide deck'} "${deck.title}" (slide 1 is its cover), as JSON:\n${JSON.stringify(shown)}\n\n` +
           `Write this one slide again as the user asks: ${instruction}\nChange only what that asks; keep the rest, its language and its Note: (rewritten only as far as the change needs). Use only what the sources say. ` +
-          `Write it like one slide of this format: ${SLIDES_FORMAT} One ## slide only: no # Deck title, Theme: or Icons: line.\nReply with one JSON object and nothing else: {"markdown": "## Slide title\\n…\\nNote: …"}`,
+          (isVideo ? `Because this is a narrated video, keep screen bullets super brief (keywords only) and make Note: clear spoken sentences.${SPOKEN.replace('Everything is', 'Every Note: is')} ` : '') +
+          (visuals ? `\n${visuals}\n` : '') +
+          `Write it like one slide of this format: ${SLIDES_FORMAT} One ## slide only: no # Deck title, Style:, Theme: or Icons: line.\nReply with one JSON object and nothing else: {"markdown": "## Slide title\\n…\\nNote: …"}`,
       },
     ];
     const info = (await listModels(provider).catch(() => [])).find((i) => i.id === row.model);
@@ -1363,30 +1470,70 @@ export async function reviseSlide(id: string, index: number, instruction: string
       const p = parseShape(text, shape);
       if (p.ok) {
         // read again: a style change may have come in while the model wrote
-        const now = JSON.parse(get<{ content: string }>('SELECT content FROM studio_outputs WHERE id = ?', id)!.content) as Revised;
-        now.slides[index] = { ...p.value, ...(old.image && { image: old.image }), ...(old.picture && { picture: old.picture }), ...(old.images && { images: old.images, more: old.more }) };
-        now.undo = { index, slide: old };
+        let now = JSON.parse(get<{ content: string }>('SELECT content FROM studio_outputs WHERE id = ?', id)!.content) as Revised;
+        const newImage = p.value.image && p.value.image !== old.image ? p.value.image : undefined;
+        const newImages = p.value.images && JSON.stringify(p.value.images) !== JSON.stringify(old.images) ? p.value.images : undefined;
+        const nextSlide: DeckSlide = {
+          ...p.value,
+          ...(newImage ? { image: newImage } : old.image ? { image: old.image, ...(old.picture && { picture: old.picture }) } : {}),
+          ...(newImages ? { images: newImages } : old.images ? { images: old.images, ...(old.more && { more: old.more }) } : {}),
+        };
+        now.slides[index] = nextSlide;
+        if (newImage || newImages) {
+          now = await illustrate(id, now, o, ac.signal, new Set([index]));
+        }
+        const vid = now as Video & { undo?: Revised['undo'] };
+        const clipIdx = index + 1;
+        const oldMs = isVideo ? vid.narration?.[clipIdx] : undefined;
+        const oldMarks = isVideo ? vid.marks?.[clipIdx] : undefined;
+        if (isVideo && vid.audio) {
+          const clipFile = path.join(audioDir(id), `${clipIdx}.${vid.audio}`);
+          const needsSpeech = p.value.notes.trim() !== old.notes.trim() || !existsSync(clipFile);
+          if (needsSpeech) {
+            const vc = voiceChoice();
+            if (!vc) throw new HttpError(400, 'Pick a voice model on Models → Voice to re-record this slide.');
+            const vp = choiceProvider(vc);
+            assertMayUse(vp, conv);
+            checkPaidRequest(vp, { kind: 'speech', conversationId: row.conversation_id, isExplicit: true, peekBypass: true });
+            await heygenVoicesOf(vc);
+            const voice = vid.voice || voiceOf(vc.model, o.voices?.[0]) || defaultVoices(vc.model, 1, o.language)[0] || '';
+            const speechUse = { kind: 'speech' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true, bypassScope: id, studioId: id };
+            const s = await speak(vc, voice, speechText(p.value.notes, o.language), ac.signal, speechUse, conv);
+            const ext = s.mime === 'audio/wav' ? 'wav' : 'mp3';
+            if (ext !== vid.audio) throw new HttpError(400, 'Voice audio format changed: use Record again to re-record the full video.');
+            mkdirSync(audioDir(id), { recursive: true });
+            const undoClip = path.join(audioDir(id), `${clipIdx}.undo.${ext}`);
+            if (existsSync(clipFile)) copyFileSync(clipFile, undoClip);
+            writeFileSync(clipFile, s.bytes);
+            if (vid.narration) vid.narration[clipIdx] = s.ms;
+            if (vid.marks) vid.marks[clipIdx] = await speechMarksAny(s.bytes, s.mime);
+          }
+          rmSync(path.join(audioDir(id), 'video.mp4'), { force: true });
+        }
+        now.undo = { index, slide: old, ...(oldMs !== undefined && { ms: oldMs }), ...(oldMarks !== undefined && { marks: oldMarks }) };
         run(
-          'UPDATE studio_outputs SET content = ?, tokens = ?, input_tokens = ?, cached_tokens = ?, output_tokens = ?, updated_at = ? WHERE id = ?',
+          'UPDATE studio_outputs SET content = ?, tokens = NULLIF(COALESCE(tokens, 0) + ?, 0), input_tokens = input_tokens + ?, cached_tokens = cached_tokens + ?, output_tokens = output_tokens + ?, progress = ?, updated_at = ? WHERE id = ?',
           JSON.stringify(now),
-          (row.tokens ?? 0) + tokens || null,
-          (row.input_tokens ?? 0) + inputTokens,
-          (row.cached_tokens ?? 0) + cachedTokens,
-          (row.output_tokens ?? 0) + outputTokens,
+          tokens,
+          inputTokens,
+          cachedTokens,
+          outputTokens,
+          '',
           Date.now(),
           id,
         );
+        if (isVideo && vid.audio && vid.narration?.length) await filmVideo(id, vid, ac.signal);
         return;
       }
       error = p.error;
       messages = [...base, { role: 'assistant', content: text.slice(0, 4000) }, { role: 'user', content: `That answer cannot be used: ${p.error}. Reply again with only the JSON object.` }];
     }
     run(
-      'UPDATE studio_outputs SET tokens = ?, input_tokens = ?, cached_tokens = ?, output_tokens = ? WHERE id = ?',
-      (row.tokens ?? 0) + tokens || null,
-      (row.input_tokens ?? 0) + inputTokens,
-      (row.cached_tokens ?? 0) + cachedTokens,
-      (row.output_tokens ?? 0) + outputTokens,
+      'UPDATE studio_outputs SET tokens = NULLIF(COALESCE(tokens, 0) + ?, 0), input_tokens = input_tokens + ?, cached_tokens = cached_tokens + ?, output_tokens = output_tokens + ? WHERE id = ?',
+      tokens,
+      inputTokens,
+      cachedTokens,
+      outputTokens,
       id,
     );
     throw new HttpError(502, `The model's slide could not be used: ${error}`);
@@ -1398,12 +1545,157 @@ export async function reviseSlide(id: string, index: number, instruction: string
   }
 }
 
-// The slide the last Revise replaced, put back (once: there is no redo).
+type InfographicData = z.infer<typeof infographic> & { undo?: unknown };
+function stripCiteProof(raw: InfographicData): Record<string, unknown> {
+  const dropProof = <T extends Record<string, unknown>>(obj: T): T => {
+    const copy = { ...obj };
+    delete copy.verified;
+    delete copy.attachment_id;
+    delete copy.start;
+    delete copy.length;
+    delete copy.page;
+    return copy;
+  };
+  return {
+    title: raw.title,
+    ...(raw.subtitle && { subtitle: raw.subtitle }),
+    ...(raw.style && { style: raw.style }),
+    ...(raw.aspect && { aspect: raw.aspect }),
+    stats: (raw.stats ?? []).map(dropProof),
+    ...(raw.charts?.length && { charts: raw.charts.map(dropProof) }),
+    ...(raw.pointsHeading && { pointsHeading: raw.pointsHeading }),
+    points: (raw.points ?? []).map(dropProof),
+    ...(raw.groups?.length && { groups: raw.groups.map((g) => ({ ...g, points: g.points.map(dropProof) })) }),
+    ...(raw.steps && { steps: raw.steps }),
+    ...(raw.compare && { compare: raw.compare }),
+    takeaway: raw.takeaway,
+  };
+}
+
+// Rewrites an existing Infographic as asked while preserving unchanged panels, style, aspect ratio, and citation checks.
+export async function reviseInfographic(id: string, instruction: string, signal: AbortSignal) {
+  const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
+  if (!row) throw new HttpError(404, 'Not found');
+  if (row.kind !== 'infographic' || row.status !== 'done' || !row.content) throw new HttpError(400, 'Only a finished infographic can be revised');
+  if (running.has(id)) throw new HttpError(409, 'It is being changed now');
+  const prev = JSON.parse(row.content) as InfographicData;
+  const provider = getProvider(row.provider_id);
+  const conv = convOf(row.conversation_id);
+  assertMayUse(provider, conv);
+  checkPaidRequest(provider, { kind: 'studio', conversationId: row.conversation_id, isExplicit: true, peekBypass: true });
+  const ac = new AbortController();
+  signal.addEventListener('abort', () => ac.abort());
+  running.set(id, ac);
+  try {
+    const o = JSON.parse(row.options) as StudioOptions;
+    const docs = o.sources?.length ? notebookSources(row.notebook_id).filter((s) => o.sources!.includes(s.id) && s.text !== null) : readable(row.notebook_id);
+    const sources = docs.length ? (await studioSample(docs, REVISE_ROOM, `${prev.title} ${instruction}`)).text : '';
+    const current = stripCiteProof(prev);
+    const base: ChatCompletionMessageParam[] = [
+      { role: 'system', content: STUDIO_SYSTEM },
+      {
+        role: 'user',
+        content:
+          `${sources}\n\n---\n\nHere is the current infographic as JSON:\n${JSON.stringify(current)}\n\n` +
+          `Revise this infographic as the user asks: ${instruction}\n` +
+          `Change only what the user asked; keep the other parts, citations (source + exact quote), and language intact. Use only facts and numbers stated in the sources. Reply with one JSON object and nothing else, matching this shape:\n${KINDS.infographic.example}`,
+      },
+    ];
+    const info = (await listModels(provider).catch(() => [])).find((i) => i.id === row.model);
+    const params = { ...apiParams({ ...Params.parse(settingsFor(provider.id, row.model).params), json_schema: undefined }, provider), ...effortParams(info, o.thinking ?? 'low', provider.kind) };
+    const use = { kind: 'studio' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true, bypassScope: id, studioId: id };
+    let messages = base;
+    let tokens = 0;
+    let inputTokens = 0;
+    let cachedTokens = 0;
+    let outputTokens = 0;
+    let error = '';
+    for (let tries = 1; tries <= 2; tries++) {
+      const splitter = new ThinkSplitter();
+      let text = '';
+      const body = { model: row.model, messages, stream: true, stream_options: { include_usage: true }, ...params } as ChatCompletionCreateParamsStreaming;
+      const r = await streamRound(provider, body, ac.signal, () => {}, (c) => (text += splitter.push(c).content), use);
+      text += splitter.flush().content;
+      const inp = r.usage?.prompt_tokens ?? 0;
+      const cac = r.usage?.cached ?? 0;
+      const out = r.usage?.completion_tokens ?? 0;
+      inputTokens += inp;
+      cachedTokens += cac;
+      outputTokens += out;
+      tokens += inp + out;
+      const p = parseShape(text, infographic);
+      if (p.ok) {
+        const checked = (await KINDS.infographic.check!(p.value, docs)) as InfographicData;
+        const latest = JSON.parse(get<{ content: string }>('SELECT content FROM studio_outputs WHERE id = ?', id)!.content) as InfographicData;
+        const { undo: _oldUndo, ...snapshot } = prev;
+        const next: InfographicData = {
+          ...checked,
+          ...(latest.style && { style: latest.style }),
+          ...(latest.aspect && { aspect: latest.aspect }),
+          undo: snapshot,
+        };
+        run(
+          'UPDATE studio_outputs SET title = ?, content = ?, tokens = NULLIF(COALESCE(tokens, 0) + ?, 0), input_tokens = input_tokens + ?, cached_tokens = cached_tokens + ?, output_tokens = output_tokens + ?, updated_at = ? WHERE id = ?',
+          next.title,
+          JSON.stringify(next),
+          tokens,
+          inputTokens,
+          cachedTokens,
+          outputTokens,
+          Date.now(),
+          id,
+        );
+        return;
+      }
+      error = p.error;
+      messages = [...base, { role: 'assistant', content: text.slice(0, 4000) }, { role: 'user', content: `That answer cannot be used: ${p.error}. Reply again with only the JSON object.` }];
+    }
+    run(
+      'UPDATE studio_outputs SET tokens = NULLIF(COALESCE(tokens, 0) + ?, 0), input_tokens = input_tokens + ?, cached_tokens = cached_tokens + ?, output_tokens = output_tokens + ? WHERE id = ?',
+      tokens,
+      inputTokens,
+      cachedTokens,
+      outputTokens,
+      id,
+    );
+    throw new HttpError(502, `The model's infographic could not be used: ${error}`);
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(ac.signal.aborted ? 499 : 502, ac.signal.aborted ? 'Stopped' : friendlyError(err, provider.name));
+  } finally {
+    running.delete(id);
+  }
+}
+
+// The slide (or infographic) the last Revise replaced, put back (once: there is no redo).
 export function undoRevise(id: string) {
   const row = get<StudioOutputRow>('SELECT * FROM studio_outputs WHERE id = ?', id);
-  const deck = row?.content ? (JSON.parse(row.content) as Revised) : null;
+  if (!row?.content) throw new HttpError(400, 'Nothing to undo');
+  if (row.kind === 'infographic') {
+    const current = JSON.parse(row.content) as InfographicData;
+    if (!current.undo || typeof current.undo !== 'object') throw new HttpError(400, 'Nothing to undo');
+    const restored = current.undo as InfographicData;
+    run('UPDATE studio_outputs SET title = ?, content = ?, updated_at = ? WHERE id = ?', restored.title, JSON.stringify(restored), Date.now(), id);
+    return;
+  }
+  const deck = JSON.parse(row.content) as Revised;
   if (!deck?.undo) throw new HttpError(400, 'Nothing to undo');
   deck.slides[deck.undo.index] = deck.undo.slide;
+  if (row.kind === 'video') {
+    const vid = deck as Video & { undo?: Revised['undo'] };
+    const clipIdx = deck.undo.index + 1;
+    if (vid.audio) {
+      const undoClip = path.join(audioDir(id), `${clipIdx}.undo.${vid.audio}`);
+      const clipFile = path.join(audioDir(id), `${clipIdx}.${vid.audio}`);
+      if (existsSync(undoClip)) {
+        copyFileSync(undoClip, clipFile);
+        rmSync(undoClip, { force: true });
+      }
+      if (vid.narration && deck.undo.ms !== undefined) vid.narration[clipIdx] = deck.undo.ms;
+      if (vid.marks && 'marks' in deck.undo) vid.marks[clipIdx] = deck.undo.marks ?? null;
+    }
+    rmSync(path.join(audioDir(id), 'video.mp4'), { force: true });
+  }
   delete deck.undo;
   run('UPDATE studio_outputs SET content = ?, updated_at = ? WHERE id = ?', JSON.stringify(deck), Date.now(), id);
 }
@@ -1475,6 +1767,7 @@ export const STUDIO_PARAMS = {
   look: { type: 'string', enum: ['auto', ...LOOKS], description: 'slides and video: only when the user asks for a look' },
   pictures: { type: 'string', enum: ['default', 'more'], description: 'slides and video: more = a drawn picture on most slides' },
   poster: { type: 'string', enum: ['auto', ...POSTER_STYLES], description: 'infographic only, when the user asks for a style: the same looks as slides (see look)' },
+  aspect: { type: 'string', enum: [...POSTER_ASPECTS], description: 'infographic only: portrait (vertical poster, default), landscape (wide 16:9 board), or square (1:1)' },
   review: { type: 'boolean', description: 'slides and video: stop after writing the slides so the user checks them before pictures and voice; only when asked' },
   deckFormat: { type: 'string', enum: ['presenter', 'detailed'], description: 'slides only: presenter = few words, explanation in speaker notes; detailed = full sentences to read alone. Only when asked' },
   voices: { type: 'array', items: { type: 'string' }, description: "Only when the user names voices: podcast one per speaker in order, video the narrator; a voice id or name of the Voice tab's model, '' for a default" },
@@ -1522,6 +1815,7 @@ export function studioTool(
           look: a.look || undefined,
           pictures: a.pictures || undefined,
           poster: a.poster || undefined,
+          aspect: a.aspect || undefined,
           review: a.review === true || a.review === 'true' || undefined,
           deckFormat: a.deckFormat || undefined, // not `format`: 9Router strips an argument of that name
           sources: sources.length ? sources : undefined,
@@ -1535,6 +1829,7 @@ export function studioTool(
         if ((o.data.style || o.data.speakers) && kind !== 'podcast') return { ok: false, text: 'style and speakers are for a podcast only: leave them out for this kind.' };
         if ((o.data.look || o.data.pictures) && kind !== 'slides' && kind !== 'video') return { ok: false, text: 'look and pictures are for slides and video only: leave them out for this kind.' };
         if (o.data.poster && kind !== 'infographic') return { ok: false, text: 'poster is for an infographic only: leave it out for this kind.' };
+        if (o.data.aspect && kind !== 'infographic') return { ok: false, text: 'aspect is for an infographic only: leave it out for this kind.' };
         if (o.data.deckFormat && kind !== 'slides') return { ok: false, text: 'deckFormat is for slides only: leave it out for this kind.' };
         if (o.data.count === 'brief' && kind !== 'video') return { ok: false, text: 'count brief is for a video only: use fewer, standard or more.' };
         if (o.data.voices && kind !== 'podcast' && kind !== 'video') return { ok: false, text: 'voices are for a podcast or a video only: leave them out for this kind.' };
@@ -1574,6 +1869,7 @@ async function finishMaking(id: string, kind: Kind, made: { title: string }, o: 
   let value = made;
   if (kind.illustrate && o.look && o.look !== 'auto') (value as Deck).style = lookName(o.look); // picked in Studio: whatever the model wrote
   if (kind === KINDS.infographic && o.poster && o.poster !== 'auto') (value as { style?: string }).style = o.poster; // likewise
+  if (kind === KINDS.infographic && o.aspect) (value as { aspect?: PosterAspect }).aspect = o.aspect;
   if (kind.illustrate) value = await illustrate(id, value as Deck, o, signal);
   if (kind.record) return await recordInto(id, value as Podcast, o, signal, recordPodcast);
   if (kind.narrate) return await recordInto(id, value as Video, o, signal, narrateVideo);

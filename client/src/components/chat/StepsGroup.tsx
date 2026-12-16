@@ -5,7 +5,7 @@ import { cn, fmtDuration } from '@/lib/utils';
 import Markdown from '@/components/chat/Markdown.tsx';
 import Thinking from '@/components/chat/Thinking.tsx';
 import ToolCallCard, { LineCounts, ShotThumb } from '@/components/chat/ToolCallCard.tsx';
-import { latestTodo, splitLiveSteps, stepsSummary, type LiveSegment } from '@/lib/tool-label.ts';
+import { lastShotOf, latestTodo, splitLiveSteps, stepsSummary, type LiveSegment } from '@/lib/tool-label.ts';
 import TodoBlock from '@/components/chat/TodoBlock.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
@@ -44,12 +44,13 @@ function LiveWorkBlock({ seg, lastRoundIdx, active }: { seg: Extract<LiveSegment
     return <div className="flex w-full flex-col gap-1.5 rounded-xl border bg-card px-4 py-3 text-sm">{renderItems()}</div>;
   }
 
-  const waiting = seg.calls.some((c) => c.status === 'pending');
-  // folded while it runs: the line above says what it is doing; open only for an approval or a click
-  const open = waiting || (userOpen ?? false);
+  const waiting = seg.calls.some((c) => c.status === 'running' && (c.sub?.steps?.some((s) => s.status === 'pending') ?? false)) || seg.calls.some((c) => c.status === 'pending');
+  const hasLiveBrowserSub = seg.calls.some((c) => c.name === 'sub_agent' && c.sub?.mode === 'browser');
+  // folded while it runs: the line above says what it is doing; open for approvals, live browser subagents, or a click
+  const open = waiting || (userOpen ?? hasLiveBrowserSub);
   const summary = stepsSummary(seg.calls);
   const ms = seg.items.reduce((n, it) => n + (it.kind === 'think' ? (it.ms ?? 0) : it.kind === 'call' ? (it.call.ms ?? 0) : 0), 0);
-  const shot = seg.calls.findLast((c) => c.shot)?.shot;
+  const shot = lastShotOf(seg.calls);
 
   return (
     <div className="w-full text-sm">
@@ -144,7 +145,7 @@ export default function StepsGroup({ rounds, live, perRound, onBack, back }: { r
   if (!todo && !shownRounds.length) return null;
   const ms = rounds.reduce((n, r) => n + (r.thinkMs ?? 0) + r.calls.reduce((m, c) => m + (c.ms ?? 0), 0), 0);
   const summary = stepsSummary(calls);
-  const shot = calls.findLast((c) => c.shot)?.shot; // on the line while the steps are folded
+  const shot = lastShotOf(calls); // on the line while the steps are folded
 
   return (
     <div className="w-full text-sm">

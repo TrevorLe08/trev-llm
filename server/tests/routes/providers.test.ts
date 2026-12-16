@@ -310,3 +310,59 @@ test('provider catalog supports custom models, import-all restore/unhide, and de
   await call('DELETE', '/providers/cat');
   assert.equal(db.prepare('SELECT count(*) AS n FROM model_custom').get()!.n, 0);
 });
+
+test('listModels caches upstream calls, deduplicates concurrent calls, bypasses on refresh, and invalidates on PUT/DELETE', async () => {
+  const { listModels, clearModelListCache } = await import('../../src/models/providers.ts');
+  clearModelListCache();
+
+  let hits = 0;
+  const counted = http.createServer((_req, res) => {
+    hits++;
+    setTimeout(() => {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'm1', object: 'model' }] }));
+    }, 20);
+  });
+  await once(counted.listen(0, '127.0.0.1'), 'listening');
+  const url = `http://127.0.0.1:${(counted.address() as AddressInfo).port}/v1`;
+
+  try {
+    const created = (await call('POST', '/providers', { name: 'CachedP', kind: 'openai', base_url: url })).data;
+    const pid = created.id as string;
+
+    // Concurrent calls hit upstream only once.
+    const [a, b] = await Promise.all([
+      call('GET', `/providers/${pid}/models`),
+      call('GET', `/providers/${pid}/models`),
+    ]);
+    assert.equal(a.status, 200);
+    assert.equal(b.status, 200);
+    assert.equal(hits, 1);
+
+    // Subsequent call within TTL uses cache.
+    await call('GET', `/providers/${pid}/models`);
+    assert.equal(hits, 1);
+
+    // Explicit ?refresh=1 bypasses cache and updates it.
+    await call('GET', `/providers/${pid}/models?refresh=1`);
+    assert.equal(hits, 2);
+    await call('GET', `/providers/${pid}/models`);
+    assert.equal(hits, 2);
+
+    // Direct listModels({ refresh: true }) also bypasses cache.
+    await listModels({ id: pid, name: 'CachedP', kind: 'openai', base_url: url, api_key: '', location: 'cloud', icon: '' }, { refresh: true });
+    assert.equal(hits, 3);
+
+    // PUT /providers/:id invalidates cache.
+    await call('PUT', `/providers/${pid}`, { name: 'CachedP2', kind: 'openai', base_url: url });
+    await call('GET', `/providers/${pid}/models`);
+    assert.equal(hits, 4);
+
+    // DELETE /providers/:id clears cache.
+    await call('DELETE', `/providers/${pid}`);
+    await listModels({ id: pid, name: 'CachedP2', kind: 'openai', base_url: url, api_key: '', location: 'cloud', icon: '' });
+    assert.equal(hits, 5);
+  } finally {
+    clearModelListCache();
+    counted.close();
+  }
+});

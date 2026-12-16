@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
-import { providersQuery, queryClient } from '@/api/queries.ts';
+import { providersQuery, queryClient, rolesSummaryQuery } from '@/api/queries.ts';
 import { choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
 import ModelCard, { EmptyModelCard, RoleHeader } from '@/components/models/ModelCard.tsx';
 import RoleModels from '@/components/models/RoleModels.tsx';
@@ -36,6 +36,7 @@ export default function VideoPanel() {
     setSaving(true);
     try {
       queryClient.setQueryData(videoQuery.queryKey, await api<{ choice: ModelChoice | null }>('/settings/video', 'PUT', { choice: choice && { ...choice, model: choice.model.trim() } }));
+      void queryClient.invalidateQueries({ queryKey: rolesSummaryQuery.queryKey });
       setDraft(null);
       toast.success(choice ? `The AI now makes videos with ${choice.model}` : 'Videos are off: the AI is not offered video_create');
     } catch (err) {

@@ -14,6 +14,7 @@ import { useSearchParams } from 'react-router';
 import { closeDrawer, guard, useStore } from '@/state/store.ts';
 import { usePrices } from '@/state/models.ts';
 import { cacheHitRate, fmtPct, fmtUsd, replyCacheSaved, replyCost } from '@/lib/cost.ts';
+import { modelLabel } from '@/lib/model-name.ts';
 import { cn, fmtDuration } from '@/lib/utils';
 import { agentSettings, approvalMeta } from '@/lib/approval.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
@@ -21,14 +22,14 @@ import CacheWarmthBadge from '@/components/chat/CacheWarmthBadge.tsx';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { PlanView, useOpenPlan } from '@/components/chat/PlanCard.tsx';
 import { planOf, type AskPlan } from '@/lib/ask.ts';
-import { latestTodo } from '@/lib/tool-label.ts';
+import { hasBrowserCall, latestTodo } from '@/lib/tool-label.ts';
 import { runReport, type ChangedFile } from '@/lib/run-report.ts';
 import { downloadBlob } from '@/lib/study-export.ts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Elapsed } from '@/components/chat/Thinking.tsx';
 import { HelperIcon, helperBusy, helperName, helperUsage, usageText, useHelpers, type Helper } from '@/components/agent/HelperChat.tsx';
-import type { ConvView, Message, ToolCall } from '@/types.ts';
+import type { ConvView, CostBreakdown, Message, RoleCost, ToolCall } from '@/types.ts';
 import PanelHeader from '@/components/layout/PanelHeader.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
@@ -105,6 +106,7 @@ const Empty = ({ icon, children }: { icon: ReactNode; children: string }) => (
 // inset: room on the left for the app's sidebar button (Layout.tsx), which floats over a panel on the left
 export default function RunPanel({ conversationId, data, onClose, inset = false }: { conversationId: string; data: ConvView; onClose?: () => void; inset?: boolean }) {
   const [picked, setPicked] = useState<Exclude<Tab, 'browser'>>('plan');
+  const [showBreakdown, setShowBreakdown] = useState(false);
   const [params, setParams] = useSearchParams(); // ?helper=<call id>: the helper whose page is open
   const browserAt = params.get('browser');
   const tab: Tab = browserAt ? 'browser' : picked;
@@ -160,6 +162,7 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
         completionTokens: spent.out,
         usd: spent.usd,
         savedUsd: spent.savedUsd,
+        ...(spent.breakdown && { costBreakdown: spent.breakdown }),
         ...(spent.at && {
           lastCache: {
             prompt: spent.lastPrompt ?? 0,
@@ -177,7 +180,7 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   const busy = !!streaming || !!data.active;
   const calls = replies.flatMap((r) => r.calls);
   const browserSteps = useBrowserSteps(conversationId, data);
-  const browsing = !!streaming && streaming.rounds.some((r) => r.calls.some((c) => c.name.startsWith('browser_'))); // the agent uses it now
+  const browsing = !!streaming && streaming.rounds.some((r) => r.calls.some(hasBrowserCall)); // the agent or a browser subagent uses it now
 
   // the checklist as its latest todo_write left it (tool-label.ts todoOf: old calls' {text, done} too)
   const items = (latestTodo(calls) ?? []).map((i) => ({ text: i.text, done: i.status === 'completed', now: i.status === 'in_progress', waiting: i.status === 'waiting', cancelled: i.status === 'cancelled', note: i.note }));
@@ -233,6 +236,11 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
               {c.sub?.mode === 'write' && (
                 <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
                   Write
+                </Badge>
+              )}
+              {c.sub?.mode === 'browser' && (
+                <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">
+                  Browser
                 </Badge>
               )}
               {isBusy ? (
@@ -365,6 +373,34 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   const overallHit = cacheHitRate(totalPrompt, totalCached);
   const savedList = replies.map((r) => replyCacheSaved(r.stats, r.model, prices));
   const totalSaved = savedList.some((x) => x !== undefined && x > 0) ? savedList.reduce<number>((s, x) => s + (x ?? 0), 0) : undefined;
+  const roleBreakdown = (() => {
+    const agg: Record<'plan' | 'execute' | 'subagent', RoleCost> = {
+      plan: { steps: 0, prompt: 0, cached: 0, out: 0, usd: 0, models: [] },
+      execute: { steps: 0, prompt: 0, cached: 0, out: 0, usd: 0, models: [] },
+      subagent: { steps: 0, prompt: 0, cached: 0, out: 0, usd: 0, models: [] },
+    };
+    let hasBreakdown = false;
+    let hasLegacy = false;
+    for (const r of replies) {
+      const b: CostBreakdown | undefined = r.stats?.costBreakdown;
+      if (!b) {
+        if ((r.stats?.billed?.prompt ?? 0) > 0) hasLegacy = true;
+        continue;
+      }
+      hasBreakdown = true;
+      for (const k of ['plan', 'execute', 'subagent'] as const) {
+        const part = b[k];
+        if (!part) continue;
+        agg[k].steps += part.steps;
+        agg[k].prompt += part.prompt;
+        agg[k].cached += part.cached;
+        agg[k].out += part.out;
+        agg[k].usd += part.usd;
+        for (const m of part.models ?? []) if (!agg[k].models!.includes(m)) agg[k].models!.push(m);
+      }
+    }
+    return { agg, hasBreakdown, hasLegacy };
+  })();
   const latestCacheReply = replies.findLast((r) => r.stats?.lastCache);
   const latestCache = streaming?.spent?.at
     ? { prompt: streaming.spent.lastPrompt ?? 0, cached: streaming.spent.lastCached ?? 0, at: streaming.spent.at, dropped: streaming.spent.cacheDropped }
@@ -680,6 +716,82 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
                 </span>
               </div>
             )}
+            <div className="rounded-lg border bg-background/60">
+              <button
+                type="button"
+                onClick={() => setShowBreakdown((v) => !v)}
+                aria-expanded={showBreakdown}
+                className="flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs font-medium text-foreground/85 hover:text-foreground"
+              >
+                <span className="flex items-center gap-1.5">
+                  <ChevronRight className={cn('size-3.5 shrink-0 transition-transform', showBreakdown && 'rotate-90')} />
+                  Cost by role
+                </span>
+                <span className="text-[11px] font-normal text-muted-foreground">Planner · Execute · Subagents</span>
+              </button>
+              {showBreakdown && (
+                <div className="border-t px-2.5 py-2">
+                  {roleBreakdown.hasBreakdown ? (
+                    <>
+                      <table className="w-full text-xs tabular-nums">
+                        <thead className="text-muted-foreground">
+                          <tr>
+                            <th className="pb-1 text-left font-normal">Role</th>
+                            <th className="pb-1 text-right font-normal">In (cached)</th>
+                            <th className="pb-1 text-right font-normal">Out</th>
+                            <th className="pb-1 text-right font-normal">Cost</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(
+                            [
+                              ['Planner', roleBreakdown.agg.plan],
+                              ['Execute', roleBreakdown.agg.execute],
+                              ['Subagents', roleBreakdown.agg.subagent],
+                            ] as const
+                          ).map(([label, b]) => {
+                            const hit = cacheHitRate(b.prompt, b.cached);
+                            const modelsText = (b.models ?? []).map((m) => modelLabel(m)).join(', ');
+                            return (
+                              <tr key={label} className="border-t">
+                                <td className="py-1 pr-2">
+                                  <div>{label}</div>
+                                  {modelsText && (
+                                    <div className="max-w-32 truncate text-[10px] text-muted-foreground" title={b.models?.join(', ')}>
+                                      {modelsText}
+                                    </div>
+                                  )}
+                                </td>
+                                <td
+                                  className="py-1 text-right"
+                                  title={b.steps > 0 ? `${fmt(b.cached)} cached of ${fmt(b.prompt)} input tokens across ${b.steps} request${b.steps === 1 ? '' : 's'}` : undefined}
+                                >
+                                  {b.steps > 0 ? (
+                                    <>
+                                      {fmt(b.prompt)}{' '}
+                                      <span className="text-muted-foreground">({fmtPct(hit ?? 0)})</span>
+                                    </>
+                                  ) : (
+                                    '–'
+                                  )}
+                                </td>
+                                <td className="py-1 text-right">{b.steps > 0 ? fmt(b.out) : '–'}</td>
+                                <td className="py-1 text-right">{b.steps > 0 ? (b.usd > 0 || total !== undefined ? fmtUsd(b.usd) : '–') : '–'}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                      {roleBreakdown.hasLegacy && (
+                        <p className="mt-1.5 text-[11px] text-muted-foreground">Earlier runs recorded before this update are excluded from the role split.</p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">Role breakdown is recorded for new runs.</p>
+                  )}
+                </div>
+              )}
+            </div>
             <table className="w-full text-xs tabular-nums">
               <thead className="text-muted-foreground">
                 <tr>

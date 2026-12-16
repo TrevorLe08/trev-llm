@@ -12,7 +12,7 @@ import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { assertMayUse, localOnlyMode } from '../chat/privacy.ts';
 import { estimateSummaries, freshSummaries, ocrBusy, queueSummaries, summaryStates } from '../chat/summaries.ts';
 import { attachment, deckPptx, fileName, layoutDeck, LOOKS, slidePng, type Deck, type Pictures } from '../chat/slides.ts';
-import { audioDir, continueStudio, dropAudio, dropPictures, EditedCard, KINDS, pictureName, picturesDir, POSTER_STYLES, recordAgain, retryStudio, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
+import { audioDir, continueStudio, dropAudio, dropPictures, EditedCard, KINDS, pictureName, picturesDir, POSTER_ASPECTS, POSTER_STYLES, recordAgain, retryStudio, reviseInfographic, reviseSlide, undoRevise, saveVideo, startStudio, stopStudio, StudioOptions, studioOutputs, type Podcast, type Video } from '../chat/studio.ts';
 import { compareAction, CompareAction, compareNote, CompareStart, reconcileColumn, startCompare, suggestColumns, suggestQuestions } from '../chat/compare.ts';
 import { OutlineAsk, ResearchStart, retryResearch, setMade, startResearch, suggestOutline } from '../chat/research.ts';
 import { joinSounds } from '../chat/speech.ts';
@@ -43,8 +43,33 @@ function view(id: string) {
 }
 // what a source found on the web says of where it came from
 function meta(json: string | null) {
-  const m = json ? (JSON.parse(json) as { url?: string; abstract_only?: boolean }) : {};
-  return { url: m.url, abstractOnly: m.abstract_only || undefined };
+  if (!json) return { url: undefined, abstractOnly: undefined };
+  const m = JSON.parse(json) as {
+    url?: string;
+    title?: string;
+    authors?: string[];
+    year?: number | null;
+    venue?: string;
+    doi?: string | null;
+    arxiv?: string | null;
+    abstract_only?: boolean;
+  };
+  const hasCitation = !!(m.authors?.length || m.doi || m.arxiv || m.venue || m.year != null || m.title || m.url);
+  return {
+    url: m.url,
+    abstractOnly: m.abstract_only || undefined,
+    ...(hasCitation && {
+      citation: {
+        ...(m.title && { title: m.title }),
+        ...(m.authors?.length && { authors: m.authors }),
+        ...(m.year !== undefined && m.year !== null && { year: m.year }),
+        ...(m.venue && { venue: m.venue }),
+        ...(m.doi && { doi: m.doi }),
+        ...(m.arxiv && { arxiv: m.arxiv }),
+        ...(m.url && { url: m.url }),
+      },
+    }),
+  };
 }
 // Counting tokens in a multi-megabyte scan on every call adds up (the page asks every few seconds while a scan is read).
 const tokenMemo = new Map<string, { length: number; tokens: number }>();
@@ -262,7 +287,7 @@ export async function importWebPages(notebookId: string, items: WebItem[], signa
       let name = page.name;
       for (let k = 2; taken.has(name); k++) name = `${page.name.slice(0, dot)} (${k})${page.name.slice(dot)}`;
       await ingest(id, name, page.mime, page.data.length, true); // deletes the file when it cannot be read
-      run('INSERT INTO notebook_sources (notebook_id, attachment_id, added_at, meta_json) VALUES (?, ?, ?, ?)', notebookId, id, Date.now(), JSON.stringify({ url: it.paper ? it.paper.url : page.url, title: it.title, engine: it.engine, fetched_at: Date.now(), ...(it.paper && { doi: it.paper.doi, authors: it.paper.authors, year: it.paper.year, venue: it.paper.venue, pdf_url: page.mime === 'application/pdf' ? page.url : undefined, abstract_only: page.abstractOnly || undefined }) }));
+      run('INSERT INTO notebook_sources (notebook_id, attachment_id, added_at, meta_json) VALUES (?, ?, ?, ?)', notebookId, id, Date.now(), JSON.stringify({ url: it.paper ? it.paper.url : page.url, title: it.paper ? it.paper.title : it.title, engine: it.engine, fetched_at: Date.now(), ...(it.paper && { doi: it.paper.doi, arxiv: it.paper.arxiv || undefined, authors: it.paper.authors, year: it.paper.year, venue: it.paper.venue, pdf_url: page.mime === 'application/pdf' ? page.url : undefined, abstract_only: page.abstractOnly || undefined }) }));
       names.push(name);
     } catch (err) {
       if (signal.aborted) throw err;
@@ -555,21 +580,29 @@ notebooks.get('/:id/studio/:outputId/slides/:n.png', async (req, res) => {
 });
 
 // Renames an output, records the Studio item made from a research report section's suggestion, saves the cards of a deck of flashcards as edited in the app (added, changed, deleted), or gives a
-// slide deck or an infographic another style (drawn anew in the app; a video's frames are already filmed, so not one).
+// slide deck or an infographic another style / aspect ratio (drawn anew in the app; a video's frames are already filmed, so not one).
 notebooks.patch('/:id/studio/:outputId', (req, res) => {
-  const b = z.object({ title: Name, cards: z.array(EditedCard).min(1).max(200), style: z.string(), made: z.object({ section: z.string().min(1), item: z.string().min(1) }) }).partial().parse(req.body);
+  const b = z.object({ title: Name, cards: z.array(EditedCard).min(1).max(200), style: z.string(), aspect: z.enum(POSTER_ASPECTS), made: z.object({ section: z.string().min(1), item: z.string().min(1) }) }).partial().parse(req.body);
   const n = getNotebook(req.params.id);
   if (b.made) setMade(n.id, req.params.outputId, b.made.section, b.made.item);
   const o = studioOutputs(n.id).find((x) => x.id === req.params.outputId);
   if (!o) throw new HttpError(404, 'Not found');
   if (b.cards && !o.content?.cards) throw new HttpError(400, 'Only a deck of flashcards has cards');
   const styles: readonly string[] | undefined = o.kind === 'slides' ? LOOKS : o.kind === 'infographic' ? POSTER_STYLES : undefined;
-  if (b.style && !o.content) throw new HttpError(400, 'Not made yet');
+  if ((b.style || b.aspect) && !o.content) throw new HttpError(400, 'Not made yet');
   if (b.style && !styles?.includes(b.style)) throw new HttpError(400, styles ? 'No such style' : 'Only a slide deck or an infographic changes style');
+  if (b.aspect && o.kind !== 'infographic') throw new HttpError(400, 'Only an infographic changes aspect ratio');
   const now = Date.now();
   if (b.title) run('UPDATE studio_outputs SET title = ?, updated_at = ? WHERE id = ?', b.title, now, o.id);
   if (b.cards) run('UPDATE studio_outputs SET content = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...o.content, cards: b.cards }), now, o.id);
-  if (b.style) run('UPDATE studio_outputs SET content = ?, updated_at = ? WHERE id = ?', JSON.stringify({ ...o.content, style: b.style }), now, o.id);
+  if (b.style || b.aspect) {
+    run(
+      'UPDATE studio_outputs SET content = ?, updated_at = ? WHERE id = ?',
+      JSON.stringify({ ...o.content, ...(b.style && { style: b.style }), ...(b.aspect && { aspect: b.aspect }) }),
+      now,
+      o.id,
+    );
+  }
   res.json(studioOutputs(n.id));
 });
 
@@ -676,17 +709,24 @@ notebooks.post('/:id/studio/:outputId/retry', (req, res) => {
   res.json(studioOutputs(n.id));
 });
 
-// Writes one slide of a finished deck again as asked (index: 0 is the first slide after the cover), or puts back the one
-// the last revise replaced (undo); answered once it is saved.
+// Writes one slide of a finished deck/video or an infographic again as asked (index: 0 is the first slide after the cover),
+// or puts back what the last revise replaced (undo); answered once it is saved.
 notebooks.post('/:id/studio/:outputId/revise', async (req, res) => {
-  const b = z.union([z.object({ undo: z.literal(true) }), z.object({ slide: z.number().int().min(0), instruction: z.string().trim().min(1).max(1000) })]).parse(req.body);
+  const b = z
+    .union([
+      z.object({ undo: z.literal(true) }),
+      z.object({ slide: z.number().int().min(0), instruction: z.string().trim().min(1).max(1000) }),
+      z.object({ instruction: z.string().trim().min(1).max(1000) }),
+    ])
+    .parse(req.body);
   const n = getNotebook(req.params.id);
   if (!studioOutputs(n.id).some((x) => x.id === req.params.outputId)) throw new HttpError(404, 'Not found');
   if ('undo' in b) undoRevise(req.params.outputId);
   else {
     const ac = new AbortController();
     res.on('close', () => !res.writableEnded && ac.abort()); // the app closed or went away: the model stops
-    await reviseSlide(req.params.outputId, b.slide, b.instruction, ac.signal);
+    if ('slide' in b) await reviseSlide(req.params.outputId, b.slide, b.instruction, ac.signal);
+    else await reviseInfographic(req.params.outputId, b.instruction, ac.signal);
   }
   res.json(studioOutputs(n.id));
 });

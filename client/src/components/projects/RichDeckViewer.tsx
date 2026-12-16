@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, Bold, ChevronLeft, ChevronRight, Copy, Italic, LayoutGrid, Maximize2, Minimize2, StickyNote, Trash2, Undo2, WandSparkles } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ArrowLeft, ArrowRight, ArrowUp, Bold, ChevronLeft, ChevronRight, Copy, Italic, LayoutGrid, Maximize2, Minimize2, StickyNote, Trash2, Undo2, WandSparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useStore } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
@@ -35,7 +35,27 @@ function deckRuntime(editable: boolean, dark: boolean) {
   [data-trev-editing="1"] {
     outline: 2px solid #38bdf8 !important; outline-offset: 3px; border-radius: 4px;
   }
-  [data-trev-selected="1"] { outline: 2px dashed #38bdf8 !important; outline-offset: 2px; cursor: move; }
+  [data-trev-selected="1"] { cursor: move; }
+  #trev-deck-overlay {
+    position: absolute !important; inset: 0 !important; width: 1280px !important; height: 720px !important;
+    pointer-events: none !important; z-index: 2147483647 !important; overflow: visible !important;
+  }
+  #trev-deck-overlay .trev-sel-box {
+    position: absolute; border: 2px solid #38bdf8; box-sizing: border-box; pointer-events: none;
+  }
+  #trev-deck-overlay .trev-handle {
+    position: absolute; width: 10px; height: 10px; background: #ffffff; border: 2px solid #0284c7;
+    border-radius: 2px; box-sizing: border-box; pointer-events: auto; transform: translate(-50%, -50%);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  }
+  #trev-deck-overlay .trev-guide {
+    position: absolute; background: #f43f5e; pointer-events: none; opacity: 0.9;
+  }
+  #trev-deck-overlay .trev-hud {
+    position: absolute; padding: 2px 6px; border-radius: 4px; background: rgba(15, 23, 42, 0.9);
+    color: #f8fafc; font: 600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35); pointer-events: none;
+  }
 </style><script>(() => {
   const say = (m) => parent.postMessage({ trevPageError: String(m).slice(0, 300) }, '*');
   addEventListener('error', (e) => say(e.message + (e.lineno ? ' (line ' + e.lineno + ')' : '')));
@@ -61,7 +81,7 @@ function deckRuntime(editable: boolean, dark: boolean) {
     const markChrome = (parent) => {
       if (!parent) return;
       for (const ch of parent.children) {
-        if (ch.matches('section.slide, section[data-slide], style, script, link')) continue;
+        if (ch.hasAttribute('data-trev-ui') || ch.matches('section.slide, section[data-slide], style, script, link')) continue;
         if (wraps.has(ch)) markChrome(ch);
         else ch.setAttribute('data-trev-chrome', '1');
       }
@@ -75,12 +95,164 @@ function deckRuntime(editable: boolean, dark: boolean) {
     const k = Math.min((innerWidth - pad) / 1280, (innerHeight - pad) / 720, 2);
     cur.style.transform = 'scale(' + Math.max(0.1, k) + ')';
   };
-  // Free placement: the picked element moves by the CSS translate property, so the slide's own layout stays as written.
+  // Free placement & resize: picked elements move by CSS translate and resize via width/height with snap guides.
   let selEl = null;
   let pend = 0;
+  let overlay = null;
+  let selBox = null;
+  let guideLayer = null;
+  let hudEl = null;
+  const HANDLES = [
+    ['nw', '0%', '0%', 'nwse-resize'],
+    ['n', '50%', '0%', 'ns-resize'],
+    ['ne', '100%', '0%', 'nesw-resize'],
+    ['e', '100%', '50%', 'ew-resize'],
+    ['se', '100%', '100%', 'nwse-resize'],
+    ['s', '50%', '100%', 'ns-resize'],
+    ['sw', '0%', '100%', 'nesw-resize'],
+    ['w', '0%', '50%', 'ew-resize'],
+  ];
+  const ensureOverlay = (s) => {
+    if (!${JSON.stringify(editable)} || !s) return null;
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'trev-deck-overlay';
+      overlay.setAttribute('data-trev-ui', '1');
+      selBox = document.createElement('div');
+      selBox.className = 'trev-sel-box';
+      selBox.setAttribute('data-trev-ui', '1');
+      for (const [dir, lx, ty, cur] of HANDLES) {
+        const hd = document.createElement('div');
+        hd.className = 'trev-handle';
+        hd.setAttribute('data-trev-ui', '1');
+        hd.setAttribute('data-trev-handle', dir);
+        hd.style.left = lx;
+        hd.style.top = ty;
+        hd.style.cursor = cur;
+        selBox.appendChild(hd);
+      }
+      guideLayer = document.createElement('div');
+      guideLayer.setAttribute('data-trev-ui', '1');
+      hudEl = document.createElement('div');
+      hudEl.className = 'trev-hud';
+      hudEl.setAttribute('data-trev-ui', '1');
+      hudEl.style.display = 'none';
+      overlay.appendChild(guideLayer);
+      overlay.appendChild(selBox);
+      overlay.appendChild(hudEl);
+    }
+    if (overlay.parentElement !== s) s.appendChild(overlay);
+    return overlay;
+  };
   const STYLE = { fontSize: 'px', color: '', backgroundColor: '', fontWeight: '', fontStyle: '', textAlign: '', opacity: '', width: 'px', height: 'px' };
   const curSlide = () => slides()[active];
   const scaleOf = (s) => s.getBoundingClientRect().width / 1280 || 1;
+  const boxOf = (el, s) => {
+    const k = scaleOf(s);
+    const r = el.getBoundingClientRect();
+    const sr = s.getBoundingClientRect();
+    return { left: (r.left - sr.left) / k, top: (r.top - sr.top) / k, w: r.width / k, h: r.height / k };
+  };
+  const syncOverlay = () => {
+    const s = curSlide();
+    if (!selEl || !s || !s.contains(selEl)) {
+      if (selBox) selBox.style.display = 'none';
+      return;
+    }
+    ensureOverlay(s);
+    const b = boxOf(selEl, s);
+    selBox.style.display = 'block';
+    selBox.style.left = Math.round(b.left) + 'px';
+    selBox.style.top = Math.round(b.top) + 'px';
+    selBox.style.width = Math.max(1, Math.round(b.w)) + 'px';
+    selBox.style.height = Math.max(1, Math.round(b.h)) + 'px';
+  };
+  const clearGuides = () => {
+    if (guideLayer) guideLayer.textContent = '';
+    if (hudEl) hudEl.style.display = 'none';
+  };
+  const drawGuides = (guides, hudText, anchorBox) => {
+    const s = curSlide();
+    if (!s) return;
+    ensureOverlay(s);
+    guideLayer.textContent = '';
+    for (const g of guides) {
+      const line = document.createElement('div');
+      line.className = 'trev-guide';
+      line.setAttribute('data-trev-ui', '1');
+      if (g.axis === 'x') {
+        line.style.left = Math.round(g.pos) + 'px';
+        line.style.top = Math.round(g.from) + 'px';
+        line.style.width = '1px';
+        line.style.height = Math.max(1, Math.round(g.to - g.from)) + 'px';
+      } else {
+        line.style.left = Math.round(g.from) + 'px';
+        line.style.top = Math.round(g.pos) + 'px';
+        line.style.width = Math.max(1, Math.round(g.to - g.from)) + 'px';
+        line.style.height = '1px';
+      }
+      guideLayer.appendChild(line);
+    }
+    if (hudText && anchorBox) {
+      hudEl.textContent = hudText;
+      hudEl.style.display = 'block';
+      hudEl.style.left = Math.max(4, Math.min(1180, Math.round(anchorBox.left + anchorBox.w + 8))) + 'px';
+      hudEl.style.top = Math.max(4, Math.min(690, Math.round(anchorBox.top))) + 'px';
+    } else {
+      hudEl.style.display = 'none';
+    }
+  };
+  const isLayoutWrapper = (el) => {
+    if (el.children.length < 2 || el.matches('ul, ol, table, blockquote, pre, figure')) return false;
+    for (const ch of el.childNodes) if (ch.nodeType === 3 && ch.textContent.trim()) return false;
+    const cs = getComputedStyle(el);
+    if (hex(cs.backgroundColor)) return false;
+    if (cs.backgroundImage && cs.backgroundImage !== 'none') return false;
+    if (cs.boxShadow && cs.boxShadow !== 'none') return false;
+    if (parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderRightWidth) > 0 || parseFloat(cs.borderBottomWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0) return false;
+    return true;
+  };
+  const collectTargets = (s, skip) => {
+    const out = [];
+    const sArea = 1280 * 720;
+    for (const el of s.querySelectorAll('*')) {
+      if (el === skip || el.hasAttribute('data-trev-ui') || el.contains(skip) || skip.contains(el)) continue;
+      if (el.matches('style, script, link, aside.notes, .notes')) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (isLayoutWrapper(el)) continue;
+      const b = boxOf(el, s);
+      if (b.w < 4 || b.h < 4 || b.w * b.h > 0.8 * sArea) continue;
+      out.push(b);
+    }
+    return out;
+  };
+  const snapAxis = (anchors, refs, selfFrom, selfTo, tol) => {
+    let bestD = 0;
+    let bestDist = tol + 0.001;
+    for (const a of anchors) {
+      for (const r of refs) {
+        const d = r.pos - a;
+        if (Math.abs(d) < bestDist) {
+          bestDist = Math.abs(d);
+          bestD = d;
+        }
+      }
+    }
+    if (bestDist > tol) return { delta: 0, guides: [] };
+    const gs = [];
+    const seen = new Set();
+    for (const a of anchors) {
+      const sh = a + bestD;
+      for (const r of refs) {
+        if (Math.abs(r.pos - sh) <= 0.5 && !seen.has(r.pos)) {
+          seen.add(r.pos);
+          gs.push({ pos: r.pos, from: Math.min(r.from, selfFrom), to: Math.max(r.to, selfTo) });
+        }
+      }
+    }
+    return { delta: bestD, guides: gs };
+  };
   const tr = (el) => {
     const v = (el.style.translate || '').split(/\\s+/).map(parseFloat);
     return [v[0] || 0, v[1] || 0];
@@ -97,14 +269,17 @@ function deckRuntime(editable: boolean, dark: boolean) {
   };
   const report = () => {
     const s = curSlide();
+    syncOverlay();
     if (!selEl || !s || !s.contains(selEl)) return parent.postMessage({ trevDeckSelect: null }, '*');
     const cs = getComputedStyle(selEl);
     const k = scaleOf(s);
     const r = selEl.getBoundingClientRect();
     const sr = s.getBoundingClientRect();
     const [x, y] = tr(selEl);
+    const resized = !!(selEl.style.width || selEl.style.height);
     parent.postMessage({ trevDeckSelect: {
-      tag: selEl.tagName.toLowerCase(), moved: !!(x || y),
+      tag: selEl.tagName.toLowerCase(), moved: !!(x || y || resized),
+      hasParent: !!(selEl.parentElement && selEl.parentElement !== s),
       left: Math.round((r.left - sr.left) / k), top: Math.round((r.top - sr.top) / k), w: Math.round(r.width / k), h: Math.round(r.height / k),
       fontSize: Math.round(parseFloat(cs.fontSize)), color: hex(cs.color), bg: hex(cs.backgroundColor),
       bold: parseInt(cs.fontWeight) >= 600, italic: cs.fontStyle === 'italic', align: cs.textAlign, opacity: Math.round(parseFloat(cs.opacity) * 100),
@@ -114,6 +289,7 @@ function deckRuntime(editable: boolean, dark: boolean) {
     if (selEl) selEl.removeAttribute('data-trev-selected');
     selEl = el;
     if (el) el.setAttribute('data-trev-selected', '1');
+    clearGuides();
     report();
   };
   const commitSoon = () => {
@@ -128,11 +304,19 @@ function deckRuntime(editable: boolean, dark: boolean) {
     const s = curSlide();
     if (!el || !s || !d || typeof d.prop !== 'string') return;
     const { prop, value } = d;
-    if (prop === 'delete') {
+    if (prop === 'parent') {
+      if (el.parentElement && el.parentElement !== s) select(el.parentElement);
+      return;
+    } else if (prop === 'delete') {
       select(null);
       el.remove();
     } else if (prop === 'reset') {
       el.style.translate = '';
+      el.style.width = '';
+      el.style.height = '';
+      el.style.maxWidth = '';
+      el.style.maxHeight = '';
+      el.style.flexShrink = '';
     } else if (prop === 'left' || prop === 'top') {
       const k = scaleOf(s);
       const r = el.getBoundingClientRect();
@@ -145,7 +329,13 @@ function deckRuntime(editable: boolean, dark: boolean) {
       const unit = STYLE[prop];
       const v = String(value);
       if (unit && !(Number(v) > 0)) return;
-      if (prop === 'width' || prop === 'height') el.style.boxSizing = 'border-box';
+      if (prop === 'width' || prop === 'height') {
+        el.style.boxSizing = 'border-box';
+        el.style.flexShrink = '0';
+        el.style.maxWidth = 'none';
+        el.style.maxHeight = 'none';
+        if (getComputedStyle(el).display === 'inline') el.style.display = 'inline-block';
+      }
       el.style[prop] = unit ? v + unit : v;
     } else return;
     report();
@@ -170,11 +360,13 @@ function deckRuntime(editable: boolean, dark: boolean) {
       }
     });
     fit();
+    syncOverlay();
   };
   const serializeActive = () => {
     const cur = slides()[active];
     if (!cur) return '';
     const clone = cur.cloneNode(true);
+    clone.querySelectorAll('[data-trev-ui]').forEach((n) => n.remove());
     clone.removeAttribute('data-trev-hidden');
     clone.removeAttribute('data-trev-show');
     if (!origActive.get(cur)) clone.classList.remove('active');
@@ -239,14 +431,33 @@ function deckRuntime(editable: boolean, dark: boolean) {
       document.addEventListener('focusout', (e) => {
         if (editingEl && e.target === editingEl) setTimeout(commitEdit, 0);
       });
-      // Click picks the outermost block under the pointer (skipping wrappers that fill the slide); a click inside the
-      // picked one goes a level deeper. Dragging moves the picked one.
+      // Resize via corner/edge handles OR click to pick outermost visual block (skipping layout wrappers; click inside picks deeper) & drag with snap guides.
       let drag = null;
       document.addEventListener('pointerdown', (e) => {
         const s = curSlide();
         if (!s || e.button !== 0 || (editingEl && editingEl.contains(e.target))) return;
+        const hdEl = e.target.closest ? e.target.closest('[data-trev-handle]') : null;
+        if (hdEl && selEl && s.contains(selEl)) {
+          e.preventDefault();
+          try { hdEl.setPointerCapture?.(e.pointerId); } catch {}
+          drag = {
+            kind: 'resize',
+            handle: hdEl.getAttribute('data-trev-handle'),
+            el: selEl,
+            x0: e.clientX,
+            y0: e.clientY,
+            t: tr(selEl),
+            hadW: selEl.style.width,
+            hadH: selEl.style.height,
+            start: boxOf(selEl, s),
+            k: scaleOf(s),
+            targets: collectTargets(s, selEl),
+            moved: false,
+          };
+          return;
+        }
         if (editingEl) editingEl.blur(); // the preventDefault below would keep focus in it
-        if (!s.contains(e.target) || e.target === s) return select(null);
+        if (!s.contains(e.target) || e.target === s || e.target.closest?.('[data-trev-ui]')) return select(null);
         e.preventDefault();
         const chain = [];
         for (let n = e.target.nodeType === 1 ? e.target : e.target.parentElement; n && n !== s; n = n.parentElement) chain.unshift(n);
@@ -254,26 +465,160 @@ function deckRuntime(editable: boolean, dark: boolean) {
         const inSel = selEl && chain.includes(selEl);
         if (!inSel) {
           let top = 0;
-          while (top < chain.length - 1 && area(chain[top]) > 0.8 * area(s)) top++;
+          while (top < chain.length - 1 && (area(chain[top]) > 0.8 * area(s) || isLayoutWrapper(chain[top]))) top++;
           select(chain[top]);
         }
-        drag = { el: selEl, x0: e.clientX, y0: e.clientY, t: tr(selEl), k: scaleOf(s), moved: false, deeper: inSel ? chain[chain.indexOf(selEl) + 1] : null };
+        drag = {
+          kind: 'move',
+          el: selEl,
+          x0: e.clientX,
+          y0: e.clientY,
+          t: tr(selEl),
+          start: boxOf(selEl, s),
+          k: scaleOf(s),
+          targets: collectTargets(s, selEl),
+          moved: false,
+          deeper: inSel ? chain[chain.indexOf(selEl) + 1] : null,
+        };
       });
       document.addEventListener('pointermove', (e) => {
         if (!drag) return;
-        const dx = e.clientX - drag.x0;
-        const dy = e.clientY - drag.y0;
-        if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+        const s = curSlide();
+        if (!s) return;
+        const dxScreen = e.clientX - drag.x0;
+        const dyScreen = e.clientY - drag.y0;
+        if (!drag.moved && Math.hypot(dxScreen, dyScreen) < 3) return;
         drag.moved = true;
-        setTr(drag.el, drag.t[0] + dx / drag.k, drag.t[1] + dy / drag.k);
+        const dx = dxScreen / drag.k;
+        const dy = dyScreen / drag.k;
+        const xRefs = [
+          { pos: 0, from: 0, to: 720 },
+          { pos: 640, from: 0, to: 720 },
+          { pos: 1280, from: 0, to: 720 },
+          ...drag.targets.flatMap((t) => [
+            { pos: t.left, from: t.top, to: t.top + t.h },
+            { pos: t.left + t.w / 2, from: t.top, to: t.top + t.h },
+            { pos: t.left + t.w, from: t.top, to: t.top + t.h },
+          ]),
+        ];
+        const yRefs = [
+          { pos: 0, from: 0, to: 1280 },
+          { pos: 360, from: 0, to: 1280 },
+          { pos: 720, from: 0, to: 1280 },
+          ...drag.targets.flatMap((t) => [
+            { pos: t.top, from: t.left, to: t.left + t.w },
+            { pos: t.top + t.h / 2, from: t.left, to: t.left + t.w },
+            { pos: t.top + t.h, from: t.left, to: t.left + t.w },
+          ]),
+        ];
+        if (drag.kind === 'move') {
+          const candLeft = drag.start.left + dx;
+          const candTop = drag.start.top + dy;
+          const sx = e.altKey ? { delta: 0, guides: [] } : snapAxis([candLeft, candLeft + drag.start.w / 2, candLeft + drag.start.w], xRefs, candTop, candTop + drag.start.h, 6);
+          const sy = e.altKey ? { delta: 0, guides: [] } : snapAxis([candTop, candTop + drag.start.h / 2, candTop + drag.start.h], yRefs, candLeft, candLeft + drag.start.w, 6);
+          const finalDx = dx + sx.delta;
+          const finalDy = dy + sy.delta;
+          setTr(drag.el, drag.t[0] + finalDx, drag.t[1] + finalDy);
+          const b = { left: candLeft + sx.delta, top: candTop + sy.delta, w: drag.start.w, h: drag.start.h };
+          const gs = [
+            ...sx.guides.map((g) => ({ axis: 'x', pos: g.pos, from: Math.min(g.from, b.top), to: Math.max(g.to, b.top + b.h) })),
+            ...sy.guides.map((g) => ({ axis: 'y', pos: g.pos, from: Math.min(g.from, b.left), to: Math.max(g.to, b.left + b.w) })),
+          ];
+          syncOverlay();
+          drawGuides(gs, Math.round(b.left) + ', ' + Math.round(b.top), b);
+          return;
+        }
+        // Resize with content-overflow clamp and opposite-edge anchoring
+        const hd = drag.handle;
+        const hasE = hd.includes('e');
+        const hasW = hd.includes('w');
+        const hasS = hd.includes('s');
+        const hasN = hd.includes('n');
+        const minSize = 24;
+        const anchorL = drag.start.left;
+        const anchorR = drag.start.left + drag.start.w;
+        const anchorT = drag.start.top;
+        const anchorB = drag.start.top + drag.start.h;
+        let left = anchorL;
+        let top = anchorT;
+        let right = anchorR;
+        let bottom = anchorB;
+        if (hasE) right = Math.max(left + minSize, right + dx);
+        if (hasW) left = Math.min(right - minSize, left + dx);
+        if (hasS) bottom = Math.max(top + minSize, bottom + dy);
+        if (hasN) top = Math.min(bottom - minSize, top + dy);
+        const gs = [];
+        if (!e.altKey && !e.shiftKey) {
+          if (hasE || hasW) {
+            const sx = snapAxis([hasE ? right : left], xRefs, top, bottom, 6);
+            if (sx.guides.length) {
+              if (hasE && right + sx.delta >= left + minSize) right += sx.delta;
+              else if (hasW && left + sx.delta <= right - minSize) left += sx.delta;
+              for (const g of sx.guides) gs.push({ axis: 'x', pos: g.pos, from: Math.min(g.from, top), to: Math.max(g.to, bottom) });
+            }
+          }
+          if (hasN || hasS) {
+            const sy = snapAxis([hasS ? bottom : top], yRefs, left, right, 6);
+            if (sy.guides.length) {
+              if (hasS && bottom + sy.delta >= top + minSize) bottom += sy.delta;
+              else if (hasN && top + sy.delta <= bottom - minSize) top += sy.delta;
+              for (const g of sy.guides) gs.push({ axis: 'y', pos: g.pos, from: Math.min(g.from, left), to: Math.max(g.to, right) });
+            }
+          }
+        }
+        if (e.shiftKey && (hasE || hasW) && (hasN || hasS) && drag.start.w > 0 && drag.start.h > 0) {
+          const ratio = drag.start.w / drag.start.h;
+          let w = right - left;
+          let h = bottom - top;
+          if (w / h > ratio) h = Math.max(minSize, w / ratio);
+          else w = Math.max(minSize, h * ratio);
+          if (hasW) left = right - w;
+          else right = left + w;
+          if (hasN) top = bottom - h;
+          else bottom = top + h;
+        }
+        let newW = Math.max(minSize, Math.round(right - left));
+        let newH = Math.max(minSize, Math.round(bottom - top));
+        drag.el.style.boxSizing = 'border-box';
+        drag.el.style.flexShrink = '0';
+        drag.el.style.maxWidth = 'none';
+        drag.el.style.maxHeight = 'none';
+        if (getComputedStyle(drag.el).display === 'inline') drag.el.style.display = 'inline-block';
+        drag.el.style.width = hasE || hasW ? newW + 'px' : drag.hadW;
+        drag.el.style.height = hasN || hasS ? newH + 'px' : drag.hadH;
+        const noWrap = ['IMG', 'SVG', 'VIDEO', 'CANVAS', 'HR', 'IFRAME'].includes(drag.el.tagName);
+        if (!noWrap) {
+          const overW = drag.el.scrollWidth - drag.el.clientWidth;
+          if (overW > 1) {
+            newW = Math.ceil((hasE || hasW ? newW : drag.el.getBoundingClientRect().width / drag.k) + overW);
+            drag.el.style.width = newW + 'px';
+          }
+          const overH = drag.el.scrollHeight - drag.el.clientHeight;
+          if (overH > 1) {
+            newH = Math.ceil((hasN || hasS ? newH : drag.el.getBoundingClientRect().height / drag.k) + overH);
+            drag.el.style.height = newH + 'px';
+          }
+        }
+        setTr(drag.el, drag.t[0], drag.t[1]);
+        const cur = boxOf(drag.el, s);
+        const wantLeft = hasW ? anchorR - cur.w : hasE ? anchorL : cur.left;
+        const wantTop = hasN ? anchorB - cur.h : hasS ? anchorT : cur.top;
+        setTr(drag.el, drag.t[0] + (wantLeft - cur.left), drag.t[1] + (wantTop - cur.top));
+        const finalBox = boxOf(drag.el, s);
+        syncOverlay();
+        drawGuides(gs, Math.round(finalBox.w) + ' × ' + Math.round(finalBox.h), finalBox);
       });
-      document.addEventListener('pointerup', () => {
+      const endDrag = () => {
         const d = drag;
         drag = null;
+        clearGuides();
         if (!d) return;
         if (d.moved) (report(), commitSoon());
         else if (d.deeper) select(d.deeper);
-      });
+      };
+      document.addEventListener('pointerup', endDrag);
+      document.addEventListener('pointercancel', endDrag);
+      addEventListener('blur', endDrag);
       document.addEventListener('keydown', (e) => {
         if (editingEl && (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter'))) {
           e.preventDefault();
@@ -314,6 +659,7 @@ function deckRuntime(editable: boolean, dark: boolean) {
 interface Picked {
   tag: string;
   moved: boolean;
+  hasParent?: boolean;
   left: number;
   top: number;
   w: number;
@@ -362,9 +708,16 @@ function PropsPanel({ p, set }: { p: Picked; set: (prop: string, value: string |
   );
   return (
     <div className="flex w-52 shrink-0 flex-col gap-3 overflow-y-auto border-l bg-background p-3 text-xs" aria-label="Element properties">
-      <p className="font-medium">
-        Selected <code className="rounded bg-muted px-1">&lt;{p.tag}&gt;</code>
-      </p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-medium">
+          Selected <code className="rounded bg-muted px-1">&lt;{p.tag}&gt;</code>
+        </p>
+        {p.hasParent && (
+          <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" onClick={() => set('parent', '')} title="Select parent container">
+            <ArrowUp className="size-3" /> Parent
+          </Button>
+        )}
+      </div>
       <div className="grid grid-cols-2 gap-1.5">
         {num('X', p.left, 'left', -2000)}
         {num('Y', p.top, 'top', -2000)}
@@ -410,7 +763,7 @@ function PropsPanel({ p, set }: { p: Picked; set: (prop: string, value: string |
         <Button variant="outline" size="sm" className="h-7 text-xs text-destructive" onClick={() => set('delete', '')}>
           <Trash2 className="size-3.5" /> Delete element
         </Button>
-        <p className="text-[11px] text-muted-foreground">Drag to move · arrows nudge (Shift ×10) · click again to pick inside · Esc to deselect</p>
+        <p className="text-[11px] text-muted-foreground">Drag to move · pull handles to resize (Shift keeps ratio, Alt turns off snap) · arrows nudge (Shift ×10) · Esc to deselect</p>
       </div>
     </div>
   );
@@ -675,7 +1028,7 @@ export default function RichDeckViewer({
           </Button>
         )}
         <span className="flex-1" />
-        {editable && !grid && !full && <span className="hidden text-[11px] text-muted-foreground sm:inline">Click to select, drag to move · double-click text to edit</span>}
+        {editable && !grid && !full && <span className="hidden text-[11px] text-muted-foreground sm:inline">Click to select, drag/resize with snap guides · double-click text to edit</span>}
         <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={present} title="Present (F; Esc to exit)">
           {full ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />} {full ? 'Exit' : 'Present'}
         </Button>

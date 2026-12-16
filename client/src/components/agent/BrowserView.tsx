@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
-import { argsOf, browserBusy, toolAction } from '@/lib/tool-label.ts';
+import { argsOf, browserBusy, flattenBrowserCalls, toolAction } from '@/lib/tool-label.ts';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import type { ConvView, ToolCall } from '@/types.ts';
@@ -18,12 +18,12 @@ import type { ConvView, ToolCall } from '@/types.ts';
 // The page an agent run works on (server agent/browser.ts), as a browser both the user and the agent use: its address,
 // the page live, and what the agent is doing.
 
-// Every browser step of a run, the ones of the reply being written too.
+// Every browser step of a run (direct or delegated to a browser subagent), including the reply being written.
 export function useBrowserSteps(conversationId: string, data?: ConvView) {
   const streaming = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
   const rounds = (data?.messages ?? []).filter((m) => m.role === 'assistant').flatMap((m) => (streaming?.id === m.id ? streaming.rounds : (m.steps ?? [])));
   if (streaming && !data?.messages.some((m) => m.id === streaming.id)) rounds.push(...streaming.rounds);
-  return rounds.flatMap((r) => r.calls).filter((c) => c.name.startsWith('browser_'));
+  return flattenBrowserCalls(rounds.flatMap((r) => r.calls));
 }
 
 const label = (c: ToolCall) => {

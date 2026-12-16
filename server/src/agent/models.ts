@@ -7,9 +7,11 @@ import { canStopThinking, isEmbeddingModel } from '../models/gguf.ts';
 import { scanModels } from '../models/llama.ts';
 import { listModelsWithState, type ModelInfo } from '../models/providers.ts';
 
-// Global models picked on Models → Agent for planning rounds and read-only subagents.
+// Global models picked on Models → Agent for planning rounds, subagents, and browser testing.
 export const AgentModelChoice = ModelChoice;
 export type AgentModelChoice = ModelChoice;
+export const PLAN_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type PlanEffort = (typeof PLAN_EFFORTS)[number];
 
 function readChoice(key: string): AgentModelChoice | null {
   try {
@@ -22,8 +24,17 @@ function readChoice(key: string): AgentModelChoice | null {
 export const planChoice = () => readChoice('agent_plan');
 export const setPlanChoice = (c: AgentModelChoice | null) => setSetting('agent_plan', c && JSON.stringify(asSaved(c)));
 
+export function planEffortChoice(): PlanEffort | null {
+  const raw = getSetting('agent_plan_effort');
+  return raw && (PLAN_EFFORTS as readonly string[]).includes(raw) ? (raw as PlanEffort) : null;
+}
+export const setPlanEffortChoice = (e: PlanEffort | null) => setSetting('agent_plan_effort', e);
+
 export const subChoice = () => readChoice('agent_sub');
 export const setSubChoice = (c: AgentModelChoice | null) => setSetting('agent_sub', c && JSON.stringify(asSaved(c)));
+
+export const browserChoice = () => readChoice('agent_browser');
+export const setBrowserChoice = (c: AgentModelChoice | null) => setSetting('agent_browser', c && JSON.stringify(asSaved(c)));
 
 // More subagent models besides that one: the run's agent picks one of them all per job (sub_agent's `model`)
 export function subMoreChoices(): AgentModelChoice[] {

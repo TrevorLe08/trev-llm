@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
-import { providersQuery, queryClient } from '@/api/queries.ts';
+import { providersQuery, queryClient, rolesSummaryQuery } from '@/api/queries.ts';
 import { choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
 import ModelCard, { EmptyModelCard, RoleHeader } from '@/components/models/ModelCard.tsx';
 import RoleModels from '@/components/models/RoleModels.tsx';
@@ -31,6 +31,7 @@ export default function OcrModelPanel() {
         choice: choice && { ...choice, model: choice.model.trim() },
       });
       queryClient.setQueryData(ocrModelQuery.queryKey, r);
+      void queryClient.invalidateQueries({ queryKey: rolesSummaryQuery.queryKey });
       setDraft(null);
       toast.success(choice ? `Vision OCR now uses ${choice.model}` : 'Vision OCR set to Same as chat');
     } catch (err) {

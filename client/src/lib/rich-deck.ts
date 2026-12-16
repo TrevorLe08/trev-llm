@@ -150,3 +150,188 @@ export function deleteSlide(html: string, index: number): string {
   const after = html.slice(target.end).replace(/^[ \t]*\r?\n/, '');
   return html.slice(0, target.start) + after;
 }
+
+export interface RectBox {
+  left: number;
+  top: number;
+  w: number;
+  h: number;
+}
+
+export interface SnapGuide {
+  axis: 'x' | 'y';
+  pos: number;
+  from: number;
+  to: number;
+}
+
+export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+function findAxisSnap(
+  anchors: number[],
+  refs: { pos: number; from: number; to: number }[],
+  selfFrom: number,
+  selfTo: number,
+  tol: number,
+): { delta: number; guides: { pos: number; from: number; to: number }[] } {
+  let bestDelta = 0;
+  let bestDist = tol + 0.001;
+  for (const a of anchors) {
+    for (const r of refs) {
+      const d = r.pos - a;
+      const abs = Math.abs(d);
+      if (abs < bestDist) {
+        bestDist = abs;
+        bestDelta = d;
+      }
+    }
+  }
+  if (bestDist > tol) return { delta: 0, guides: [] };
+  const byPos = new Map<number, { from: number; to: number }>();
+  for (const a of anchors) {
+    const shifted = a + bestDelta;
+    for (const r of refs) {
+      if (Math.abs(r.pos - shifted) <= 0.5) {
+        const cur = byPos.get(r.pos);
+        const f = Math.min(r.from, selfFrom);
+        const t = Math.max(r.to, selfTo);
+        byPos.set(r.pos, cur ? { from: Math.min(cur.from, f), to: Math.max(cur.to, t) } : { from: f, to: t });
+      }
+    }
+  }
+  return { delta: bestDelta, guides: [...byPos.entries()].map(([pos, span]) => ({ pos, ...span })) };
+}
+
+export function computeMoveSnap(
+  moving: RectBox,
+  targets: RectBox[],
+  slideW = 1280,
+  slideH = 720,
+  tol = 6,
+): { dx: number; dy: number; guides: SnapGuide[] } {
+  const xRefs = [
+    { pos: 0, from: 0, to: slideH },
+    { pos: slideW / 2, from: 0, to: slideH },
+    { pos: slideW, from: 0, to: slideH },
+    ...targets.flatMap((t) => [
+      { pos: t.left, from: t.top, to: t.top + t.h },
+      { pos: t.left + t.w / 2, from: t.top, to: t.top + t.h },
+      { pos: t.left + t.w, from: t.top, to: t.top + t.h },
+    ]),
+  ];
+  const yRefs = [
+    { pos: 0, from: 0, to: slideW },
+    { pos: slideH / 2, from: 0, to: slideW },
+    { pos: slideH, from: 0, to: slideW },
+    ...targets.flatMap((t) => [
+      { pos: t.top, from: t.left, to: t.left + t.w },
+      { pos: t.top + t.h / 2, from: t.left, to: t.left + t.w },
+      { pos: t.top + t.h, from: t.left, to: t.left + t.w },
+    ]),
+  ];
+  const sx = findAxisSnap([moving.left, moving.left + moving.w / 2, moving.left + moving.w], xRefs, moving.top, moving.top + moving.h, tol);
+  const sy = findAxisSnap([moving.top, moving.top + moving.h / 2, moving.top + moving.h], yRefs, moving.left, moving.left + moving.w, tol);
+  const guides: SnapGuide[] = [
+    ...sx.guides.map((g): SnapGuide => ({ axis: 'x', pos: g.pos, from: Math.min(g.from, moving.top + sy.delta), to: Math.max(g.to, moving.top + sy.delta + moving.h) })),
+    ...sy.guides.map((g): SnapGuide => ({ axis: 'y', pos: g.pos, from: Math.min(g.from, moving.left + sx.delta), to: Math.max(g.to, moving.left + sx.delta + moving.w) })),
+  ];
+  return { dx: sx.delta, dy: sy.delta, guides };
+}
+
+export function computeResize(
+  start: RectBox,
+  handle: ResizeHandle,
+  dx: number,
+  dy: number,
+  opts: { lockAspect?: boolean; minSize?: number; targets?: RectBox[]; slideW?: number; slideH?: number; tol?: number; snap?: boolean } = {},
+): { box: RectBox; guides: SnapGuide[] } {
+  const minSize = opts.minSize ?? 24;
+  const slideW = opts.slideW ?? 1280;
+  const slideH = opts.slideH ?? 720;
+  const tol = opts.tol ?? 6;
+  const targets = opts.targets ?? [];
+  const hasE = handle.includes('e');
+  const hasW = handle.includes('w');
+  const hasS = handle.includes('s');
+  const hasN = handle.includes('n');
+
+  let left = start.left;
+  let top = start.top;
+  let right = start.left + start.w;
+  let bottom = start.top + start.h;
+
+  if (hasE) right = Math.max(left + minSize, right + dx);
+  if (hasW) left = Math.min(right - minSize, left + dx);
+  if (hasS) bottom = Math.max(top + minSize, bottom + dy);
+  if (hasN) top = Math.min(bottom - minSize, top + dy);
+
+  const guides: SnapGuide[] = [];
+  if (opts.snap && !opts.lockAspect) {
+    const xRefs = [
+      { pos: 0, from: 0, to: slideH },
+      { pos: slideW / 2, from: 0, to: slideH },
+      { pos: slideW, from: 0, to: slideH },
+      ...targets.flatMap((t) => [
+        { pos: t.left, from: t.top, to: t.top + t.h },
+        { pos: t.left + t.w / 2, from: t.top, to: t.top + t.h },
+        { pos: t.left + t.w, from: t.top, to: t.top + t.h },
+      ]),
+    ];
+    const yRefs = [
+      { pos: 0, from: 0, to: slideW },
+      { pos: slideH / 2, from: 0, to: slideW },
+      { pos: slideH, from: 0, to: slideW },
+      ...targets.flatMap((t) => [
+        { pos: t.top, from: t.left, to: t.left + t.w },
+        { pos: t.top + t.h / 2, from: t.left, to: t.left + t.w },
+        { pos: t.top + t.h, from: t.left, to: t.left + t.w },
+      ]),
+    ];
+    if (hasE || hasW) {
+      const edge = hasE ? right : left;
+      const s = findAxisSnap([edge], xRefs, top, bottom, tol);
+      if (s.guides.length) {
+        if (hasE && right + s.delta >= left + minSize) right += s.delta;
+        else if (hasW && left + s.delta <= right - minSize) left += s.delta;
+        for (const g of s.guides) guides.push({ axis: 'x', pos: g.pos, from: Math.min(g.from, top), to: Math.max(g.to, bottom) });
+      }
+    }
+    if (hasN || hasS) {
+      const edge = hasS ? bottom : top;
+      const s = findAxisSnap([edge], yRefs, left, right, tol);
+      if (s.guides.length) {
+        if (hasS && bottom + s.delta >= top + minSize) bottom += s.delta;
+        else if (hasN && top + s.delta <= bottom - minSize) top += s.delta;
+        for (const g of s.guides) guides.push({ axis: 'y', pos: g.pos, from: Math.min(g.from, left), to: Math.max(g.to, right) });
+      }
+    }
+  }
+
+  if (opts.lockAspect && (hasE || hasW) && (hasN || hasS) && start.w > 0 && start.h > 0) {
+    const ratio = start.w / start.h;
+    let w = right - left;
+    let h = bottom - top;
+    if (w / h > ratio) h = Math.max(minSize, w / ratio);
+    else w = Math.max(minSize, h * ratio);
+    w = Math.max(minSize, w);
+    h = Math.max(minSize, w / ratio);
+    if (h < minSize) {
+      h = minSize;
+      w = h * ratio;
+    }
+    if (hasW) left = right - w;
+    else right = left + w;
+    if (hasN) top = bottom - h;
+    else bottom = top + h;
+  }
+
+  return {
+    box: {
+      left: Math.round(left),
+      top: Math.round(top),
+      w: Math.round(right - left),
+      h: Math.round(bottom - top),
+    },
+    guides,
+  };
+}

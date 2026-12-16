@@ -37,7 +37,7 @@ let onPlan: MockHandler = () => ({ call: { name: 'finish', args: { summary: 'pla
 const mainSeen: Body[] = [];
 const planSeen: Body[] = [];
 
-function makeMock(seen: Body[], handler: () => MockHandler, models: { id: string; object: string; capabilities?: { reasoning?: boolean }; thinking_levels?: string[] }[]) {
+function makeMock(seen: Body[], handler: () => MockHandler, models: { id: string; object: string; capabilities?: { reasoning?: boolean; vision?: boolean }; thinking_levels?: string[] }[]) {
   return http.createServer((req, res) => {
     if (req.url!.endsWith('/models')) {
       return void res.writeHead(200, { 'Content-Type': 'application/json' }).end(
@@ -61,6 +61,7 @@ function makeMock(seen: Body[], handler: () => MockHandler, models: { id: string
         const delta = calls.length
           ? {
               role: 'assistant',
+              ...(r.content ? { content: r.content } : {}),
               tool_calls: calls.map((c, i) => ({
                 index: i,
                 id: `c${seen.length}_${i}`,
@@ -86,13 +87,14 @@ function makeMock(seen: Body[], handler: () => MockHandler, models: { id: string
 const mainMock = makeMock(mainSeen, () => onMain, [
   { id: 'main-m', object: 'model' },
   { id: 'sub-m', object: 'model' },
+  { id: 'vision-sub', object: 'model', capabilities: { vision: true } },
   { id: 'reason-m', object: 'model', capabilities: { reasoning: true } },
   { id: 'tl-m', object: 'model', thinking_levels: ['low', 'medium', 'high', 'xhigh'] },
   { id: 'cloudflare/deepseek-v4.1-flash', object: 'model' },
   { id: 'river/deepseek-v4.1-flash', object: 'model' },
 ]);
 const planMock = makeMock(planSeen, () => onPlan, [
-  { id: 'plan-m', object: 'model' },
+  { id: 'plan-m', object: 'model', capabilities: { reasoning: true } },
   { id: 'sub-m', object: 'model' },
 ]);
 await once(mainMock.listen(0, '127.0.0.1'), 'listening');
@@ -1024,4 +1026,216 @@ test('cloud agent supports direct plain-text finish with self-checks and parses 
     rmSync(appTs, { force: true });
     run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'local', '', 'p-main');
   }
+});
+
+test('agent-models persists planEffort and browser choice with roles-summary and endpoint protection', async (t) => {
+  const ep = await apiReq('POST', '/settings/endpoints', { name: 'CustomBrowser', api: 'openai', baseUrl: `http://127.0.0.1:${planPort}/v1`, apiKey: '' });
+  assert.equal(ep.status, 200);
+  const epId = ep.json.id as string;
+
+  t.after(async () => {
+    await apiReq('PUT', '/settings/agent-models', { plan: null, planEffort: null, sub: null, more: [], browser: null });
+    await apiReq('DELETE', `/settings/endpoints/${epId}`);
+  });
+
+  const saved = await apiReq('PUT', '/settings/agent-models', {
+    plan: { providerId: 'p-plan', model: 'plan-m' },
+    planEffort: 'max',
+    browser: { providerId: epId, model: 'vision-sub' },
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.json.planEffort, 'max');
+  assert.equal((saved.json.browser as { providerId: string; model: string }).providerId, epId);
+  assert.equal((saved.json.browser as { model: string }).model, 'vision-sub');
+
+  const delBlocked = await apiReq('DELETE', `/settings/endpoints/${epId}`);
+  assert.equal(delBlocked.status, 409);
+
+  await apiReq('PUT', '/settings/agent-models', { plan: null, planEffort: null });
+  const summary = await apiReq('GET', '/settings/roles-summary');
+  assert.equal(summary.status, 200);
+  assert.equal((summary.json as { configured: number }).configured >= 1, true);
+
+  const cleared = await apiReq('PUT', '/settings/agent-models', { browser: null });
+  assert.equal(cleared.status, 200);
+  assert.equal('browser' in cleared.json, false);
+  assert.equal('planEffort' in cleared.json, false);
+});
+
+test('separate planEffort overrides planner reasoning without changing executor effort', async (t) => {
+  mainSeen.length = 0;
+  planSeen.length = 0;
+  run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'cloud', 'cloud', 'p-main');
+  run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'cloud', 'cloud', 'p-plan');
+  await apiReq('PUT', '/settings/agent-models', {
+    plan: { providerId: 'p-plan', model: 'plan-m' },
+    planEffort: 'high',
+    sub: null,
+    browser: null,
+  });
+  t.after(async () => {
+    await apiReq('PUT', '/settings/agent-models', { plan: null, planEffort: null });
+    run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'local', '', 'p-main');
+    run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'local', '', 'p-plan');
+  });
+
+  onPlan = () => ({ call: { name: 'exit_plan_mode', args: { plan: '1. Inspect.\n2. Finish.' } } });
+  onMain = () => ({ call: { name: 'finish', args: { summary: 'Executed at low effort.' } } });
+
+  const conv = await createRun({ approval: 'all' });
+  const res = await sendRun(conv.id, 'Do a planned edit', 'low', 'reason-m');
+  assert.equal(res.status, 200);
+  assert.equal(planSeen.length, 1);
+  assert.equal(mainSeen.length, 1);
+  assert.equal(planSeen[0].reasoning_effort, 'high');
+  assert.equal(mainSeen[0].reasoning_effort, 'low');
+});
+
+test('browser testing prompt enables sub_agent mode="browser" on configured browser model with live shot and image handoff', async (t) => {
+  mainSeen.length = 0;
+  await apiReq('PUT', '/settings/agent-models', {
+    plan: null,
+    planEffort: null,
+    sub: null,
+    more: [],
+    browser: { providerId: 'p-main', model: 'vision-sub' },
+  });
+  t.after(async () => {
+    await apiReq('PUT', '/settings/agent-models', { browser: null });
+  });
+
+  let subToolsSeen: string[] = [];
+  let mainStep = 0;
+  let subStep = 0;
+  onMain = (b) => {
+    if (b.model === 'vision-sub') {
+      subStep++;
+      subToolsSeen = b.tools?.map((t) => t.function.name) ?? [];
+      if (subStep === 1) return { content: 'Reading workspace page file.', call: { name: 'ws_read', args: { path: 'src/a.txt' } } };
+      return { call: { name: 'report', args: { findings: 'PASS: UI checked via browser subagent.' } } };
+    }
+    mainStep++;
+    if (mainStep === 1) {
+      const subDef = b.tools?.find((x) => x.function.name === 'sub_agent')?.function as unknown as {
+        parameters: { properties: { mode?: { enum?: string[] } } };
+      };
+      assert.ok(subDef?.parameters.properties.mode?.enum?.includes('browser'));
+      return { call: { name: 'sub_agent', args: { role: 'UI Tester', mode: 'browser', task: 'Check the web page UI' } } };
+    }
+    if (mainStep === 2) return { call: { name: 'sub_agent_wait', args: {} } };
+    return { call: { name: 'finish', args: { summary: 'UI check complete.' } } };
+  };
+
+  const conv = await createRun({ approval: 'all' });
+  // Note: mentions "giao diện" / "web" (BROWSER_ASKED) without saying "subagent"
+  const res = await sendRun(conv.id, 'Kiểm tra giao diện trang web giúp tôi');
+  assert.equal(res.status, 200);
+  assert.ok(subToolsSeen.includes('browser_open'));
+  assert.ok(subToolsSeen.includes('browser_snapshot'));
+  assert.ok(subToolsSeen.includes('screenshot'));
+  assert.ok(subToolsSeen.includes('ws_read'));
+  assert.equal(subToolsSeen.includes('ws_write'), false);
+  assert.equal(subToolsSeen.includes('run_command'), false);
+
+  const view = await apiReq('GET', `/conversations/${conv.id}`);
+  const msg = (view.json.messages as { role: string; steps?: { calls: { name: string; sub?: { mode?: string; model?: string; steps: { note?: string }[] } }[] }[] }[]).at(-1)!;
+  const subCall = msg.steps?.flatMap((r) => r.calls).find((c) => c.name === 'sub_agent');
+  assert.equal(subCall?.sub?.mode, 'browser');
+  assert.equal(subCall?.sub?.model, 'vision-sub');
+  assert.equal(subCall?.sub?.steps[0]?.note, 'Reading workspace page file.');
+});
+
+test('browser subagent forwards screenshots, records shot thumbnails, enforces single-browser lock, and strips images on persistence', async () => {
+  const { subAgentTool, SubJobs } = await import('../../src/agent/sub.ts');
+  const { fn } = await import('../../src/chat/projects.ts');
+  const fakePng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const dataUrl = `data:image/jpeg;base64,${fakePng.toString('base64')}`;
+
+  const emptyToolset = { defs: [], prompt: '', entries: new Map(), errors: [], skillLines: [] };
+  const fakeBrowserTools = (): [string, { def: ReturnType<typeof fn>; approvalKey: () => null; run: () => Promise<{ ok: boolean; text: string; picture: Uint8Array; image: { type: 'image_url'; image_url: { url: string } }; pointer: [number, number] }> }][] => [
+    [
+      'browser_open',
+      {
+        def: fn('browser_open', 'Open a page', { url: { type: 'string' } }, ['url']),
+        approvalKey: () => null,
+        run: async () => ({
+          ok: true,
+          text: 'Opened page cleanly.',
+          picture: new Uint8Array(fakePng),
+          image: { type: 'image_url', image_url: { url: dataUrl } },
+          pointer: [0.5, 0.5],
+        }),
+      },
+    ],
+  ];
+
+  const jobs = new SubJobs();
+  let lockChecked = false;
+  let stepNum = 0;
+  const patches: unknown[] = [];
+
+  const [, entry] = subAgentTool({
+    dir: work,
+    toolset: () => emptyToolset,
+    allowBrowser: true,
+    allowWrite: false,
+    browserTools: () => fakeBrowserTools(),
+    chatId: 'lock-test-chat',
+    jobs,
+    model: () => 'vision-sub',
+    context: () => 64_000,
+    note: () => {},
+    cloud: true,
+    notes: true,
+    round: async () => {
+      stepNum++;
+      if (stepNum === 1) {
+        return {
+          text: 'Opening the local UI page now.',
+          calls: [{ id: 'bc1', name: 'browser_open', args: JSON.stringify({ url: 'http://localhost:5173' }) }],
+        };
+      }
+      return {
+        text: '',
+        calls: [{ id: 'bc2', name: 'report', args: JSON.stringify({ findings: 'PASS: page rendered.' }) }],
+      };
+    },
+  });
+
+  const ac = new AbortController();
+  const first = await entry.run(
+    { role: 'BrowserTester', mode: 'browser', task: 'Test localhost:5173' },
+    ac.signal,
+    (p) => patches.push(p),
+  );
+  assert.equal(first.running, true);
+
+  // Starting a second concurrent browser subagent on the same chat must be rejected cleanly
+  const second = await entry.run({ role: 'SecondBrowser', mode: 'browser', task: 'Conflict test' }, ac.signal);
+  lockChecked = !second.ok && /already using this chat's browser/.test(second.text);
+  assert.equal(lockChecked, true);
+
+  await jobs.wait(ac.signal);
+  const reports = jobs.takeReports();
+  assert.equal(reports.texts.length, 1);
+  assert.match(reports.texts[0], /PASS: page rendered\./);
+  assert.equal(reports.images.length, 1);
+  assert.equal(reports.images[0].image_url.url, dataUrl);
+
+  const lastPatch = patches.at(-1) as { status?: string; shot?: string };
+  assert.equal(lastPatch.status, 'done');
+  assert.ok(lastPatch.shot);
+  const subPatch = [...patches]
+    .reverse()
+    .find((p): p is { shot?: string; sub?: { steps: { shot?: string; note?: string; pointer?: [number, number] }[] } } => !!(p as { sub?: { steps?: unknown[] } }).sub?.steps?.length);
+  assert.ok(subPatch?.shot);
+  assert.ok(subPatch?.sub?.steps[0]?.shot);
+  assert.equal(subPatch?.sub?.steps[0]?.note, 'Opening the local UI page now.');
+  assert.deepEqual(subPatch?.sub?.steps[0]?.pointer, [0.5, 0.5]);
+
+  // Verify SQLite subagent_sessions omitted image_url base64 payload
+  const { get: getRow } = await import('../../src/core/db.ts');
+  const savedRow = getRow<{ data_json: string }>('SELECT data_json FROM subagent_sessions WHERE chat_id = ?', 'lock-test-chat');
+  assert.ok(savedRow);
+  assert.equal(savedRow.data_json.includes('data:image/jpeg;base64'), false);
 });

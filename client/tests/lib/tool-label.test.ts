@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { latestTodo, lineDiff, splitLiveSteps, stepText, stepsSummary, todoOf, toolAction, toolNotifyBody } from '../../src/lib/tool-label.ts';
+import { flattenBrowserCalls, hasBrowserCall, lastShotOf, latestTodo, lineDiff, splitLiveSteps, stepText, stepsSummary, todoOf, toolAction, toolNotifyBody } from '../../src/lib/tool-label.ts';
 import type { Round, ToolCall } from '../../src/types.ts';
 
 const call = (name: string, args: object, status: ToolCall['status'] = 'done', result?: string) => ({ id: name, name, args: JSON.stringify(args), status, result }) as ToolCall;
@@ -204,7 +204,7 @@ test('toolAction: command_remove and sub_agent_close cleanup labels', () => {
 test('toolAction: exit_plan_mode and enter_plan_mode labels', () => {
   assert.deepEqual(toolAction(call('exit_plan_mode', { plan: '1. Edit a.ts' })), {
     kind: 'plan',
-    verb: 'Handed off plan',
+    verb: 'Exited plan mode',
     target: '',
   });
   assert.deepEqual(toolAction(call('enter_plan_mode', { reason: 'Build failed twice' })), {
@@ -241,4 +241,20 @@ test('toolAction: ws_edit multi-edit line diff aggregation, ws_delete, and ws_mo
     target: 'a.ts → dir/b.ts',
     file: true,
   });
+});
+
+test('browser subagent labels, flattened BrowserView steps, and shot lookup', () => {
+  const b1: ToolCall = { id: 'b1', name: 'browser_open', args: JSON.stringify({ url: 'http://localhost:5173/' }), status: 'done', shot: 'shot1.jpg' };
+  const b2: ToolCall = { id: 'b2', name: 'browser_click', args: JSON.stringify({ ref: 2 }), status: 'running', note: 'Clicking Play' };
+  const subCall: ToolCall = {
+    id: 'sub1',
+    name: 'sub_agent',
+    args: JSON.stringify({ role: 'UI Tester', mode: 'browser', task: 'Check app' }),
+    status: 'running',
+    sub: { id: 'abc', model: 'vision-m', mode: 'browser', steps: [b1, b2] },
+  };
+  assert.deepEqual(toolAction(subCall), { kind: 'other', verb: 'Browser subagent', target: 'UI Tester' });
+  assert.equal(hasBrowserCall(subCall), true);
+  assert.deepEqual(flattenBrowserCalls([subCall]).map((c) => c.id), ['b1', 'b2']);
+  assert.equal(lastShotOf([subCall]), 'shot1.jpg');
 });

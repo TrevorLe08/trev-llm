@@ -2,7 +2,7 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, BookText, CircleCheck, CircleDashed, Globe, NotebookPen, PanelLeftClose, Plus, ScanSearch, StickyNote, X } from 'lucide-react';
+import { AlertTriangle, BookText, CircleCheck, CircleDashed, Globe, NotebookPen, PanelLeftClose, Plus, Quote, ScanSearch, StickyNote, X } from 'lucide-react';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { addSources, createNote, prepareSummaries, removeSource, selectAllSources, selectSource } from '@/state/notebooks.ts';
@@ -20,6 +20,7 @@ import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
 import AddSources from '@/components/notebooks/AddSources.tsx';
+import CiteDialog from '@/components/notebooks/CiteDialog.tsx';
 import StudioByChat, { SummaryTokens } from '@/components/notebooks/StudioTokens.tsx';
 import SummaryDialog from '@/components/notebooks/SummaryDialog.tsx';
 import SourceView from '@/components/notebooks/SourceView.tsx';
@@ -32,6 +33,7 @@ const busy = (job?: { status: string }) => job?.status === 'queued' || job?.stat
 export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, onHide, onWide }: { v: NotebookView; conversationId?: string; openNote: string | null; onOpenNote: (id: string) => void; onHide?: () => void; onWide?: (wide: boolean) => void }) {
   const { notebook, sources } = v;
   const [adding, setAdding] = useState(false); // the add-sources dialog
+  const [citing, setCiting] = useState(false); // BibTeX / APA export modal
   const [progress, setProgress] = useState(''); // "45%" while sending, "Reading 3/8" while the server reads them
   const picked = sources.filter((s) => s.selected);
   const all = sources.length > 0 && picked.length === sources.length;
@@ -71,6 +73,11 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
         <span className="text-xs text-muted-foreground">
           {picked.length}/{sources.length} used · {fmtTokens(picked.reduce((n, s) => n + s.tokens, 0))} tokens
         </span>
+        {sources.length > 0 && (
+          <Button variant="ghost" size="icon-xs" onClick={() => setCiting(true)} aria-label="Export citations (BibTeX / APA)" title="Export BibTeX / APA citations">
+            <Quote />
+          </Button>
+        )}
         {onHide && (
           <Button variant="ghost" size="icon-xs" onClick={onHide} aria-label="Collapse the sources panel" title="Collapse the sources panel">
             <PanelLeftClose />
@@ -86,6 +93,7 @@ export default function SourcesPanel({ v, conversationId, openNote, onOpenNote, 
         </Button>
       </div>
       <AddSources notebookId={notebook.id} open={adding} onOpenChange={setAdding} onFiles={(list) => void add(list)} />
+      {citing && <CiteDialog open={citing} onOpenChange={setCiting} notebookName={notebook.name} sources={sources} />}
       {!offline && <SearchBox notebookId={notebook.id} onDiscover={() => setDiscover(true)} />}
       {sources.length ? (
         <div>

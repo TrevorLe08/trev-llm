@@ -55,6 +55,7 @@ export const Settings = z.object({
   user: z.object({ name: z.string().max(60), bio: z.string().max(1000) }).partial().optional(), // profile from the browser
   effort: z.enum(EFFORTS).optional(), // reasoning picked in the chat box (Auto too); capped per model (capEffort)
   agentEffort: z.enum(EFFORTS).optional(), // the same for agent runs, which go above high
+  planEffort: z.enum(EFFORTS).optional(), // optional separate reasoning effort for Agent planning rounds
   style: Style.optional(), // Settings → Personalization
   confirmLargePrompt: z.boolean().optional(),
 });

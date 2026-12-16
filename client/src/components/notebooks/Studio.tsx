@@ -459,13 +459,17 @@ function Warnings({ o }: { o: StudioOutput }) {
 // Also opened from a chat that started the item (components/chat/StudioInChat.tsx).
 export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain, onOpenNote }: { notebookId: string; o: StudioOutput; onClose: () => void; onSaveCards: (cards: StudioCard[]) => Promise<boolean>; onExplain: (text: string) => void; onOpenNote?: (id: string) => void }) {
   useEffect(() => onReply(onClose), [onClose]); // Reply on its text (right-click menu): close, so the chat it went to shows
-  // a deck or an infographic in another style: saved, then drawn anew from the list the server sends back
+  // a deck or an infographic in another style / aspect: saved, then drawn anew from the list the server sends back
   const restyle = async (style: string) => {
     const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'PATCH', { style }));
     if (list) queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
   };
-  // one slide of a deck written again by its model (or the last one put back): answered once saved
-  const revise = async (body: { slide: number; instruction: string } | { undo: true }) => {
+  const reaspect = async (aspect: string) => {
+    const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}`, 'PATCH', { aspect }));
+    if (list) queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
+  };
+  // one slide of a deck/video or an infographic written again by its model (or the last one put back): answered once saved
+  const revise = async (body: { slide: number; instruction: string } | { instruction: string } | { undo: true }) => {
     const list = await guard(() => api<StudioOutput[]>(`/notebooks/${notebookId}/studio/${o.id}/revise`, 'POST', body));
     if (list) queryClient.setQueryData(studioQuery(notebookId).queryKey, list);
   };
@@ -492,11 +496,26 @@ export function OutputDialog({ notebookId, o, onClose, onSaveCards, onExplain, o
           ) : o.kind === 'research' && o.content ? (
             <ResearchView notebookId={notebookId} o={o} onOpenNote={onOpenNote} />
           ) : o.kind === 'video' && o.content?.slides && o.content.narration ? (
-            <VideoPlayer key={`${o.id}-${o.updated_at}`} base={`/api/notebooks/${notebookId}/studio/${o.id}`} deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }} narration={o.content.narration} marks={o.content.marks} />
+            <VideoPlayer
+              key={`${o.id}-${o.updated_at}`}
+              base={`/api/notebooks/${notebookId}/studio/${o.id}`}
+              deck={{ ...(o.content as DeckView), pictures: `/api/notebooks/${notebookId}/studio/${o.id}` }}
+              narration={o.content.narration}
+              marks={o.content.marks}
+              onRevise={(slide, instruction) => revise({ slide, instruction })}
+              onUndo={o.content?.undo ? () => void revise({ undo: true }) : undefined}
+            />
           ) : o.kind === 'podcast' && o.content?.lines ? (
             <PodcastPlayer base={`/api/notebooks/${notebookId}/studio/${o.id}`} title={o.title} p={o.content as unknown as PodcastContent} version={o.updated_at} />
           ) : o.kind === 'infographic' && o.content ? (
-            <Infographic title={o.title} data={o.content as unknown as InfographicContent} onStyle={restyle} />
+            <Infographic
+              title={o.title}
+              data={o.content as unknown as InfographicContent}
+              onStyle={restyle}
+              onAspect={reaspect}
+              onRevise={(instruction) => revise({ instruction })}
+              onUndo={o.content?.undo ? () => void revise({ undo: true }) : undefined}
+            />
           ) : o.content?.cards ? (
             <Flashcards title={o.title} cards={o.content.cards} onSave={onSaveCards} />
           ) : o.content?.questions ? (

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Popover } from 'radix-ui';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Copy, FileText, FolderOpen, Info, ListChecks, MessageSquare, Sparkles, Table2, WandSparkles, type LucideIcon } from 'lucide-react';
-import type { NotebookView, PosterStyle, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
+import type { NotebookView, PosterAspect, PosterStyle, StudioExtra, StudioOptions, StudioOutput } from '@/types.ts';
 import { fmtUsd } from '@/lib/cost.ts';
 import { posterStyle, STYLES as POSTERS } from '@/lib/infographic.ts';
 import { modelLabel } from '@/lib/model-name.ts';
@@ -67,6 +67,7 @@ const LENGTHS = { fewer: 'Short, ~3 min', standard: 'Medium, ~6 min', more: 'Lon
 const VIDEO_LENGTHS = { brief: 'Brief, ~1 min', fewer: 'Short, ~3–4 min', standard: 'Standard, ~5 min', more: 'Long, ~8–9 min' } as const;
 // an infographic's detail (server chat/studio.ts KINDS.infographic askFor)
 const DETAIL = { fewer: 'Concise', standard: 'Standard', more: 'Detailed' } as const;
+const ASPECT_LABELS: Record<PosterAspect, string> = { portrait: 'Portrait', landscape: 'Landscape (16:9)', square: 'Square (1:1)' };
 // a podcast's formats (server chat/studio.ts PODCAST_FORMATS): how many may speak, the first being the default
 const FORMATS = {
   talk: { label: 'Deep Dive', text: 'A lively conversation between hosts, unpacking and connecting the topics in your sources', speakers: [2, 4] },
@@ -170,6 +171,7 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
   const [style, setStyle] = useState<Format>('talk');
   const [look, setLook] = useState<'auto' | Look>('auto');
   const [poster, setPoster] = useState<'auto' | PosterStyle>('auto');
+  const [aspect, setAspect] = useState<PosterAspect>('portrait');
   const [pictures, setPictures] = useState<keyof typeof PICTURES>('default');
   const [review, setReview] = useState(false);
   const [format, setFormat] = useState<keyof typeof DECK_FORMATS>('standard');
@@ -184,6 +186,7 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
   const modelInfo = useSelectedModel();
   const prices = usePrices();
   const chosen = sources.filter((s) => picked.includes(s.id));
+  const hasVisualSources = chosen.some((s) => s.mime === 'application/pdf' || /\.(docx|pptx)$/i.test(s.name));
   const est = estimateStudioRun({
     sources: chosen,
     overview: !!k.reads,
@@ -203,6 +206,7 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
     if (k.length) o.count = count;
     else if (k.count || k.podcast || k.detail) o.count = three;
     if (k.kind === 'infographic' && poster !== 'auto') o.poster = poster;
+    if (k.kind === 'infographic' && aspect !== 'portrait') o.aspect = aspect;
     if (deck) {
       if (look !== 'auto') o.look = look;
       if (pictures !== 'default') o.pictures = pictures;
@@ -286,50 +290,56 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
             </>
           )}
           {k.kind === 'infographic' && (
-            <div className="space-y-2 sm:col-span-2">
-              <p className="text-sm font-medium">Poster style</p>
-              <div role="radiogroup" aria-label="Poster style" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-2">
-                {(['auto', ...(Object.keys(POSTERS) as PosterStyle[])] as const).map((p) => {
-                  const v = POSTERS[p === 'auto' ? 'fresh' : p];
-                  const c = v.colors;
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      role="radio"
-                      aria-checked={poster === p}
-                      onClick={() => setPoster(p)}
-                      title={p === 'auto' ? 'The AI picks the style that fits the subject' : v.hint}
-                      className={cn('w-40 shrink-0 snap-start overflow-hidden rounded-xl border text-left transition-colors hover:border-primary/60', poster === p && 'border-primary ring-2 ring-primary/40')}
-                    >
-                      {/* a tiny poster in that style: its title and four panels, as that style draws them */}
-                      <span
-                        className="grid aspect-video grid-cols-2 content-start gap-1 p-2"
-                        style={{ backgroundColor: c.bg, backgroundImage: v.chrome === 'insights' && p !== 'auto' ? `linear-gradient(${c.line} 1px, transparent 1px), linear-gradient(90deg, ${c.line} 1px, transparent 1px)` : undefined, backgroundSize: '8px 8px' }}
+            <>
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm font-medium">Poster style</p>
+                <div role="radiogroup" aria-label="Poster style" className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pt-1 pb-2">
+                  {(['auto', ...(Object.keys(POSTERS) as PosterStyle[])] as const).map((p) => {
+                    const v = POSTERS[p === 'auto' ? 'fresh' : p];
+                    const c = v.colors;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        role="radio"
+                        aria-checked={poster === p}
+                        onClick={() => setPoster(p)}
+                        title={p === 'auto' ? 'The AI picks the style that fits the subject' : v.hint}
+                        className={cn('w-40 shrink-0 snap-start overflow-hidden rounded-xl border text-left transition-colors hover:border-primary/60', poster === p && 'border-primary ring-2 ring-primary/40')}
                       >
-                        {p === 'auto' ? (
-                          <Sparkles className="col-span-2 mx-auto mt-3 size-5 text-primary" />
-                        ) : (
-                          <>
-                            <span className={cn('col-span-2 h-1.5 rounded-full', v.chrome === 'report' ? 'w-3/4' : 'w-2/3 justify-self-center')} style={{ background: c.ink }} />
-                            {v.palette.slice(0, 4).map((col, i) => (
-                              <span key={i} className="flex h-4 items-end gap-0.5 rounded-sm p-0.5" style={v.chrome === 'insights' ? { borderTop: `1px solid ${c.ink}` } : { background: c.panel, outline: `1px solid ${c.line}` }}>
-                                <span className="w-1 rounded-sm" style={{ height: `${40 + i * 15}%`, background: col }} />
-                                <span className="w-1 rounded-sm" style={{ height: `${90 - i * 15}%`, background: v.palette[(i + 1) % v.palette.length] }} />
-                              </span>
-                            ))}
-                          </>
-                        )}
-                      </span>
-                      <span className="flex items-center gap-1 px-2.5 py-2 text-sm font-medium">
-                        {poster === p && <Check className="size-3.5 text-primary" />}
-                        {p === 'auto' ? 'Auto' : v.label}
-                      </span>
-                    </button>
-                  );
-                })}
+                        {/* a tiny poster in that style: its title and four panels, as that style draws them */}
+                        <span
+                          className="grid aspect-video grid-cols-2 content-start gap-1 p-2"
+                          style={{ backgroundColor: c.bg, backgroundImage: v.chrome === 'insights' && p !== 'auto' ? `linear-gradient(${c.line} 1px, transparent 1px), linear-gradient(90deg, ${c.line} 1px, transparent 1px)` : undefined, backgroundSize: '8px 8px' }}
+                        >
+                          {p === 'auto' ? (
+                            <Sparkles className="col-span-2 mx-auto mt-3 size-5 text-primary" />
+                          ) : (
+                            <>
+                              <span className={cn('col-span-2 h-1.5 rounded-full', v.chrome === 'report' ? 'w-3/4' : 'w-2/3 justify-self-center')} style={{ background: c.ink }} />
+                              {v.palette.slice(0, 4).map((col, i) => (
+                                <span key={i} className="flex h-4 items-end gap-0.5 rounded-sm p-0.5" style={v.chrome === 'insights' ? { borderTop: `1px solid ${c.ink}` } : { background: c.panel, outline: `1px solid ${c.line}` }}>
+                                  <span className="w-1 rounded-sm" style={{ height: `${40 + i * 15}%`, background: col }} />
+                                  <span className="w-1 rounded-sm" style={{ height: `${90 - i * 15}%`, background: v.palette[(i + 1) % v.palette.length] }} />
+                                </span>
+                              ))}
+                            </>
+                          )}
+                        </span>
+                        <span className="flex items-center gap-1 px-2.5 py-2 text-sm font-medium">
+                          {poster === p && <Check className="size-3.5 text-primary" />}
+                          {p === 'auto' ? 'Auto' : v.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm font-medium">Aspect ratio</p>
+                <Choice label="Aspect ratio" value={aspect} options={ASPECT_LABELS} onChange={setAspect} def="portrait" />
+              </div>
+            </>
           )}
           {deck && (
               <div className="space-y-2 sm:col-span-2">
@@ -494,8 +504,10 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
                 <Choice label="Pictures" value={pictures} options={PICTURES} onChange={setPictures} def="default" />
                 <p className="text-xs text-muted-foreground">
                   {image?.choice
-                    ? `Drawn by ${image.choice.model}: up to 6 slides by default, up to 12 with More (each picture may cost money).`
-                    : 'No image model yet: the slides come without pictures. Pick one on Models, Image tab.'}
+                    ? `${hasVisualSources ? 'Embeds source figures/PDF diagrams and draws' : 'Drawn by'} ${image.choice.model}: up to 6 slides by default, up to 12 with More (AI illustrations may cost money).`
+                    : hasVisualSources
+                      ? 'No image model picked: slides will still embed real figures and PDF diagrams from your sources. Pick an image model on Models → Image to also draw custom illustrations.'
+                      : 'No image model yet: the slides come without pictures. Pick one on Models, Image tab.'}
                 </p>
               </div>
               <div className="space-y-2 sm:col-span-2">

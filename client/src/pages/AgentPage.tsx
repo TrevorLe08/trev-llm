@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Panel } from '@/pages/ProjectPage.tsx';
 import RisingText from '@/components/layout/RisingText.tsx';
 import { EmojiImg } from '@/components/layout/EmojiPicker.tsx';
-import type { AgentOptions, AgentProject } from '@/types.ts';
+import { EFFORT_LABEL, type AgentOptions, type AgentProject } from '@/types.ts';
 
 // What the next task starts with: the last project and choices, so a run is set up once.
 interface Setup extends AgentOptions {
@@ -283,10 +283,17 @@ export default function AgentPage() {
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
               <div className="space-y-0.5">
                 <div>
-                  Plan: <span className="font-medium text-foreground">{agentModels?.plan?.model ?? 'Same as chat model'}</span>
+                  Plan:{' '}
+                  <span className="font-medium text-foreground">
+                    {agentModels?.plan?.model ?? 'Same as chat model'}
+                    {agentModels?.plan && agentModels.planEffort ? ` (${EFFORT_LABEL[agentModels.planEffort]} effort)` : ''}
+                  </span>
                 </div>
                 <div>
                   Subagents: <span className="font-medium text-foreground">{agentModels?.sub?.model ?? 'Flexible (same model by default)'}</span>
+                </div>
+                <div>
+                  Browser: <span className="font-medium text-foreground">{agentModels?.browser?.model ?? 'Auto (vision / chat model)'}</span>
                 </div>
               </div>
               <Button variant="outline" size="sm" className="h-7 text-xs" asChild>

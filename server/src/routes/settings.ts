@@ -8,7 +8,7 @@ import { streamRound } from '../chat/stream.ts';
 import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
 import { TitleChoice, setTitleChoice, titleChoice, titleModels, writeTitle } from '../chat/titles.ts';
 import { DecisionChoice, NEED_ASK, NEEDS, choose, decisionChoice, decisionModels, secretIn, setDecisionChoice } from '../models/decision.ts';
-import { AgentModelChoice, planChoice, setPlanChoice, setSubChoice, setSubMoreChoices, subChoice, subMoreChoices } from '../agent/models.ts';
+import { AgentModelChoice, PLAN_EFFORTS, browserChoice, planChoice, planEffortChoice, setBrowserChoice, setPlanChoice, setPlanEffortChoice, setSubChoice, setSubMoreChoices, subChoice, subMoreChoices } from '../agent/models.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
 import { apiFitsTab, choiceProvider, Custom, CUSTOM, DECIDE_APIS, Endpoint, endpoints, EP, ModelChoice, publicChoice, publicEndpoints, saveEndpoints, withSavedKey } from '../models/endpoint.ts';
@@ -163,6 +163,22 @@ settings.get('/embedding', (_req, res) => {
   res.json(embedStatus());
 });
 
+// Lightweight count of configured specialized roles for the Models page badge (avoids firing 9 separate requests).
+settings.get('/roles-summary', (_req, res) => {
+  const list = [
+    embedChoice(),
+    rerankChoice(),
+    imageChoice(),
+    videoChoice(),
+    voiceChoice(),
+    ocrModelChoice(),
+    titleChoice(),
+    decisionChoice(),
+    planChoice() || subChoice() || subMoreChoices().length > 0 || browserChoice(),
+  ];
+  res.json({ configured: list.filter(Boolean).length, total: list.length });
+});
+
 // The tabs whose model may be at an endpoint typed there (models/endpoint.ts): what each lists, and its saved choice
 // (whose key a typed endpoint sent without one keeps).
 const TABS = {
@@ -173,7 +189,7 @@ const TABS = {
   title: { list: titleModels, saved: titleChoice },
   ocr: { list: titleModels, saved: ocrModelChoice },
   decision: { list: decisionModels, saved: decisionChoice },
-  agent: { list: titleModels, saved: () => planChoice() ?? subChoice() },
+  agent: { list: titleModels, saved: () => planChoice() ?? subChoice() ?? browserChoice() },
 };
 settings.post('/:tab/models', async (req, res) => {
   const tab = TABS[req.params.tab as keyof typeof TABS];
@@ -286,7 +302,7 @@ settings.delete('/endpoints/:id', (req, res) => {
   const used =
     Object.entries(TABS).find(([, t]) => t.saved()?.providerId === req.params.id)?.[0] ??
     (rerankChoice()?.providerId === req.params.id ? 'rerank' : undefined) ??
-    ([planChoice(), subChoice(), ...subMoreChoices()].some((c) => c?.providerId === req.params.id) ? 'agent' : undefined);
+    ([planChoice(), subChoice(), browserChoice(), ...subMoreChoices()].some((c) => c?.providerId === req.params.id) ? 'agent' : undefined);
   if (used) throw new HttpError(409, `The ${used} tab uses it: pick another model there first`);
   saveEndpoints(endpoints().filter((e) => EP + e.id !== req.params.id));
   res.json({ list: publicEndpoints() });
@@ -386,17 +402,36 @@ settings.post('/decision/secret', async (req, res) => {
   res.json({ found: await secretIn(text, AbortSignal.timeout(5_000)) });
 });
 
-// Models for Agent planning rounds and read-only subagents (Models → Agent tab).
-const agentModels = () => ({ plan: publicChoice(planChoice()), sub: publicChoice(subChoice()), more: subMoreChoices().map((c) => publicChoice(c)) });
+// Models for Agent planning rounds, subagents, and browser testing (Models → Agent tab).
+const agentModels = () => {
+  const browser = publicChoice(browserChoice());
+  const planEffort = planEffortChoice();
+  return {
+    plan: publicChoice(planChoice()),
+    sub: publicChoice(subChoice()),
+    more: subMoreChoices().map((c) => publicChoice(c)),
+    ...(browser ? { browser } : {}),
+    ...(planEffort ? { planEffort } : {}),
+  };
+};
 settings.get('/agent-models', (_req, res) => void res.json(agentModels()));
 
 settings.put('/agent-models', (req, res) => {
-  const b = z.object({ plan: AgentModelChoice.nullable().optional(), sub: AgentModelChoice.nullable().optional(), more: z.array(AgentModelChoice).max(8).optional() }).parse(req.body ?? {});
+  const b = z
+    .object({
+      plan: AgentModelChoice.nullable().optional(),
+      planEffort: z.enum(PLAN_EFFORTS).nullable().optional(),
+      sub: AgentModelChoice.nullable().optional(),
+      more: z.array(AgentModelChoice).max(8).optional(),
+      browser: AgentModelChoice.nullable().optional(),
+    })
+    .parse(req.body ?? {});
   if (b.plan !== undefined) {
     const c = withSavedKey(b.plan, planChoice());
     if (c) assertMayUse(choiceProvider(c));
     setPlanChoice(c);
   }
+  if (b.planEffort !== undefined) setPlanEffortChoice(b.planEffort);
   if (b.sub !== undefined) {
     const c = withSavedKey(b.sub, subChoice());
     if (c) assertMayUse(choiceProvider(c));
@@ -409,12 +444,17 @@ settings.put('/agent-models', (req, res) => {
     for (const c of list) assertMayUse(choiceProvider(c));
     setSubMoreChoices(list);
   }
+  if (b.browser !== undefined) {
+    const c = withSavedKey(b.browser, browserChoice());
+    if (c) assertMayUse(choiceProvider(c));
+    setBrowserChoice(c);
+  }
   res.json(agentModels());
 });
 
 // One tiny prompt through any Agent model, not kept (the Agent tab's Test).
 settings.post('/agent/test', async (req, res) => {
-  const c = withSavedKey(z.object({ choice: AgentModelChoice }).parse(req.body).choice, planChoice() ?? subChoice())!;
+  const c = withSavedKey(z.object({ choice: AgentModelChoice }).parse(req.body).choice, planChoice() ?? subChoice() ?? browserChoice())!;
   const p = choiceProvider(c);
   assertMayUse(p);
   try {

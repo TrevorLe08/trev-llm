@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpDown, Bot, Brain, ChevronRight, Clapperboard, Database, GitBranch, Image as ImageIcon, ScanText, Sparkles, Tag, Volume2 } from 'lucide-react';
-import { embeddingQuery, modelIconsQuery, modelPricesQuery, providersQuery } from '@/api/queries.ts';
+import { embeddingQuery, modelIconsQuery, modelPricesQuery, providersQuery, rolesSummaryQuery } from '@/api/queries.ts';
 import { agentModelsQuery } from '@/components/models/AgentModelsPanel.tsx';
 import { decisionQuery } from '@/components/models/DecisionPanel.tsx';
 import { rerankQuery } from '@/components/models/EmbeddingPanel.tsx';
@@ -32,17 +32,8 @@ interface RoleCard {
 }
 
 export function useConfiguredRolesCount() {
-  const { data: embed } = useQuery(embeddingQuery);
-  const { data: rerank } = useQuery(rerankQuery);
-  const { data: image } = useQuery(imageQuery);
-  const { data: video } = useQuery(videoQuery);
-  const { data: voice } = useQuery(voiceQuery);
-  const { data: ocr } = useQuery(ocrModelQuery);
-  const { data: title } = useQuery(titleQuery);
-  const { data: decision } = useQuery(decisionQuery);
-  const { data: agent } = useQuery(agentModelsQuery);
-  const list = [embed?.choice, rerank?.choice, image?.choice, video?.choice, voice?.choice, ocr?.choice, title?.choice, decision?.choice, agent?.plan];
-  return { configured: list.filter(Boolean).length, total: list.length };
+  const { data } = useQuery(rolesSummaryQuery);
+  return { configured: data?.configured ?? 0, total: data?.total ?? 9 };
 }
 
 /** 2-column overview grid showing every specialized model role at a glance. */

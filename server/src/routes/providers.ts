@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { all, deleteProviderData, get, run, type ProviderRow } from '../core/db.ts';
-import { getProvider, listModels, listModelsWithState } from '../models/providers.ts';
+import { clearModelListCache, getProvider, listModels, listModelsWithState } from '../models/providers.ts';
 import { streamRound } from '../chat/stream.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
@@ -107,6 +107,7 @@ providers.put('/:id', (req, res) => {
     'UPDATE providers SET name = ?, kind = ?, base_url = ?, api_key = ?, location = ?, category = ?, icon = ?, guard_json = ? WHERE id = ?',
     b.name, b.kind, url, nextKey, location, category, b.icon ?? p.icon, guardJson, p.id,
   );
+  clearModelListCache(p.id);
   res.json(publicProvider(getProvider(p.id)));
 });
 
@@ -129,13 +130,14 @@ providers.delete('/:id', (req, res) => {
   if (p?.kind === 'llamacpp') throw new HttpError(400, 'Built-in llama.cpp cannot be deleted');
   // what was saved per model goes with the provider, so a new one that reuses the id starts clean
   deleteProviderData(req.params.id);
+  clearModelListCache(req.params.id);
   res.json({ ok: true });
 });
 
 providers.get('/:id/models', async (req, res) => {
   const p = getProvider(req.params.id);
   assertMayUse(p);
-  res.json(await listModelsWithState(p));
+  res.json(await listModelsWithState(p, { refresh: req.query.refresh === '1' }));
 });
 
 providers.put('/:id/stars', (req, res) => {
@@ -216,7 +218,7 @@ providers.post('/:id/test', async (req, res) => {
   const p = getProvider(req.params.id);
   assertMayUse(p);
   try {
-    res.json({ ok: true, count: (await listModels(p)).length });
+    res.json({ ok: true, count: (await listModels(p, { refresh: true })).length });
   } catch (err) {
     res.json({ ok: false, error: (err as Error).message });
   }

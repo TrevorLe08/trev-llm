@@ -19,12 +19,13 @@ export interface ToolCall {
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height (agent/browser.ts)
   once?: boolean; // its approval was asked before a /plan task's plan was OK'd (PLAN_KEY): no "Always" on its card
   risky?: boolean; // a command asked only because the decision model rated it risky (models/decision.ts)
+  note?: string; // brief progress sentence emitted by a subagent before this tool call
   // id: the helper's, kept for a follow-up (`continue`, then `continues`); usage: its tokens and cost; window: its context size
   sub?: {
     id?: string;
     model: string;
     providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp';
-    mode?: 'read' | 'write';
+    mode?: 'read' | 'write' | 'browser';
     steps: ToolCall[];
     usage?: { prompt: number; cached: number; out: number; usd: number; savedUsd?: number; last?: number };
     cacheAt?: number;
@@ -46,7 +47,7 @@ export interface Round {
 type Args = Record<string, unknown>;
 // image: shown to the model in a message after the tool results (a tool result itself can only be text).
 // picture: a JPEG for the user only (the step's thumbnail and the run panel's Browser tab), never sent to the model.
-export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; shot?: string; picture?: Uint8Array; pointer?: ToolCall['pointer']; file?: ToolCall['file']; args?: string; running?: boolean }; // args: what the call is kept as (todo_write's resolved list); running: it goes on in the background (sub_agent)
+export type ToolResult = { ok: boolean; text: string; image?: ChatCompletionContentPartImage; images?: ChatCompletionContentPartImage[]; shot?: string; picture?: Uint8Array; pointer?: ToolCall['pointer']; file?: ToolCall['file']; args?: string; running?: boolean }; // args: what the call is kept as (todo_write's resolved list); running: it goes on in the background (sub_agent)
 export interface Entry {
   def: ChatCompletionTool;
   approvalKey: (args: Args) => string | null; // null = safe, runs without asking

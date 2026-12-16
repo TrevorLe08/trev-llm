@@ -132,6 +132,16 @@ const zoomAt = (z: unknown) => `[${(Array.isArray(z) ? z : [z]).map(str).join(',
 
 // A browser step with the description the agent gave it: "Using browser · Try W to walk forward".
 export const browserBusy = (c: ToolCall) => c.status === 'running' || c.status === 'pending';
+export const hasBrowserCall = (c: ToolCall) =>
+  c.name.startsWith('browser_') ||
+  (c.sub?.mode === 'browser' && (c.status === 'running' || c.status === 'pending')) ||
+  !!c.sub?.steps?.some((sc) => sc.name.startsWith('browser_'));
+
+export const flattenBrowserCalls = (calls: ToolCall[]): ToolCall[] =>
+  calls.flatMap((c) => (c.sub?.steps?.length ? c.sub.steps.filter((sc) => sc.name.startsWith('browser_')) : c.name.startsWith('browser_') ? [c] : []));
+
+export const lastShotOf = (calls: ToolCall[]): string | undefined =>
+  calls.flatMap((c) => (c.sub?.steps?.length ? [...c.sub.steps, c] : [c])).findLast((c) => c.shot)?.shot;
 function browserStep(c: ToolCall, plain: ToolAction): ToolAction {
   const said = str(argsOf(c).description).trim();
   return said ? { kind: plain.kind, noun: plain.noun, verb: browserBusy(c) ? 'Using browser ·' : 'Browser ·', target: said } : plain;
@@ -240,7 +250,9 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'browser_batch':
       return browserStep(c, { kind: 'other', verb: 'Ran browser actions', target: Array.isArray(a.actions) ? `${a.actions.length} steps` : 'batch' });
     case 'sub_agent': // a helper with its own context (server agent/sub.ts)
-      return { kind: 'other', verb: a.continue ? `Followed up with subagent ${str(a.continue)}` : 'Asked a subagent', target: str(a.task) };
+      return c.sub?.mode === 'browser' || a.mode === 'browser'
+        ? { kind: 'other', verb: a.continue ? `Followed up with browser subagent ${str(a.continue)}` : 'Browser subagent', target: str(a.role) || str(a.task) }
+        : { kind: 'other', verb: a.continue ? `Followed up with subagent ${str(a.continue)}` : 'Asked a subagent', target: str(a.task) };
     case 'sub_agent_wait':
       return { kind: 'other', verb: c.status === 'running' ? 'Waiting for subagents' : 'Waited for subagents', target: '' };
     case 'sub_agent_close':
@@ -257,7 +269,7 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'plan', verb: 'Updated the plan', target: `${done}/${list.length} steps${cancelled ? ` (${cancelled} cancelled)` : ''}` };
     }
     case 'exit_plan_mode':
-      return { kind: 'plan', verb: 'Handed off plan', target: '' };
+      return { kind: 'plan', verb: 'Exited plan mode', target: '' };
     case 'enter_plan_mode':
       return { kind: 'plan', verb: 'Returned to planner', target: '' };
     case 'studio_create':

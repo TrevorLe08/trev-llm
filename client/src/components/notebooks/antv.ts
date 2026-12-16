@@ -111,7 +111,7 @@ export async function drawCards(sections: Section[], style: PosterStyle, fontFam
   font = fontFamily;
   const { colors, palette } = STYLES[style];
   const host = document.createElement('div');
-  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:1000px;visibility:hidden';
+  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:1400px;visibility:hidden';
   document.body.append(host);
   try {
     const out: Record<string, Card> = {};

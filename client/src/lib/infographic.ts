@@ -1,18 +1,19 @@
-import type { Cited, InfographicContent, PosterStyle } from '@/types.ts';
+import type { Cited, InfographicContent, PosterAspect, PosterStyle } from '@/types.ts';
 
-// An infographic as one long poster 1080 px wide, as tall as its content, in the style picked before it was made: a header,
-// the headline numbers, then one panel per part (each group of ideas, each chart, the steps, the comparison), the takeaway,
-// the sources. Each part is shown in a layout picked at random from the app's own (drawn here) and AntV Infographic's cards
-// (npm @antv/infographic, drawn by components/notebooks/antv.ts), seeded by the content, so a poster always comes out the
-// same and two posters differ. Pure: `measure` says how wide a text is and `sizes` how big each AntV card came out; what
-// comes out is positions, so the view and the files draw the same thing.
+// An infographic as a poster: portrait (1080 px, vertical scroll), landscape (1920 px, 16:9+ 2-col board), or square (1360 px, 1:1+),
+// in the style picked before it was made. Pure: `measure` says how wide a text is and `sizes` how big each AntV card came out;
+// what comes out is positions, so the view and the files draw the same thing.
 export const WIDTH = 1080;
+export const ASPECTS: Record<PosterAspect, { label: string; width: number; minHeight: number; wide: number; cardsW: number }> = {
+  portrait: { label: 'Portrait', width: 1080, minHeight: 0, wide: 470, cardsW: 940 },
+  landscape: { label: 'Landscape (16:9)', width: 1920, minHeight: 1080, wide: 900, cardsW: 840 },
+  square: { label: 'Square (1:1)', width: 1360, minHeight: 1360, wide: 600, cardsW: 1180 },
+};
+export const posterAspect = (x: string | null | undefined): PosterAspect => (x === 'landscape' || x === 'square' ? x : 'portrait');
 const M = 48; // margin
-const CW = WIDTH - 2 * M;
 const GAP = 24; // between panels
 const PAD = 20; // inside a panel
 const LH = 1.3; // line height, times the font size
-const WIDE = 470; // an AntV card wider than this would be shrunk in half the page (440 wide inside), its words too small: it goes across
 
 export type Measure = (text: string, size: number, bold: boolean) => number;
 export type Color = 'bg' | 'panel' | 'card' | 'line' | 'ink' | 'muted' | 'accent' | 'accent2' | 'onAccent' | 'soft' | 'amber';
@@ -212,13 +213,13 @@ const STEP_LAYOUTS: [string, Fits][] = [
 ];
 const CHARTS = { column: 'chart-column-simple', bar: 'chart-bar-plain-text', line: 'chart-line-plain-text', pie: 'chart-pie-donut-plain-text' };
 const isAntv = (v: string) => v.includes('-');
-const CARDS_W = 940; // the app's AntV cards of a row, gaps included: with AntV's margin, the width inside a panel across the page
-const HALF = new Set(['list', 'numbered', 'down']); // the own layouts that fit half the page
+const HALF = new Set(['list', 'numbered', 'down']); // the own layouts that fit half a portrait page
 
 // The poster's panels, in order, each in its layout. `icon` turns an icon's name into its SVG as a data URI: inline, because
 // for an icon it has not got AntV asks a server of its own, sending the item's words. A point not found in its source is
 // marked (an own layout) or starts with ⚠ (an AntV card).
-export function planSections(d: InfographicContent, icon: (name: string) => string): Section[] {
+export function planSections(d: InfographicContent, icon: (name: string) => string, aspect: PosterAspect = posterAspect(d.aspect)): Section[] {
+  const cardsW = ASPECTS[aspect].cardsW;
   const rand = seeded(seedOf(d));
   const used = new Set<string>();
   // a layout not used yet in this poster, AntV's three times in four when both it and the app have one that fits, and never
@@ -247,7 +248,7 @@ export function planSections(d: InfographicContent, icon: (name: string) => stri
       ? {
           ...(variant.startsWith('antv-') && {
             template: 'list-grid-candy-card-lite',
-            design: { structure: { type: 'list-grid', columns, gap: 24 }, items: [{ type: `trev-${variant.slice(5)}`, width: (CARDS_W - (columns - 1) * 24) / columns }] },
+            design: { structure: { type: 'list-grid', columns, gap: 24 }, items: [{ type: `trev-${variant.slice(5)}`, width: (cardsW - (columns - 1) * 24) / columns }] },
           }),
           data: { items: g.points.map((p) => ({ icon: icon(p.icon), label: `${p.verified ? '' : '⚠ '}${p.heading}`, desc: p.text })) },
         }
@@ -283,7 +284,9 @@ const move = (items: Item[], dx: number, dy: number): Item[] =>
   items.map((i) => (i.kind === 'line' ? { ...i, x1: i.x1 + dx, x2: i.x2 + dx, y1: i.y1 + dy, y2: i.y2 + dy } : { ...i, x: i.x + dx, y: i.y + dy }));
 const PERCENT = /^(\d{1,3}(?:[.,]\d+)?)\s?%$/;
 
-export function layoutPoster(d: InfographicContent, style: PosterStyle, sections: Section[], sizes: Record<string, Size>, measure: Measure) {
+export function layoutPoster(d: InfographicContent, style: PosterStyle, sections: Section[], sizes: Record<string, Size>, measure: Measure, aspect: PosterAspect = posterAspect(d.aspect)) {
+  const { width: W, minHeight, wide: wideLimit } = ASPECTS[aspect];
+  const CW = W - 2 * M;
   const chrome = STYLES[style].chrome;
   const items: Item[] = [];
   let y = 0;
@@ -460,7 +463,12 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
     const k = Math.min(inner / w, 1.15); // never shrunk to save height: a long poster is fine, small words are not
     return { h: h * k, items: [{ kind: 'embed', key: s.key, x: (inner - w * k) / 2, y: 0, w: w * k, h: h * k }] };
   };
-  const half = (s: Section) => (s.antv ? (sizes[s.key]?.w ?? 0) <= WIDE : HALF.has(s.variant));
+  const half = (s: Section) => {
+    if (s.antv) return (sizes[s.key]?.w ?? 0) <= wideLimit;
+    if (aspect === 'landscape') return s.variant !== 'trio' && s.variant !== 'timeline' && s.variant !== 'spotlight';
+    if (aspect === 'square') return HALF.has(s.variant) || s.variant === 'table' || s.variant === 'grid';
+    return HALF.has(s.variant);
+  };
 
   // header
   if (chrome === 'dashboard') {
@@ -469,15 +477,15 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
     items.push(...title.items, ...(sub?.items ?? []));
     y = 64 + title.h + (sub ? 12 + sub.h : 0) + 40;
   } else if (chrome === 'report') {
-    items.push({ kind: 'line', x1: M, y1: 40, x2: WIDTH - M, y2: 40, color: 'line', width: 1.5 });
+    items.push({ kind: 'line', x1: M, y1: 40, x2: W - M, y2: 40, color: 'line', width: 1.5 });
     const title = text(M, 64, CW, d.title, 46, 300, 'ink');
     const sub = d.subtitle ? text(M, 64 + title.h + 14, CW, `→  ${d.subtitle}`, 19, 400, 'muted') : null;
     items.push(...title.items, ...(sub?.items ?? []));
     y = 64 + title.h + (sub ? 14 + sub.h : 0) + 24;
-    items.push({ kind: 'line', x1: M, y1: y, x2: WIDTH - M, y2: y, color: 'line', width: 1.5 });
+    items.push({ kind: 'line', x1: M, y1: y, x2: W - M, y2: y, color: 'line', width: 1.5 });
     y += 40;
   } else {
-    items.push({ kind: 'rect', x: WIDTH / 2 - 36, y: 56, w: 72, h: 6, r: 3, fill: 'accent' });
+    items.push({ kind: 'rect', x: W / 2 - 36, y: 56, w: 72, h: 6, r: 3, fill: 'accent' });
     const title = text(M, 84, CW, d.title.toLocaleUpperCase(), 52, 900, 'ink', 'middle');
     const sub = d.subtitle ? text(M + 60, 84 + title.h + 16, CW - 120, d.subtitle, 20, 400, 'muted', 'middle') : null;
     items.push(...title.items, ...(sub?.items ?? []));
@@ -594,14 +602,14 @@ export function layoutPoster(d: InfographicContent, style: PosterStyle, sections
     return pg.length ? `${file}, page${pg.length > 1 ? 's' : ''} ${pg.join(', ')}` : file;
   });
   if (sources.length) {
-    items.push({ kind: 'line', x1: M, y1: y - 16, x2: WIDTH - M, y2: y - 16, color: 'line', width: 1 });
+    items.push({ kind: 'line', x1: M, y1: y - 16, x2: W - M, y2: y - 16, color: 'line', width: 1 });
     const head = text(0, 0, CW, 'Sources', 16, 700, 'muted');
     const list = text(0, head.h + 4, CW, sources.join(' · '), 15, 400, 'muted');
     add({ h: head.h + 4 + list.h, items: [...head.items, ...list.items] });
     y += 32;
   }
   y += 8;
-  const height = Math.ceil(y);
-  if (chrome === 'insights') items.unshift({ kind: 'grid', x: 0, y: 0, w: WIDTH, h: height, step: 40 });
-  return { width: WIDTH, height, items };
+  const height = Math.max(Math.ceil(y), minHeight);
+  if (chrome === 'insights') items.unshift({ kind: 'grid', x: 0, y: 0, w: W, h: height, step: 40 });
+  return { width: W, height, items };
 }

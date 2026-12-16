@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
-import { providersQuery, queryClient } from '@/api/queries.ts';
+import { providersQuery, queryClient, rolesSummaryQuery } from '@/api/queries.ts';
 import { choiceTarget, type ModelChoice } from '@/components/models/ModelPicker.tsx';
 import ModelCard, { EmptyModelCard, RoleHeader } from '@/components/models/ModelCard.tsx';
 import RoleModels from '@/components/models/RoleModels.tsx';
@@ -33,6 +33,7 @@ export default function VoicePanel() {
     setSaving(true);
     try {
       queryClient.setQueryData(voiceQuery.queryKey, await api<{ choice: ModelChoice | null }>('/settings/voice', 'PUT', { choice: choice && { ...choice, model: choice.model.trim() } }));
+      void queryClient.invalidateQueries({ queryKey: rolesSummaryQuery.queryKey });
       setDraft(null);
       toast.success(choice ? `Podcasts are now read with ${choice.model}` : 'Voices are off: podcasts keep their script only');
     } catch (err) {
