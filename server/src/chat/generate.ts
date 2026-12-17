@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { ChatCompletionContentPart, ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { all, get, run, type ConversationRow, type ProviderRow } from '../core/db.ts';
 import { HttpError, friendlyError, transient } from '../core/http.ts';
-import { activeJob, emit, endJob, startJob, watch } from '../core/jobs.ts';
+import { activeJob, emit, endJob, rekeyJob, startJob, watch } from '../core/jobs.ts';
 import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
 import { asksForSubagents, decideAuto, passagesAnswer, riskyCommand } from '../models/decision.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
@@ -261,11 +261,12 @@ export function namesModel(text: string, sub: string, main: string) {
   return !!fam && !main.toLowerCase().includes(fam) && new RegExp(`\\b${fam}\\b`, 'i').test(text);
 }
 export const SUBAGENT_ASKED =
-  /(?:\b(?:use|using|spawn|launch|with|via|delegate(?: to)?)|dùng|xài|sử dụng|gọi|giao(?: việc)?(?: cho)?|chia(?: việc)?(?: cho)?|nhờ|bằng)\s+(?:(?:các|những|nhiều|vài|mấy|\d+|a|some|several|multiple|parallel)\s+){0,2}sub[\s_-]?agents?/i;
+  /(?:\b(?:use|using|spawn|launch|with|via|delegate(?: to)?|ask|tell|have|open|run|start|send|get)|dùng|xài|sử dụng|gọi|giao(?: việc)?(?: cho)?|chia(?: việc)?(?: cho)?|nhờ|bằng|kêu|mở|bật|bảo|cho|tạo|chạy|khởi chạy|kích hoạt)\s+(?:(?:các|những|nhiều|vài|mấy|\d+|a|some|several|multiple|parallel)\s+){0,2}sub[\s_-]?agents?/i;
 // A task about pages, sites or a UI: only then does the agent get the browser_ tools (~1.5k tokens on every round).
 // shortcut: a task that needs a browser without saying so gets none; widen the words if runs miss it.
 // Kimi asked to "làm web game" got no browser_ tools: "web", "html" and "game" alone now count too.
-export const BROWSER_ASKED = /\b(browser|web|website|web ?page|web ?site|web ?app|html|css|game|localhost|https?:\/\/|url|click|log ?in|sign ?in|form|ui|frontend|front-end|dev server)\b|trình duyệt|trang web|giao diện|đăng nhập|trò chơi|bấm|nhấn/i;
+export const BROWSER_ASKED =
+  /\b(browser|web|website|web ?page|web ?site|web ?app|html|css|game|localhost|127\.0\.0\.1|https?:\/\/|url|click|log ?in|sign ?in|form|ui|frontend|front-end|dev server|playwright|preview|demo)\b|trình duyệt|trang web|giao diện|màn hình|đăng nhập|trò chơi|bấm|nhấn|xem thử/i;
 // A task about the app itself (its Trevs, notebooks, MCP, skills, Help): only then, or with no folder, does a run get
 // app_overview and app_help; a task about skills gets skill_create and skill_write. Their defs go with every round of a run.
 // The message is about Trev LLM itself: it names the app, a Trev or MCP. Plain "app", "help" or "settings" are left out:
@@ -298,11 +299,12 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
   const saveCfg = (c: ReturnType<typeof cfgFor>) =>
     run('UPDATE conversations SET system_prompt = ?, params_json = ? WHERE id = ?', c.systemPrompt, JSON.stringify(c.params), conv.id);
 
-  const assistantId = randomUUID();
+  let assistantId = randomUUID();
+  let currentParentId = parentId;
   const auto = s.model === AUTO;
   run(
     'INSERT INTO messages (id, conversation_id, parent_id, role, model, auto, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    assistantId, conv.id, parentId, compact ? 'summary' : 'assistant', s.model, auto ? 1 : 0, Date.now(),
+    assistantId, conv.id, currentParentId, compact ? 'summary' : 'assistant', s.model, auto ? 1 : 0, Date.now(),
   );
   const switchedProvider = !!conv.provider_id && conv.provider_id !== provider.id;
   run(
@@ -332,7 +334,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     );
     if (!saved || (!saved.content && !saved.reasoning && !saved.steps_json)) {
       run('DELETE FROM messages WHERE id = ?', assistantId);
-      setLeaf(conv.id, parentId);
+      setLeaf(conv.id, currentParentId);
     }
     send('error', { message: friendlyError(err, provider.name) });
   }
@@ -636,16 +638,25 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       label: (modelCounts.get(t.model) ?? 0) > 1 ? `${t.provider.name}:${t.model}` : t.model,
     }));
     const subNames = subChoices.map((c) => c.label);
-    const subagentsAsked =
+    const explicitSubagentsAsked =
       !!agent &&
-      (effort === 'ultra' ||
-        // like the browser's: a run of this chat that already used one keeps it, so "chạy tiếp" after a stop still has it
-        (hasFolders && usedBefore(/"sub_agent"/)) ||
-        (hasFolders &&
-          ([subTarget, ...moreSubs].some((t) => !!t && namesModel(lastUserText, t.model, s.model)) ||
-            (SUBAGENT_NAMED.test(lastUserText) && ((await asksForSubagents(lastUserText, conv, ac.signal)) ?? SUBAGENT_ASKED.test(lastUserText))))));
+      hasFolders &&
+      (usedBefore(/"sub_agent"/) ||
+        [subTarget, ...moreSubs].some((t) => !!t && namesModel(lastUserText, t.model, s.model)) ||
+        (SUBAGENT_NAMED.test(lastUserText) && ((await asksForSubagents(lastUserText, conv, ac.signal)) ?? SUBAGENT_ASKED.test(lastUserText))));
+    const implicitSubagents = !!agent && hasFolders && effort === 'ultra';
     const explicitBrowserTarget = agent ? resolveAgentModel(browserChoice(), conv) : null;
-    const browserNeeded = !!agent && history.some((m) => (m.role === 'user' && BROWSER_ASKED.test(m.content)) || m.steps_json?.includes('"browser_') || m.steps_json?.includes('"mode":"browser"'));
+    const browserNeeded =
+      !!agent &&
+      history.some(
+        (m) =>
+          (m.role === 'user' && BROWSER_ASKED.test(m.content)) ||
+          m.steps_json?.includes('"browser_') ||
+          m.steps_json?.includes('"mode":"browser"') ||
+          m.steps_json?.includes('\\"mode\\":\\"browser\\"') ||
+          m.steps_json?.includes('"screenshot"') ||
+          /(?:localhost|127\.0\.0\.1):\d{2,5}/.test(m.steps_json ?? ''),
+      );
     const paidGuard = guardOf(provider);
     const allowImplicitSubagents = !paidGuard || paidGuard.unrestricted || !paidGuard.manualOnly || !!subTarget || !!explicitBrowserTarget;
     const applyPaidAgentDefaults = !!agent && !!paidGuard && !paidGuard.unrestricted && !agent.unlimited;
@@ -664,6 +675,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const uiLazy = !!s.ui && !compact && !agent && conv.agent_dir === null && caps.isLocal;
     const isCloud = caps.isCloud;
     let getCurrentRounds: () => Round[] = () => [];
+    const priorMessages: { id: string; rounds: Round[] }[] = [];
     const liveCalls = () => getCurrentRounds().flatMap((r) => r.calls);
     const planModeTools = (): [string, Entry][] =>
       agent && planTarget
@@ -751,175 +763,6 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             }),
             ...planModeTools(),
             screenshotTool(folders, () => info?.vision !== false, web, liveApproval), // to see the pages it made (and of the web)
-            // and to click through them: when the task asks for it, or a browser was already used in this chat
-            // any message of the chat: after a plan, the user's "Proceed" names no page, though the task did
-            ...(browserNeeded ? browserTools(folders, liveApproval, mustPlan, () => info?.vision !== false, conv.id, web) : []),
-            // a subagent reads the folder in a context of its own, writes inside a scope, or tests the UI in a dedicated browser context.
-            ...(allowImplicitSubagents && ((hasFolders && subagentsAsked) || browserNeeded)
-              ? [
-                  subAgentTool({
-                    dir: dirs,
-                    modelName: subTarget?.model,
-                    choices: subNames.length ? subNames : undefined,
-                    toolset: () => toolset!,
-                    round: (m, t, target, sig) => subRound(m, t, target, sig),
-                    model: () => subTarget?.model ?? model,
-                    context: () => subInfo?.loaded[0]?.contextLength ?? subInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
-                    note: (label) => {
-                      if (waitingForSubs) send('phase', { key: 'sub_wait', label: subJobs.waitLabel(label) });
-                    },
-                    allowWrite: hasFolders,
-                    allowBrowser: browserNeeded,
-                    browserTools: (visionFn) => [...browserTools(folders, liveApproval, mustPlan, visionFn, conv.id, web), screenshotTool(folders, visionFn, web, liveApproval)],
-                    browserModelName: explicitBrowserTarget?.model ?? subTarget?.model,
-                    notes: !!agent?.notes && providerCapabilities(provider).supportsAgentNotes,
-                    onBrowserChecked: () => {
-                      check.tried = (check.tried ?? 0) + 1;
-                    },
-                    usedIds,
-                    chatId: conv.id,
-                    jobs: subJobs,
-                    cloud: isCloud,
-                    defaultReadSame: isCloud && (!effort || EFFORTS.indexOf(effort) <= EFFORTS.indexOf('high')),
-                    resolveTarget: async (req) => {
-                      const infoFor = async (p: ProviderRow, modelId: string) => {
-                        const list =
-                          p.id === provider.id
-                            ? infos
-                            : p.id === explicitBrowserTarget?.provider.id && browserInfos
-                              ? browserInfos
-                              : await listModels(p).catch(() => [] as ModelInfo[]);
-                        return list?.find((i) => i.id === modelId);
-                      };
-                      if (!req.model) {
-                        if (req.mode === 'browser') {
-                          if (explicitBrowserTarget) {
-                            const bInfo = await infoFor(explicitBrowserTarget.provider, explicitBrowserTarget.model);
-                            return {
-                              provider: explicitBrowserTarget.provider,
-                              model: explicitBrowserTarget.model,
-                              info: bInfo,
-                              vision: bInfo?.vision !== false,
-                              context: bInfo?.loaded[0]?.contextLength ?? bInfo?.maxContext ?? undefined,
-                              effort: req.effort === 'lower' ? oneLower(bInfo?.reasoning, effort) : effort,
-                            };
-                          }
-                          const candidates = [
-                            ...(subTarget ? [{ provider: subTarget.provider, model: subTarget.model }] : []),
-                            ...moreSubs.map((t) => ({ provider: t.provider, model: t.model })),
-                          ];
-                          if (candidates.length) {
-                            const withInfos = await Promise.all(candidates.map(async (c) => ({ ...c, info: await infoFor(c.provider, c.model) })));
-                            const chosen = withInfos.find((c) => c.info?.vision === true) ?? withInfos.find((c) => c.info?.vision !== false);
-                            if (chosen) {
-                              return {
-                                provider: chosen.provider,
-                                model: chosen.model,
-                                info: chosen.info,
-                                vision: chosen.info?.vision !== false,
-                                context: chosen.info?.loaded[0]?.contextLength ?? chosen.info?.maxContext ?? undefined,
-                                effort: req.effort === 'lower' ? oneLower(chosen.info?.reasoning, effort) : effort,
-                              };
-                            }
-                            return {
-                              provider,
-                              model,
-                              info,
-                              vision: info?.vision !== false,
-                              context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
-                              effort: req.effort === 'lower' ? oneLower(info?.reasoning, effort) : effort,
-                            };
-                          }
-                        }
-                        const baseProvider = subTarget?.provider ?? provider;
-                        const baseModel = subTarget?.model ?? model;
-                        const baseInfo = subTarget ? subInfo : info;
-                        const subEffort = req.effort === 'lower' ? oneLower(baseInfo?.reasoning, effort) : effort;
-                        return {
-                          provider: baseProvider,
-                          model: baseModel,
-                          info: baseInfo,
-                          vision: baseInfo?.vision !== false,
-                          context: baseInfo?.loaded[0]?.contextLength ?? baseInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
-                          effort: subEffort,
-                        };
-                      }
-                      if (subChoices.length > 0) {
-                        const q = req.model.trim().toLowerCase();
-                        const exact = subChoices.find((c) => c.label.toLowerCase() === q || c.target.model.toLowerCase() === q);
-                        let chosen = exact?.target;
-                        if (!chosen) {
-                          const candidateInfos: ModelInfo[] = subChoices.map((c) => ({ id: c.label, name: c.target.model, loaded: [] }));
-                          const hit = matchModelInfo(req.model, candidateInfos, subTarget ? [subTarget.model] : []);
-                          chosen = hit ? subChoices.find((c) => c.label === hit.id)?.target : undefined;
-                        }
-                        if (chosen) {
-                          const tInfo = await infoFor(chosen.provider, chosen.model);
-                          return {
-                            provider: chosen.provider,
-                            model: chosen.model,
-                            info: tInfo,
-                            vision: tInfo?.vision !== false,
-                            context: tInfo?.loaded[0]?.contextLength ?? tInfo?.maxContext ?? undefined,
-                            effort: req.effort === 'lower' ? oneLower(tInfo?.reasoning, effort) : effort,
-                          };
-                        }
-                        if (!subTarget && matchModelInfo(req.model, [{ id: model, name: info?.name, loaded: [] }])) {
-                          const subEffort = req.effort === 'lower' ? oneLower(info?.reasoning, effort) : effort;
-                          return {
-                            provider,
-                            model,
-                            info,
-                            vision: info?.vision !== false,
-                            context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
-                            effort: subEffort,
-                          };
-                        }
-                        const allowedLabels = subChoices.map((c) => c.label);
-                        if (!subTarget && !allowedLabels.includes(model)) allowedLabels.unshift(model);
-                        return {
-                          error: `Model "${req.model}" is not in the configured subagent models (${allowedLabels.join(', ')}). Pick one of those exact models or omit "model" to use the default.`,
-                        };
-                      }
-                      if (matchModelInfo(req.model, [{ id: model, name: info?.name, loaded: [] }])) {
-                        const subEffort = req.effort === 'lower' ? oneLower(info?.reasoning, effort) : effort;
-                        return {
-                          provider,
-                          model,
-                          info,
-                          vision: info?.vision !== false,
-                          context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
-                          effort: subEffort,
-                        };
-                      }
-                      const r = await resolveRequestedSubModel(req.model, provider, infos, conv, { currentModel: model, subTarget });
-                      if ('error' in r) return r;
-                      const subEffort = req.effort === 'lower' ? oneLower(r.info?.reasoning, effort) : effort;
-                      return {
-                        provider: r.provider,
-                        model: r.model,
-                        info: r.info,
-                        vision: r.info?.vision !== false,
-                        context: r.info?.loaded[0]?.contextLength ?? r.info?.maxContext ?? undefined,
-                        effort: subEffort,
-                      };
-                    },
-                    approve: async (subCall, key, subSignal) => {
-                      const sig = subSignal ? AbortSignal.any([ac.signal, subSignal]) : ac.signal;
-                      const d = await waitDecision(`${assistantId}/${subCall.id}`, sig);
-                      if (d === 'always') allowAlways(key);
-                      if (d === 'deny') subCall.result = deniedText(`${assistantId}/${subCall.id}`); // sub.ts keeps it
-                      return d;
-                    },
-                    risky: (command, cwd) => riskyCommand(command, conv, ac.signal, cwd),
-                  }),
-                  subAgentCloseTool(conv.id, {
-                    listHelpers: () => collectConversationHelpers(conv.id, { excludeReplyId: assistantId, extraCalls: liveCalls() }),
-                    hideHelpers: (ids) => void updateAgentHidden(conv.id, 'hiddenHelpers', ids),
-                  }),
-                  subAgentWaitTool(subJobs, (sig) => waitForSubagents(sig)),
-                ]
-              : []),
             // every run reads the notebooks; the My notebooks switch lets it change them
             ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: mustPlan, conversationId: conv.id, conv, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, web, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
             ...appAgentTools({ approval: liveApproval, mustPlan: mustPlan, ...appUse }),
@@ -939,6 +782,184 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           ...(APP_ASKED.test(lastUserText) ? [appHelpTool()] : []), // a question about the app: its Help, not a guess
         ],
     );
+    // Adds or updates tool entries on `toolset` without duplicating function definitions in `toolset.defs`.
+    const upsertEntries = (ts: Toolset, extra: [string, Entry][]) => {
+      for (const [name, e] of extra) {
+        ts.entries.set(name, e);
+        const idx = ts.defs.findIndex((d) => 'function' in d && d.function.name === name);
+        if (idx >= 0) ts.defs[idx] = e.def;
+        else ts.defs.push(e.def);
+      }
+    };
+    const buildSubAgentEntries = (allowBrowser: boolean): [string, Entry][] => [
+      subAgentTool({
+        dir: dirs,
+        modelName: subTarget?.model,
+        choices: subNames.length ? subNames : undefined,
+        toolset: () => toolset!,
+        round: (m, t, target, sig) => subRound(m, t, target, sig),
+        model: () => subTarget?.model ?? model,
+        mainModel: () => model,
+        context: () => subInfo?.loaded[0]?.contextLength ?? subInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
+        note: (label) => {
+          if (waitingForSubs) send('phase', { key: 'sub_wait', label: subJobs.waitLabel(label) });
+        },
+        allowWrite: hasFolders,
+        allowBrowser,
+        browserTools: (visionFn) => [...browserTools(folders, liveApproval, mustPlan, visionFn, conv.id, web), screenshotTool(folders, visionFn, web, liveApproval)],
+        browserModelName: explicitBrowserTarget?.model,
+        notes: !!agent?.notes && providerCapabilities(provider).supportsAgentNotes,
+        onBrowserChecked: () => {
+          check.tried = (check.tried ?? 0) + 1;
+        },
+        usedIds,
+        chatId: conv.id,
+        jobs: subJobs,
+        cloud: isCloud,
+        defaultReadSame: isCloud && (!effort || EFFORTS.indexOf(effort) <= EFFORTS.indexOf('high')),
+        resolveTarget: async (req) => {
+          const infoFor = async (p: ProviderRow, modelId: string) => {
+            const list =
+              p.id === provider.id
+                ? infos
+                : p.id === explicitBrowserTarget?.provider.id && browserInfos
+                  ? browserInfos
+                  : await listModels(p).catch(() => [] as ModelInfo[]);
+            return list?.find((i) => i.id === modelId);
+          };
+          if (!req.model) {
+            if (req.mode === 'browser') {
+              if (explicitBrowserTarget) {
+                const bInfo = await infoFor(explicitBrowserTarget.provider, explicitBrowserTarget.model);
+                return {
+                  provider: explicitBrowserTarget.provider,
+                  model: explicitBrowserTarget.model,
+                  info: bInfo,
+                  vision: bInfo?.vision !== false,
+                  context: bInfo?.loaded[0]?.contextLength ?? bInfo?.maxContext ?? undefined,
+                  effort: req.effort === 'lower' ? oneLower(bInfo?.reasoning, effort) : effort,
+                };
+              }
+              return {
+                provider,
+                model,
+                info,
+                vision: info?.vision !== false,
+                context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
+                effort: req.effort === 'lower' ? oneLower(info?.reasoning, effort) : effort,
+              };
+            }
+            const baseProvider = subTarget?.provider ?? provider;
+            const baseModel = subTarget?.model ?? model;
+            const baseInfo = subTarget ? subInfo : info;
+            const subEffort = req.effort === 'lower' ? oneLower(baseInfo?.reasoning, effort) : effort;
+            return {
+              provider: baseProvider,
+              model: baseModel,
+              info: baseInfo,
+              vision: baseInfo?.vision !== false,
+              context: baseInfo?.loaded[0]?.contextLength ?? baseInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
+              effort: subEffort,
+            };
+          }
+          if (subChoices.length > 0) {
+            const q = req.model.trim().toLowerCase();
+            const exact = subChoices.find((c) => c.label.toLowerCase() === q || c.target.model.toLowerCase() === q);
+            let chosen = exact?.target;
+            if (!chosen) {
+              const candidateInfos: ModelInfo[] = subChoices.map((c) => ({ id: c.label, name: c.target.model, loaded: [] }));
+              const hit = matchModelInfo(req.model, candidateInfos, subTarget ? [subTarget.model] : []);
+              chosen = hit ? subChoices.find((c) => c.label === hit.id)?.target : undefined;
+            }
+            if (chosen) {
+              const tInfo = await infoFor(chosen.provider, chosen.model);
+              return {
+                provider: chosen.provider,
+                model: chosen.model,
+                info: tInfo,
+                vision: tInfo?.vision !== false,
+                context: tInfo?.loaded[0]?.contextLength ?? tInfo?.maxContext ?? undefined,
+                effort: req.effort === 'lower' ? oneLower(tInfo?.reasoning, effort) : effort,
+              };
+            }
+            if (!subTarget && matchModelInfo(req.model, [{ id: model, name: info?.name, loaded: [] }])) {
+              const subEffort = req.effort === 'lower' ? oneLower(info?.reasoning, effort) : effort;
+              return {
+                provider,
+                model,
+                info,
+                vision: info?.vision !== false,
+                context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
+                effort: subEffort,
+              };
+            }
+            const allowedLabels = subChoices.map((c) => c.label);
+            if (!subTarget && !allowedLabels.includes(model)) allowedLabels.unshift(model);
+            return {
+              error: `Model "${req.model}" is not in the configured subagent models (${allowedLabels.join(', ')}). Pick one of those exact models or omit "model" to use the default.`,
+            };
+          }
+          if (matchModelInfo(req.model, [{ id: model, name: info?.name, loaded: [] }])) {
+            const subEffort = req.effort === 'lower' ? oneLower(info?.reasoning, effort) : effort;
+            return {
+              provider,
+              model,
+              info,
+              vision: info?.vision !== false,
+              context: info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
+              effort: subEffort,
+            };
+          }
+          const r = await resolveRequestedSubModel(req.model, provider, infos, conv, { currentModel: model, subTarget });
+          if ('error' in r) return r;
+          const subEffort = req.effort === 'lower' ? oneLower(r.info?.reasoning, effort) : effort;
+          return {
+            provider: r.provider,
+            model: r.model,
+            info: r.info,
+            vision: r.info?.vision !== false,
+            context: r.info?.loaded[0]?.contextLength ?? r.info?.maxContext ?? undefined,
+            effort: subEffort,
+          };
+        },
+        approve: async (subCall, key, subSignal) => {
+          const sig = subSignal ? AbortSignal.any([ac.signal, subSignal]) : ac.signal;
+          const d = await waitDecision(`${assistantId}/${subCall.id}`, sig);
+          if (d === 'always') allowAlways(key);
+          if (d === 'deny') subCall.result = deniedText(`${assistantId}/${subCall.id}`); // sub.ts keeps it
+          return d;
+        },
+        risky: (command, cwd) => riskyCommand(command, conv, ac.signal, cwd),
+      }),
+      subAgentCloseTool(conv.id, {
+        listHelpers: () => collectConversationHelpers(conv.id, { excludeReplyId: assistantId, extraCalls: liveCalls() }),
+        hideHelpers: (ids) => void updateAgentHidden(conv.id, 'hiddenHelpers', ids),
+      }),
+      subAgentWaitTool(subJobs, (sig) => waitForSubagents(sig)),
+    ];
+    let browserEnabled = false;
+    let subAgentEnabled = false;
+    let subAgentHasBrowser = false;
+    let parts!: ContextParts;
+    const ensureSubAgentTools = (withBrowser = browserEnabled) => {
+      if (!agent || !toolset) return;
+      if (subAgentEnabled && (!withBrowser || subAgentHasBrowser)) return;
+      subAgentEnabled = true;
+      subAgentHasBrowser = subAgentHasBrowser || withBrowser;
+      upsertEntries(toolset, buildSubAgentEntries(subAgentHasBrowser));
+      if (parts) parts.tools = toolParts(toolset).tools;
+    };
+    const ensureBrowserTools = () => {
+      if (!agent || !toolset) return;
+      if (!browserEnabled) {
+        browserEnabled = true;
+        upsertEntries(toolset, browserTools(folders, liveApproval, mustPlan, () => info?.vision !== false, conv.id, web));
+        if (parts) parts.tools = toolParts(toolset).tools;
+      }
+      ensureSubAgentTools(true);
+    };
+    if (browserNeeded) ensureBrowserTools();
+    else if (explicitSubagentsAsked || (allowImplicitSubagents && implicitSubagents)) ensureSubAgentTools(false);
     const useTools = !!toolset?.defs.length;
     // tools that only show a picture, left out for a model that cannot see one: known only once the model is (Auto picks
     // it after the tools are built). Dual-phase handoff tools are omitted when planTarget matches the chat model.
@@ -1029,7 +1050,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         { name: 'Trev instructions', tokens: trevInstructions ? estTokens(trevInstructions) : 0 },
       ].filter((i) => i.tokens > 0);
     const userInstructionItems = buildUserInstructionItems(cfg.systemPrompt);
-    const parts: ContextParts = {
+    parts = {
       system: sum(systemItems),
       systemItems,
       userInstructions: sum(userInstructionItems),
@@ -1057,21 +1078,24 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     for (const e of toolset?.errors ?? []) send('error', { message: e });
 
     const splitter = new ThinkSplitter();
-    const t0 = Date.now();
-    const rounds: Round[] = [{ content: '', calls: [] }];
+    let t0 = Date.now();
+    let rounds: Round[] = [{ content: '', calls: [] }];
     getCurrentRounds = () => rounds;
     let reasoning = '';
     let ttft: number | undefined;
     let usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined; // of the latest round
     let completionTokens = 0;
-    const billed = { prompt: 0, cached: 0 }; // over all rounds: each one sends the prompt again
+    let billed = { prompt: 0, cached: 0 }; // over all rounds: each one sends the prompt again
     let usd = 0; // over all rounds, each at its own model's price
     let savedUsd = 0; // USD saved by prompt caching across all rounds
+    let priorRunTokens = 0;
+    let priorRunUsd = 0;
+    let latestUserText = lastUserText;
     let lastMain: { prompt: number; cached: number; at: number } | undefined; // main provider's latest completed round (excludes subagents)
     let prevMainHit = 0; // previous main-round cache hit ratio (for sharp-drop detection)
     let cacheDropped = false;
     type RoleCost = { steps: number; prompt: number; cached: number; out: number; usd: number; models?: string[] };
-    const breakdown: { plan?: RoleCost; execute?: RoleCost; subagent?: RoleCost } = {};
+    let breakdown: { plan?: RoleCost; execute?: RoleCost; subagent?: RoleCost } = {};
     const addRoleUsage = (role: 'plan' | 'execute' | 'subagent', u: typeof usage, reqUsd: number, reqModel: string) => {
       const b = (breakdown[role] ??= { steps: 0, prompt: 0, cached: 0, out: 0, usd: 0 });
       b.steps += 1;
@@ -1158,6 +1182,35 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let model = s.model;
     let candidates: string[] = [];
     let infos: ModelInfo[] | undefined = cachedInfos; // the model list, needed to fit the picked reasoning to each model
+    const buildStats = (finishReason?: string, after?: ContextSplit) => {
+      const c = contentOf();
+      const genSec = (genMs - (ttft ?? 0)) / 1000;
+      return {
+        providerId: provider.id,
+        context: splitContext({ ...parts, chat: chatNow() }, usage?.prompt_tokens),
+        promptTokens: usage?.prompt_tokens,
+        completionTokens: completionTokens || undefined,
+        billed: billed.prompt ? { ...billed, provider: provider.id } : undefined, // for its cost (model prices, on the client)
+        usd: usd || undefined, // each request at its own model's price: a subagent's at the subagent's, not the run model's
+        savedUsd: savedUsd || undefined,
+        ...(Object.keys(breakdown).length > 0 && { costBreakdown: cloneBreakdown() }),
+        ...(lastMain && { lastCache: { prompt: lastMain.prompt, cached: lastMain.cached, at: lastMain.at, ...(cacheDropped && { dropped: true }) } }),
+        tokensPerSec: completionTokens && genSec > 0 ? completionTokens / genSec : undefined,
+        ttftMs: ttft,
+        thinkMs: rounds.reduce((n, r) => n + (r.thinkMs ?? 0), 0) || undefined,
+        totalMs: Date.now() - t0,
+        // the level it answered at, as the model takes it (none: the model has no reasoning control), shown by its name
+        effort: effectiveEffort(info, effort, provider.kind),
+        sources: (() => {
+          if (!project.sources) return agentCites(c, cites);
+          const checked = checkCites(c, cites);
+          const suspect = Object.keys(checked.cites).length ? flagSuspectCites(c, checked.cites, cites) : undefined;
+          return { ...project.sources, ...checked, ...(suspect && { suspect }) };
+        })(),
+        finishReason,
+        after, // a /compact summary: the context the chat now sends
+      };
+    };
     const useModel = (m: string) => {
       model = failing = m;
       cfg = cfgFor(m);
@@ -1315,19 +1368,84 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             if (!priceOf(pid, m)) send('error', { message: `No price is known for ${m}, so the $${agent.maxUsd} limit does not count it: set its price on the Models page.` });
           }
         }
-        for (let step = 1; ; step++) {
-          // what the user said while the run works: given before this step, and kept with it for the page and the history
-          const heard = !!agent && job.inbox.length > 0;
-          if (heard) {
-            const said = job.inbox.splice(0);
-            apiMessages.push(...midRun(said));
-            rounds.at(-1)!.said = said;
-            for (const text of said) send('said', { text });
-            if (dualPhase && phase === 'execute') {
-              phase = 'plan';
-              send('phase', { key: 'plan', label: `Reviewing your message with ${planTarget!.model}…` });
+        const splitOnMidRun = async (said: string[]) => {
+          const userText = said.join('\n\n');
+          latestUserText = userText;
+          const hasOutput = rounds.some((r) => r.content || r.reasoning || r.calls.length);
+          if (hasOutput) {
+            if (rounds.some((r) => r.calls.length)) {
+              const tail = rounds.at(-1)!;
+              if (!tail.calls.length && !tail.content.trim()) {
+                const lastNoteIdx = rounds.findLastIndex((r, idx) => idx < rounds.length - 1 && r.content.trim().length > 0);
+                const lastCallIdx = rounds.findLastIndex((r) => r.calls.length > 0);
+                if (lastNoteIdx >= 0 && lastNoteIdx >= lastCallIdx) {
+                  tail.content = rounds[lastNoteIdx].content.trim();
+                  rounds[lastNoteIdx].content = '';
+                }
+              }
             }
+            const part1Stats = buildStats();
+            run(
+              'UPDATE messages SET content = ?, reasoning = ?, stats_json = ?, steps_json = ?, attachments_json = ? WHERE id = ?',
+              contentOf(), reasoning, JSON.stringify(part1Stats), stepsOf(), JSON.stringify(created(rounds)), assistantId,
+            );
+            priorMessages.push({ id: assistantId, rounds });
+            if (snapped && get('SELECT 1 FROM conversations WHERE id = ?', conv.id)) {
+              await markEnd(conv.id, dirs, assistantId).catch(() => undefined);
+            }
+            priorRunTokens += billed.prompt - billed.cached + completionTokens;
+            priorRunUsd += usd;
+            currentParentId = insertUser(conv, assistantId, userText, []);
+          } else {
+            run('DELETE FROM messages WHERE id = ?', assistantId);
+            currentParentId = insertUser(conv, currentParentId, userText, []);
           }
+          const newAssistantId = randomUUID();
+          run(
+            'INSERT INTO messages (id, conversation_id, parent_id, role, model, auto, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            newAssistantId, conv.id, currentParentId, 'assistant', model, auto ? 1 : 0, Date.now(),
+          );
+          run('UPDATE conversations SET leaf_id = ?, updated_at = ? WHERE id = ?', newAssistantId, Date.now(), conv.id);
+          assistantId = newAssistantId;
+          if (snapped && get('SELECT 1 FROM conversations WHERE id = ?', conv.id)) {
+            await snapshot(conv.id, dirs, assistantId).catch(() => undefined);
+          }
+          rounds = [{ content: '', calls: [] }];
+          reasoning = '';
+          ttft = undefined;
+          t0 = Date.now();
+          genMs = 0;
+          completionTokens = 0;
+          billed = { prompt: 0, cached: 0 };
+          usd = 0;
+          savedUsd = 0;
+          breakdown = {};
+          const nextView = view(conv.id);
+          const splitEffort = effectiveEffort(info, effort, provider.kind);
+          rekeyJob(job, assistantId, [
+            { event: 'start', data: nextView },
+            ...(model !== AUTO ? [{ event: 'model', data: { id: assistantId, model, effort: splitEffort } }] : []),
+          ]);
+          send('split', { view: nextView, said, model: model !== AUTO ? model : undefined, effort: splitEffort });
+          apiMessages.push(...midRun(said));
+          if (BROWSER_ASKED.test(userText)) ensureBrowserTools();
+          else if (
+            hasFolders &&
+            ([subTarget, ...moreSubs].some((t) => !!t && namesModel(userText, t.model, model)) ||
+              (SUBAGENT_NAMED.test(userText) && ((await asksForSubagents(userText, conv, ac.signal)) ?? SUBAGENT_ASKED.test(userText))))
+          ) {
+            ensureSubAgentTools();
+          }
+          if (dualPhase && phase === 'execute') {
+            phase = 'plan';
+            send('phase', { key: 'plan', label: `Reviewing your message with ${planTarget!.model}…` });
+          }
+        };
+
+        for (let step = 1; ; step++) {
+          // what the user said while the run works: split the reply into a normal user turn + fresh continuation reply
+          const heard = !!agent && job.inbox.length > 0;
+          if (heard) await splitOnMidRun(job.inbox.splice(0));
           // reports of subagents that worked in the background while it went on
           const { texts: reports, images: reportImages } = subJobs.takeReports();
           const subParts = [...reports, ...(pendingWaitNote ? [pendingWaitNote] : [])];
@@ -1385,7 +1503,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                 completionTokens += summary.usage?.completion_tokens ?? 0;
                 addRoleUsage('execute', summary.usage, sumCost, model);
                 spent();
-                const task = history.findLast((m) => m.role === 'user')?.content ?? '';
+                const task = latestUserText;
                 // the plan goes along as it was last written, so the steps it ticks stay the same ones
                 const plan = rounds.flatMap((r) => r.calls).findLast((c) => c.name === 'todo_write' && c.status === 'done')?.result;
                 // a summary that came back empty (only thinking, or cut) keeps the run's messages as they are
@@ -1583,8 +1701,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             break;
           }
           // an agent run's own token limit (or Paid API default cap): what it sent and wrote, minus what the provider read from its cache
-          const overBudget = !!effectiveMaxTokens && billed.prompt - billed.cached + completionTokens > effectiveMaxTokens;
-          const overMoney = !!agent?.maxUsd && usd > agent.maxUsd;
+          const overBudget = !!effectiveMaxTokens && priorRunTokens + billed.prompt - billed.cached + completionTokens > effectiveMaxTokens;
+          const overMoney = !!agent?.maxUsd && priorRunUsd + usd > agent.maxUsd;
           if (step > maxRounds || overBudget || overMoney) {
             // These last calls are not run; the model answers from the results it already has.
             wrapUp = true;
@@ -1665,13 +1783,23 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
                   x.status = 'running';
                   x.startedAt = Date.now();
                   send('tool', x);
+                  const callOwnerId = assistantId;
+                  const callOwnerRounds = rounds;
                   early.set(
                     x.id,
                     // a helper's steps show on the page as it makes them
                     runTool(toolset!, x, ac.signal, (patch) => {
                       if (ac.signal.aborted) return; // a read started with others goes on after Stop: the saved reply stays as it was
                       Object.assign(x, patch);
-                      send('tool', x);
+                      if (callOwnerId !== assistantId) {
+                        const updatedSteps = callOwnerRounds.some((r) => r.calls.length)
+                          ? JSON.stringify(callOwnerRounds.filter((r) => r.content || r.calls.length || r.reasoning || r.said?.length))
+                          : null;
+                        run('UPDATE messages SET steps_json = ? WHERE id = ?', updatedSteps, callOwnerId);
+                        send('tool', { ...x, _messageId: callOwnerId });
+                      } else {
+                        send('tool', x);
+                      }
                     }),
                   );
                 }
@@ -1803,15 +1931,34 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     await subJobs.stopAll(); // the run ended (an error, a limit, Stop) with subagents still working: they end with it
     // Always persist what was generated, including after Stop. A call Stop caught waiting for approval or running is
     // saved as not run: the page stops showing it as busy, and the next message does not tell the model it ran.
+    for (const pm of priorMessages) {
+      let dirty = false;
+      for (const c of pm.rounds.flatMap((r) => r.calls)) {
+        if (c.status === 'pending' || c.status === 'running') {
+          Object.assign(c, { status: 'error', result: NOT_RUN });
+          dirty = true;
+        }
+        for (const s of c.sub?.steps ?? []) {
+          if (s.status === 'pending' || s.status === 'running') {
+            Object.assign(s, { status: 'error', result: NOT_RUN });
+            dirty = true;
+          }
+        }
+      }
+      if (dirty) {
+        const pmSteps = pm.rounds.some((r) => r.calls.length)
+          ? JSON.stringify(pm.rounds.filter((r) => r.content || r.calls.length || r.reasoning || r.said?.length))
+          : null;
+        run('UPDATE messages SET steps_json = ? WHERE id = ?', pmSteps, pm.id);
+      }
+    }
     for (const c of rounds.flatMap((r) => r.calls)) {
       if (c.status === 'pending' || c.status === 'running') Object.assign(c, { status: 'error', result: NOT_RUN });
       for (const s of c.sub?.steps ?? []) if (s.status === 'pending' || s.status === 'running') Object.assign(s, { status: 'error', result: NOT_RUN });
     }
     const content = contentOf();
     const steps = stepsOf();
-    const totalMs = Date.now() - t0;
     if (!error && !ac.signal.aborted && cut === 'dropped' && !content && !reasoning && !steps) error = `${provider.name} closed the connection before sending an answer.`;
-    const genSec = (genMs - (ttft ?? 0)) / 1000;
     const compacted = !!compact && !!content && !error && !ac.signal.aborted;
     // What the next message sends once the summary replaces the chat: the last reply's parts minus its messages and
     // attachments, plus the summary (estimated; the next reply reports the real total).
@@ -1822,33 +1969,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       : undefined;
     if (!content && !reasoning && !steps && (error || ac.signal.aborted)) {
       run('DELETE FROM messages WHERE id = ?', assistantId);
-      setLeaf(conv.id, parentId);
+      setLeaf(conv.id, currentParentId);
     } else {
-      const stats = {
-        providerId: provider.id,
-        context: splitContext({ ...parts, chat: chatNow() }, usage?.prompt_tokens),
-        promptTokens: usage?.prompt_tokens,
-        completionTokens: completionTokens || undefined,
-        billed: billed.prompt ? { ...billed, provider: provider.id } : undefined, // for its cost (model prices, on the client)
-        usd: usd || undefined, // each request at its own model's price: a subagent's at the subagent's, not the run model's
-        savedUsd: savedUsd || undefined,
-        ...(Object.keys(breakdown).length > 0 && { costBreakdown: cloneBreakdown() }),
-        ...(lastMain && { lastCache: { prompt: lastMain.prompt, cached: lastMain.cached, at: lastMain.at, ...(cacheDropped && { dropped: true }) } }),
-        tokensPerSec: completionTokens && genSec > 0 ? completionTokens / genSec : undefined,
-        ttftMs: ttft,
-        thinkMs: rounds.reduce((n, r) => n + (r.thinkMs ?? 0), 0) || undefined,
-        totalMs,
-        // the level it answered at, as the model takes it (none: the model has no reasoning control), shown by its name
-        effort: effectiveEffort(info, effort, provider.kind),
-        sources: (() => {
-          if (!project.sources) return agentCites(content, cites);
-          const checked = checkCites(content, cites);
-          const suspect = Object.keys(checked.cites).length ? flagSuspectCites(content, checked.cites, cites) : undefined;
-          return { ...project.sources, ...checked, ...(suspect && { suspect }) };
-        })(),
-        finishReason: ac.signal.aborted ? 'stopped' : (cut ?? finish ?? undefined), // 'length' | 'content_filter' | 'dropped' show a notice under the answer
-        after, // a /compact summary: the context the chat now sends
-      };
+      const stats = buildStats(ac.signal.aborted ? 'stopped' : (cut ?? finish ?? undefined), after);
       run(
         'UPDATE messages SET content = ?, reasoning = ?, stats_json = ?, steps_json = ?, attachments_json = ? WHERE id = ?',
         content, reasoning, JSON.stringify(stats), steps, JSON.stringify(created(rounds)), assistantId,

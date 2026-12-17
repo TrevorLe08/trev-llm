@@ -53,6 +53,21 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
       }
     }
   }
+  if (run) {
+    for (const m of messages ?? []) {
+      if (m.id === run.id || m.role !== 'assistant' || !m.steps) continue;
+      for (const r of m.steps) {
+        for (const c of r.calls) {
+          if (c.name !== 'sub_agent' || c.status !== 'running') continue;
+          for (const sub of c.sub?.steps ?? []) {
+            if (sub.status === 'pending' && !decided.includes(`${run.id}/${c.id}/${sub.id}`)) {
+              pending.push({ call: sub, owner: helperName(c), parent: c.id });
+            }
+          }
+        }
+      }
+    }
+  }
   const last = messages?.at(-1);
   const asked = !run && last?.role === 'assistant' && last.stats?.finishReason === 'ask' ? last.steps?.flatMap((r) => r.calls).findLast((c) => c.name === 'ask_user') : undefined;
   // a plan's OK is its card's Proceed in the chat (PlanCard.tsx): a card here covered the plan

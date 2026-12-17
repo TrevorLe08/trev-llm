@@ -212,13 +212,13 @@ test('the prompt lists only the top level, and browser tools come only with a ta
   assert.match(p, /^deep\/$/m);
   assert.doesNotMatch(p, /hidden\.txt/);
   const { BROWSER_ASKED } = await import('../../src/chat/generate.ts');
-  for (const yes of ['open localhost:5173 and click Save', 'kiểm tra giao diện trang chủ', 'fix the login form']) assert.match(yes, BROWSER_ASKED);
+  for (const yes of ['open localhost:5173 and click Save', 'kiểm tra giao diện trang chủ', 'fix the login form', 'Chạy bản demo để xem đủ các màn hình', 'preview trên 127.0.0.1:5173']) assert.match(yes, BROWSER_ASKED);
   for (const no of ['rename this function', 'sửa lỗi build', 'build the uiux module']) assert.doesNotMatch(no, BROWSER_ASKED);
 });
 
 test('subagents are given when the message asks to use them, not when they are the topic (no decision model)', async () => {
   const { SUBAGENT_ASKED } = await import('../../src/chat/generate.ts');
-  for (const yes of ['use subagents to read the server', 'dùng subagent sửa phần client', 'chia việc cho 3 subagent', 'spawn several sub-agents']) assert.match(yes, SUBAGENT_ASKED);
+  for (const yes of ['use subagents to read the server', 'dùng subagent sửa phần client', 'chia việc cho 3 subagent', 'spawn several sub-agents', 'bro kêu subagent test giao diện trên browser di', 'M ko mở subagent kêu nó mở giao diện']) assert.match(yes, SUBAGENT_ASKED);
   for (const no of ['làm tính năng subagent cho harness này', 'add a subagent feature', 'fix the sub_agent tool', 'subagent là gì']) assert.doesNotMatch(no, SUBAGENT_ASKED);
 });
 

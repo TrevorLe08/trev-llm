@@ -16,9 +16,63 @@ export interface ChangelogRelease {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = '1.9.0';
+export const APP_VERSION = '1.9.1';
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    "version": "1.9.1",
+    "date": "2026-12-17",
+    "summary": {
+      "vi": "Sửa bật tool `sub_agent` cho kiểm tra trình duyệt, tách lượt chat rõ ràng khi nhắn chen ngang Ctrl + Enter, nhận diện `gemini-decision-1`/`2` + tự phát hiện model Decision Google mới, và dọn cây tiến trình Windows ổn định hơn.",
+      "en": "Always-available browser `sub_agent` with execution-model fallback, clean mid-run Ctrl + Enter chat-turn splitting, `gemini-decision-1`/`2` + auto-discovered Google decision models, and resilient Windows process-tree cleanup."
+    },
+    "items": [
+      {
+        "tag": "fixed",
+        "title": {
+          "vi": "Luôn cấp `sub_agent` cho `browser` & fallback đúng execution model",
+          "en": "Hot-upgrade `browser` subagent & execution-model fallback"
+        },
+        "text": {
+          "vi": "tác vụ mở/kiểm tra trình duyệt (kể cả khi yêu cầu giữa lượt bằng **Ctrl + Enter** hoặc đang bật `Manual pick only`) luôn được cấp tool `sub_agent` ngay lập tức, không còn bị cờ chặn subagent ngầm ẩn mất; đồng thời khi chưa ghim model riêng ở **Models → Agent → Browser**, `mode: \"browser\"` fallback thẳng về **execution model** đang chạy thay vì chuyển sang pool **Subagents**.",
+          "en": "UI and browser tasks (including mid-run **Ctrl + Enter** follow-ups and keys with `Manual pick only` enabled) now hot-enable `sub_agent` without being blocked by implicit-subagent gating; when no dedicated **Browser** model is pinned under **Models → Agent**, `mode: \"browser\"` falls back directly to the active **execution model** instead of the **Subagents** pool."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Nhắn chen ngang **Ctrl + Enter** tách thành lượt chat độc lập",
+          "en": "Mid-run **Ctrl + Enter** splits cleanly into a new chat turn"
+        },
+        "text": {
+          "vi": "khi gửi tin bằng **Ctrl + Enter** lúc agent đang chạy, phần bước làm việc phía trên được khoá gọn thành một lượt trả lời hoàn chỉnh và tin nhắn của bạn hiện ngay thành bong bóng chat bình thường kèm lượt trả lời mới phía dưới, vẫn giữ nguyên thống kê tổng token/USD của run và thẻ duyệt tool giữa các lượt.",
+          "en": "sending a **Ctrl + Enter** message mid-run cleanly closes the prior work as its own upper turn and renders a standard right-aligned user bubble with a fresh assistant turn below, while preserving cumulative run token/USD stats and cross-turn tool approvals."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Hỗ trợ `gemini-decision-2` & tự phát hiện model Decision Google mới",
+          "en": "Support `gemini-decision-2` & auto-discover new Google decision models"
+        },
+        "text": {
+          "vi": "bổ sung `gemini-decision-2` cùng `gemini-decision-1` cho provider Google (`Gemini` và **Google Decisions**), chuẩn hoá URL `/v1beta/decisions`, và tự truy vấn `models.list()` của Google (`supportedActions` hoặc tên chứa `decision`) để các model Decision mới sau này tự động xuất hiện.",
+          "en": "added `gemini-decision-2` alongside `gemini-decision-1` for Google providers (`Gemini` and **Google Decisions**), normalized `/v1beta/decisions` base URLs, and merged results from Google's `models.list()` (`supportedActions` or `decision` IDs) so newly released Gemini decision models appear automatically."
+        }
+      },
+      {
+        "tag": "fixed",
+        "title": {
+          "vi": "Dọn cây tiến trình con Windows ổn định trong môi trường hạn chế",
+          "en": "Resilient Windows child process-tree termination fallback"
+        },
+        "text": {
+          "vi": "bổ sung cơ chế dừng cây tiến trình từ dưới lên qua PowerShell/Kernel32 (`CreateToolhelp32Snapshot`) khi `taskkill /T /F` báo lỗi phân quyền, giúp dừng gọn server nền, smoke test và tránh khoá thư mục tạm khi chạy test hoặc dừng agent.",
+          "en": "added a PowerShell/Kernel32 (`CreateToolhelp32Snapshot`) bottom-up tree termination fallback in `killWinTree` when `taskkill /T /F` fails under restricted tokens, preventing orphaned child Node processes from holding temp directories or lingering after stop."
+        }
+      }
+    ]
+  },
   {
     "version": "1.9.0",
     "date": "2026-12-16",

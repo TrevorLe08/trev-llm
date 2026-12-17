@@ -1,5 +1,6 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { get, run } from '../core/db.ts';
+import { killWinTree } from '../core/proc.ts';
 import { noAnsi } from '../tools/skills.ts';
 
 // Commands an agent left running (a dev server, a watcher), as Claude Code's background Bash and DeepSeek Harness's
@@ -62,8 +63,7 @@ export function resetBackgroundSeqForTest() {
 function kill(child: ChildProcess) {
   if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
   if (process.platform === 'win32') {
-    const r = spawnSync('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
-    if (r.status !== 0) {
+    if (!killWinTree(child.pid)) {
       try {
         child.kill();
       } catch {}

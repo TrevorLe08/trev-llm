@@ -1,4 +1,5 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { killWinTreeAsync } from '../core/proc.ts';
 import { noAnsi } from '../tools/skills.ts';
 
 const EXIT_CODES: Record<number, string> = {
@@ -51,12 +52,12 @@ function killTreeAndWait(child: ChildProcess): Promise<void> {
       clearTimeout(guard);
       resolve();
     };
-    const guard = setTimeout(finish, 3000);
+    const guard = setTimeout(finish, 6000);
     guard.unref();
     child.once('close', finish);
 
     if (process.platform === 'win32') {
-      execFile('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, timeout: 1000 }, () => {
+      killWinTreeAsync(pid, () => {
         if (child.exitCode === null && child.signalCode === null) {
           try {
             child.kill();

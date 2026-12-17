@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 
 // Isolated data dir; must be set before db.ts is loaded.
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
-const { HIDDEN_CODE, NEED_ASK, NEEDS, asksForSubagents, choose, decideAuto, decisionAnswers, decisionRequest, effortOfScore, passagesAnswer, riskyCommand, scriptsRun, secretIn, setDecisionChoice } = await import('../../src/models/decision.ts');
+const { HIDDEN_CODE, NEED_ASK, NEEDS, asksForSubagents, choose, decideAuto, decisionAnswers, decisionModels, decisionRequest, effortOfScore, passagesAnswer, riskyCommand, scriptsRun, secretIn, setDecisionChoice } = await import('../../src/models/decision.ts');
 const { db, run } = await import('../../src/core/db.ts');
 after(() => {
   db.close();
@@ -192,4 +192,63 @@ test('decision: local conversation skips cloud decision model but still uses a l
   assert.equal(await asksForSubagents('use subagents for this', localConv, AbortSignal.timeout(1000)), true);
   assert.equal(await riskyCommand('rm -rf temp', localConv, AbortSignal.timeout(1000)), true);
   assert.equal(f.mock.callCount(), 5);
+});
+
+test('decision: Google providers recognize gemini-decision-1 and gemini-decision-2 and normalize /v1beta/decisions', async (t) => {
+  const geminiProv = { id: 'gem-sdk', name: 'Gemini', kind: 'gemini', base_url: '', api_key: 'gk', location: 'cloud' } as never;
+  const geminiCompatProv = { id: 'gem-oa', name: 'Gemini OpenAI', kind: 'openai', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', api_key: 'gk', location: 'cloud' } as never;
+
+  const listStub = t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (String(url).includes('/models')) {
+      return new Response(
+        JSON.stringify({
+          models: [
+            { name: 'models/gemini-2.5-flash', supportedActions: ['generateContent'] },
+            { name: 'models/gemini-decision-2', supportedActions: ['createDecision'] },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response(JSON.stringify({ answers: { q: { type: 'choice', choice: 'code' } } }), { status: 200 });
+  });
+
+  const sdkModels = await decisionModels(geminiProv);
+  assert.ok(sdkModels.includes('gemini-decision-1'));
+  assert.ok(sdkModels.includes('gemini-decision-2'));
+
+  const compatModels = await decisionModels(geminiCompatProv);
+  assert.ok(compatModels.includes('gemini-decision-1'));
+  assert.ok(compatModels.includes('gemini-decision-2'));
+
+  const customGoogle = await decisionModels(
+    { id: 'custom', name: 'Custom', kind: 'openai', base_url: 'https://generativelanguage.googleapis.com/v1beta', api_key: 'gk', location: 'cloud' } as never,
+    { providerId: 'custom', model: '-', custom: { api: 'google-decisions', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', apiKey: 'gk' } },
+  );
+  assert.ok(customGoogle.includes('gemini-decision-1'));
+  assert.ok(customGoogle.includes('gemini-decision-2'));
+
+  // Even if models.list fails (e.g. offline/no permission), both known Google decision models remain listed
+  listStub.mock.mockImplementation(async () => new Response('down', { status: 500 }));
+  const fallbackModels = await decisionModels(geminiProv);
+  assert.deepEqual(fallbackModels, ['gemini-decision-1', 'gemini-decision-2']);
+
+  // ask() / choose() on Google providers (both kind: 'gemini' and OpenAI-compat Gemini) posts to /v1beta/decisions with x-goog-api-key
+  run("INSERT OR REPLACE INTO providers (id, name, kind, base_url, api_key, location) VALUES ('gem-sdk', 'Gemini', 'gemini', '', 'gk-1', 'cloud'), ('gem-v1b', 'GeminiV1B', 'gemini', 'https://generativelanguage.googleapis.com/v1beta', 'gk-2', 'cloud'), ('gem-oa', 'GeminiOA', 'openai', 'https://generativelanguage.googleapis.com/v1beta/openai', 'gk-3', 'cloud')");
+  const seenUrls: { url: string; key: string | null }[] = [];
+  listStub.mock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const h = (init?.headers ?? {}) as Record<string, string>;
+    seenUrls.push({ url: String(url), key: h['x-goog-api-key'] ?? null });
+    return new Response(JSON.stringify({ answers: { q: { type: 'choice', choice: 'code' } } }), { status: 200 });
+  });
+
+  for (const [pid, model, key] of [
+    ['gem-sdk', 'gemini-decision-1', 'gk-1'],
+    ['gem-v1b', 'gemini-decision-2', 'gk-2'],
+    ['gem-oa', 'gemini-decision-2', 'gk-3'],
+  ] as const) {
+    const picked = await choose({ providerId: pid, model }, 'User message:\nfix python', NEED_ASK, NEEDS, { kind: 'decision', explicit: true }, AbortSignal.timeout(1000));
+    assert.equal(picked, 'code');
+    assert.deepEqual(seenUrls.at(-1), { url: 'https://generativelanguage.googleapis.com/v1beta/decisions', key });
+  }
 });

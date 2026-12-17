@@ -232,7 +232,7 @@ export default function AgentModelsPanel() {
         />
       ) : role === 'browser' ? (
         <RoleHeader
-          summary='Dedicated vision model for UI, web, and game testing subagents (sub_agent mode: "browser"). Defaults to auto-picking a vision-capable model from your Subagents pool (or the chat model).'
+          summary='Dedicated vision model for UI, web, and game testing subagents (sub_agent mode: "browser"). Defaults to the active execution (chat) model when unset.'
           details={
             <p>
               Browser-testing runs take screenshots and inspect live pages across multiple rounds. Pin a cheaper vision-capable model here to keep the main model context clean while still streaming every step and screenshot live to the Browser view.
@@ -317,7 +317,7 @@ export default function AgentModelsPanel() {
             choice={plan}
             provider={using?.name}
             busy={saving}
-            offLabel="Use auto / chat model"
+            offLabel="Use execution model"
             testTitle="Send a short prompt to see that it answers"
             onTest={async () => `"${(await api<{ sample: string }>('/settings/agent/test', 'POST', { choice: plan })).sample}"`}
             onSettings={settingsOf ? () => setConfig({ providerId: plan.providerId, model: plan.model, title: `Settings: ${plan.model}`, llama: settingsOf.kind === 'llamacpp' }) : undefined}
@@ -330,12 +330,12 @@ export default function AgentModelsPanel() {
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 font-medium">
-                Auto (vision subagent / chat model)
+                Same as execution model
                 <Badge variant="secondary" className="text-primary">
                   <Check /> In use
                 </Badge>
               </div>
-              <p className="text-xs text-muted-foreground">Automatically picks a vision-capable model from Subagents, or falls back to the active chat model.</p>
+              <p className="text-xs text-muted-foreground">Browser subagents use the active execution (chat) model by default.</p>
             </div>
           </div>
         )

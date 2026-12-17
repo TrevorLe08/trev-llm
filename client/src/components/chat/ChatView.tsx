@@ -5,6 +5,7 @@ import { conversationQuery } from '@/api/queries.ts';
 import Composer from '@/components/chat/Composer.tsx';
 import MessageItem from '@/components/chat/MessageItem.tsx';
 import { ModelSwitch, modelSwitches } from '@/components/chat/ModelSwitch.tsx';
+import { UserAvatar } from '@/components/profile/Profile.tsx';
 import { askedIn, askedPlan } from '@/lib/ask.ts';
 import ChatOutline from '@/components/chat/ChatOutline.tsx';
 import RisingText from '@/components/layout/RisingText.tsx';
@@ -38,6 +39,7 @@ export default function ChatView({ conversationId, strip }: { conversationId?: s
   const [away, setAway] = useState(false); // scrolled up from the end: the button back down shows
   // the AI works on this chat (it thinks, writes or uses its tools): the button back down shows it
   const streaming = useStore((s) => !!conversationId && s.streaming?.conversationId === conversationId);
+  const pendingSaid = useStore((s) => (conversationId && s.streaming?.conversationId === conversationId ? s.streaming.pending : undefined));
   const busy = streaming || !!current?.active; // active: a run the server goes on with (another window, after a reload)
 
   // Follow new content only while the user is already at the bottom. Listening to the store directly (not
@@ -182,6 +184,17 @@ export default function ChatView({ conversationId, strip }: { conversationId?: s
               </Fragment>
             ),
           )}
+          {pendingSaid?.map((text, i) => (
+            <div key={`pending-said-${i}`} className="flex flex-row-reverse gap-3">
+              <UserAvatar className="size-8 text-xs" />
+              <div className="flex min-w-0 flex-1 flex-col items-end gap-1">
+                <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap text-primary-foreground">
+                  {text}
+                </div>
+                <span className="text-xs text-muted-foreground">Sending after current step…</span>
+              </div>
+            </div>
+          ))}
           <div ref={bottom} aria-hidden />
         </div>
       </div>

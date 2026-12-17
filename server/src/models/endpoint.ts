@@ -103,13 +103,24 @@ export const withSavedKey = <T extends ModelChoice>(c: T | null, before: ModelCh
   resolveChoice(c?.custom && !c.custom.apiKey && before?.custom?.baseUrl === c.custom.baseUrl ? { ...c, custom: { ...c.custom, apiKey: before.custom.apiKey } } : c);
 
 // Google's models that can do `what`: embed (embedContent), draw (Gemini image models, Imagen), speak (TTS models),
-// film (Gemini Omni).
-export async function geminiModels(p: ProviderRow, what: 'embed' | 'image' | 'speech' | 'video') {
+// film (Gemini Omni), decide (Gemini Decision models).
+export async function geminiModels(p: ProviderRow, what: 'embed' | 'image' | 'speech' | 'video' | 'decision') {
   const out: string[] = [];
   for await (const m of await googleClient(p).models.list({ config: { pageSize: 1000, httpOptions: { timeout: 30_000 } } })) {
     const can = m.supportedActions ?? [];
     const id = modelId(m.name ?? '');
-    if (what === 'embed' ? can.includes('embedContent') : what === 'image' ? /image|banana/i.test(id) && (can.includes('generateContent') || can.includes('predict')) : what === 'video' ? /omni/i.test(id) : /tts/i.test(id)) out.push(id);
+    if (
+      what === 'embed'
+        ? can.includes('embedContent')
+        : what === 'image'
+          ? /image|banana/i.test(id) && (can.includes('generateContent') || can.includes('predict'))
+          : what === 'video'
+            ? /omni/i.test(id)
+            : what === 'decision'
+              ? /decision/i.test(id) || can.some((a) => /decision|decide/i.test(a))
+              : /tts/i.test(id)
+    )
+      out.push(id);
   }
   return out;
 }

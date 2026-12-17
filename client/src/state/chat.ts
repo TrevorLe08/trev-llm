@@ -237,7 +237,30 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         // the model is writing a tool call (generate.ts `writing`): its thinking is over
         if (String(data.key ?? '').startsWith('call:')) lastRound((r) => ({ ...r, thinkMs: r.thinkMs ?? (r.thinkStart !== undefined ? at - r.thinkStart : undefined) }));
       } else if (event === 'tool') {
-        const call = data as ToolCall;
+        const { _messageId, ...call } = data as ToolCall & { _messageId?: string };
+        const run = get().streaming?.conversationId;
+        const pendingSub = call.sub?.steps.find((s) => s.status === 'pending');
+        const runConv = run ? queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation : undefined;
+        if ((call.status === 'pending' || pendingSub) && run && runConv?.agent_dir != null) {
+          const target = pendingSub ?? call;
+          const who = pendingSub ? `[${helperName(call)}] ` : '';
+          notifyAgent(`Agent needs your OK · ${runConv.title || 'New task'}`, `${who}${toolNotifyBody(target)}`, { key: `ok:${target.id}`, path: `/agent/${run}` });
+        }
+        if (_messageId && _messageId !== get().streaming?.id) {
+          if (run) {
+            queryClient.setQueryData(conversationQuery(run).queryKey, (v) =>
+              v && {
+                ...v,
+                messages: v.messages.map((m) =>
+                  m.id === _messageId && m.steps
+                    ? { ...m, steps: m.steps.map((r) => ({ ...r, calls: r.calls.map((c) => (c.id === call.id ? call : c)) })) }
+                    : m,
+                ),
+              },
+            );
+          }
+          return;
+        }
         const prevRounds = get().streaming?.rounds ?? [];
         const existingIdx = prevRounds.findLastIndex((r) => r.calls.some((c) => c.id === call.id));
         const isBackgroundPatch = (existingIdx >= 0 && existingIdx < prevRounds.length - 1) || (call.name === 'sub_agent' && get().streaming?.phase?.key === 'sub_wait');
@@ -250,7 +273,6 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         if (call.name === 'notebook_find_sources' || call.name === 'nb_find_sources') void queryClient.invalidateQueries({ queryKey: ['web-research'] });
         // an agent changed a notebook (a note, a source, a new notebook, a Studio item): its pages show it at once
         if (/^nb_(note|note_edit|add_source|tick|create|studio)$/.test(call.name) && call.status === 'done') for (const key of ['notebook', 'notebooks', 'studio', 'note-history']) void queryClient.invalidateQueries({ queryKey: [key] });
-        const run = get().streaming?.conversationId;
         if ((call.name === 'command_remove' || call.name === 'sub_agent_close') && call.status === 'done' && run) {
           void queryClient.invalidateQueries({ queryKey: conversationQuery(run).queryKey });
           void queryClient.invalidateQueries({ queryKey: [...folderKey(run), 'background'] });
@@ -259,13 +281,6 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         if (['project_create_file', 'project_edit_file', 'project_replace'].includes(call.name) && call.status === 'done' && run) {
           const pid = queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation.project_id;
           if (pid) void queryClient.invalidateQueries({ queryKey: ['project', pid] });
-        }
-        const pendingSub = call.sub?.steps.find((s) => s.status === 'pending');
-        const runConv = run ? queryClient.getQueryData(conversationQuery(run).queryKey)?.conversation : undefined;
-        if ((call.status === 'pending' || pendingSub) && run && runConv?.agent_dir != null) {
-          const target = pendingSub ?? call;
-          const who = pendingSub ? `[${helperName(call)}] ` : '';
-          notifyAgent(`Agent needs your OK · ${runConv.title || 'New task'}`, `${who}${toolNotifyBody(target)}`, { key: `ok:${target.id}`, path: `/agent/${run}` });
         }
         let grow = 0;
         const argsKey = `${call.id}:args`;
@@ -318,7 +333,28 @@ async function follow(path: string, body: object | null, onFail: (message: strin
       else if (event === 'spent') set((s) => (s.streaming ? { streaming: { ...s.streaming, spent: data as NonNullable<Streaming['spent']> } } : {}));
       else if (event === 'context') set((s) => (s.streaming ? { streaming: { ...s.streaming, ctx: data as Stats, live: 0 } } : {}));
       else if (event === 'model') set((s) => (s.streaming ? { streaming: { ...s.streaming, model: data.model, effort: data.effort } } : {}));
-      else if (event === 'said') {
+      else if (event === 'split') {
+        const splitData = data as { view: ConvView; said: string[]; model?: string; effort?: string };
+        setConversation(splitData.view);
+        set((s) => {
+          let pending = s.streaming?.pending ?? [];
+          for (const t of splitData.said) pending = dropFirst(pending, t);
+          return {
+            streaming: {
+              conversationId: splitData.view.conversation.id,
+              id: splitData.view.messages.at(-1)!.id,
+              model: splitData.model ?? s.streaming?.model,
+              effort: (splitData.effort as Streaming['effort']) ?? s.streaming?.effort,
+              reasoning: '',
+              rounds: [{ content: '', calls: [] }],
+              startedAt: at,
+              live: 0,
+              ctx: s.streaming?.ctx,
+              ...(pending.length ? { pending } : {}),
+            },
+          };
+        });
+      } else if (event === 'said') {
         lastRound((r) => ({ ...r, said: [...(r.said ?? []), data.text] }));
         set((s) => (s.streaming?.pending ? { streaming: { ...s.streaming, pending: dropFirst(s.streaming.pending, data.text) } } : {}));
       } else if (event === 'unread') {

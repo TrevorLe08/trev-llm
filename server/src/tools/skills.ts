@@ -1,10 +1,11 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { unzipSync, zipSync } from 'fflate';
 import YAML from 'yaml';
 import { all, run, SKILLS_DIR } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
+import { killWinTreeAsync } from '../core/proc.ts';
 
 // A skill is a folder with SKILL.md (YAML front matter: name, description) plus any scripts/, references/, assets/…
 export type SkillScope = 'both' | 'agent' | 'chat';
@@ -342,7 +343,15 @@ export function runProcess(
     const stop = () => {
       if (moved || child.exitCode !== null || child.signalCode !== null) return; // already over or moved: its pid may belong to another program now
       if (!timedOut) stopped = true;
-      if (process.platform === 'win32' && child.pid) return void execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
+      if (process.platform === 'win32' && child.pid) {
+        return void killWinTreeAsync(child.pid, () => {
+          if (child.exitCode === null && child.signalCode === null) {
+            try {
+              child.kill();
+            } catch {}
+          }
+        });
+      }
       try {
         process.kill(-child.pid!, 'SIGKILL');
       } catch {

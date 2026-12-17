@@ -1239,3 +1239,195 @@ test('browser subagent forwards screenshots, records shot thumbnails, enforces s
   assert.ok(savedRow);
   assert.equal(savedRow.data_json.includes('data:image/jpeg;base64'), false);
 });
+
+test('Paid provider with manualOnly still grants sub_agent mode="browser" on browser prompt or explicit subagent ask without configured sub model', async (t) => {
+  mainSeen.length = 0;
+  run('UPDATE providers SET location = ?, category = ?, guard_json = ? WHERE id = ?', 'cloud', 'paid', JSON.stringify({ manualOnly: true, unrestricted: false }), 'p-main');
+  await apiReq('PUT', '/settings/agent-models', {
+    plan: null,
+    planEffort: null,
+    sub: null,
+    more: [],
+    browser: null,
+  });
+  t.after(async () => {
+    run('UPDATE providers SET location = ?, category = ?, guard_json = ? WHERE id = ?', 'local', '', '{}', 'p-main');
+    await apiReq('PUT', '/settings/agent-models', { browser: null, sub: null });
+  });
+
+  let subToolsSeen: string[] = [];
+  let mainStep = 0;
+  let subStep = 0;
+  onMain = (b) => {
+    if (b.tools?.some((t) => t.function.name === 'report')) {
+      subStep++;
+      subToolsSeen = b.tools?.map((x) => x.function.name) ?? [];
+      if (subStep === 1) return { call: { name: 'ws_read', args: { path: 'src/a.txt' } } };
+      return { call: { name: 'report', args: { findings: 'PASS: manualOnly active model ran browser subagent.' } } };
+    }
+    mainStep++;
+    if (mainStep === 1) {
+      const subDef = b.tools?.find((x) => x.function.name === 'sub_agent')?.function as unknown as {
+        parameters: { properties: { mode?: { enum?: string[] } } };
+      };
+      assert.ok(subDef?.parameters.properties.mode?.enum?.includes('browser'));
+      return { call: { name: 'sub_agent', args: { role: 'UI Tester', mode: 'browser', task: 'Check the web UI' } } };
+    }
+    if (mainStep === 2) return { call: { name: 'sub_agent_wait', args: {} } };
+    return { call: { name: 'finish', args: { summary: 'Done with active model.' } } };
+  };
+
+  const conv = await createRun({ approval: 'all' });
+  const res = await sendRun(conv.id, 'Kiểm tra giao diện trang web', 'medium', 'vision-sub');
+  assert.equal(res.status, 200);
+  assert.ok(subToolsSeen.includes('browser_open'));
+
+  // Explicit subagent request without browser keywords also works under manualOnly: true
+  mainSeen.length = 0;
+  let sawSubOnExplicitAsk = false;
+  onMain = (b) => {
+    sawSubOnExplicitAsk = !!b.tools?.some((x) => x.function.name === 'sub_agent');
+    return { call: { name: 'finish', args: { summary: 'Ok.' } } };
+  };
+  const conv2 = await createRun({ approval: 'all' });
+  const res2 = await sendRun(conv2.id, 'kêu subagent đọc thử file src/a.txt', 'medium', 'main-m');
+  assert.equal(res2.status, 200);
+  assert.equal(sawSubOnExplicitAsk, true);
+});
+
+test('mid-run /say asking for browser subagent splits the conversation into normal turns and upgrades toolset live', async () => {
+  mainSeen.length = 0;
+  await apiReq('PUT', '/settings/agent-models', {
+    plan: null,
+    planEffort: null,
+    sub: null,
+    more: [],
+    browser: null,
+  });
+
+  const { decide, awaitsDecision } = await import('../../src/tools/index.ts');
+  let mainStep = 0;
+  let part2HadBrowserAndSub = false;
+  let subRanBrowserMode = false;
+
+  onMain = (b) => {
+    if (b.tools?.some((t) => t.function.name === 'report')) {
+      subRanBrowserMode = !!b.tools?.some((x) => x.function.name === 'browser_open');
+      return { call: { name: 'report', args: { findings: 'PASS: browser subagent ran after mid-run split.' } } };
+    }
+    mainStep++;
+    if (mainStep === 1) {
+      // Initially no browser/subagent keywords -> neither tool should be attached yet
+      assert.equal(b.tools?.some((x) => x.function.name === 'browser_open'), false);
+      assert.equal(b.tools?.some((x) => x.function.name === 'sub_agent'), false);
+      return { content: 'Prepared mock data.', call: { name: 'ws_write', args: { path: 'src/mock.txt', content: 'ok' } } };
+    }
+    if (mainStep === 2) {
+      const subDef = b.tools?.find((x) => x.function.name === 'sub_agent')?.function as unknown as {
+        parameters: { properties: { mode?: { enum?: string[] } } };
+      };
+      part2HadBrowserAndSub =
+        !!b.tools?.some((x) => x.function.name === 'browser_open') &&
+        !!subDef?.parameters.properties.mode?.enum?.includes('browser');
+      return { call: { name: 'sub_agent', args: { role: 'UI Tester', mode: 'browser', task: 'Open http://localhost:5173' } } };
+    }
+    if (mainStep === 3) return { call: { name: 'sub_agent_wait', args: {} } };
+    return { call: { name: 'finish', args: { summary: 'Browser tested after split.' } } };
+  };
+
+  const conv = await createRun({ approval: 'ask' });
+  const running = sendRun(conv.id, 'Tạo dữ liệu giả để chạy thử');
+
+  let replyId = '';
+  for (let i = 0; i < 60 && !replyId; i++) {
+    await new Promise((r) => setTimeout(r, 25));
+    replyId = ((await apiReq('GET', `/conversations/${conv.id}`)).json.active as string) ?? '';
+  }
+  assert.ok(replyId);
+  for (let i = 0; i < 60 && !awaitsDecision(replyId); i++) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.equal(awaitsDecision(replyId), true);
+
+  // Send mid-run /say requesting a browser subagent before allowing ws_write
+  const sayRes = await apiReq('POST', `/messages/${replyId}/say`, { content: 'bro kêu subagent test giao diện trên browser di' });
+  assert.equal(sayRes.status, 200);
+  decide(`${replyId}/c1_0`, 'allow');
+
+  const res = await running;
+  assert.equal(res.status, 200);
+  assert.match(res.text, /event: split/);
+  assert.equal(part2HadBrowserAndSub, true);
+  assert.equal(subRanBrowserMode, true);
+
+  const view = await apiReq('GET', `/conversations/${conv.id}`);
+  const msgs = view.json.messages as { role: string; content: string; stats?: { finishReason?: string }; steps?: { calls: { name: string }[] }[] }[];
+  assert.equal(msgs.length, 4);
+  assert.equal(msgs[0].role, 'user');
+  assert.equal(msgs[0].content, 'Tạo dữ liệu giả để chạy thử');
+  assert.equal(msgs[1].role, 'assistant');
+  assert.equal(msgs[1].content, 'Prepared mock data.');
+  assert.equal(msgs[1].stats?.finishReason, undefined);
+  assert.equal(msgs[2].role, 'user');
+  assert.equal(msgs[2].content, 'bro kêu subagent test giao diện trên browser di');
+  assert.equal(msgs[3].role, 'assistant');
+  assert.equal(msgs[3].content, 'Browser tested after split.');
+  assert.equal(msgs[3].stats?.finishReason, 'stop');
+});
+
+test('browser subagent falls back to active execution model (not subTarget) when browser model is unset', async (t) => {
+  mainSeen.length = 0;
+  planSeen.length = 0;
+  await apiReq('PUT', '/settings/agent-models', {
+    plan: null,
+    planEffort: null,
+    sub: { providerId: 'p-plan', model: 'sub-m' },
+    more: [],
+    browser: null,
+  });
+  t.after(async () => {
+    await apiReq('PUT', '/settings/agent-models', { sub: null, browser: null });
+  });
+
+  let browserSubModelSeen = '';
+  let readSubModelSeen = '';
+  let mainStep = 0;
+  onPlan = (b) => {
+    if (b.tools?.some((x) => x.function.name === 'report')) {
+      readSubModelSeen = b.model;
+      return { call: { name: 'report', args: { findings: 'PASS: read subagent used subTarget.' } } };
+    }
+    return { call: { name: 'finish', args: { summary: 'unexpected' } } };
+  };
+  onMain = (b) => {
+    if (b.tools?.some((x) => x.function.name === 'report')) {
+      browserSubModelSeen = b.model;
+      return { call: { name: 'report', args: { findings: 'PASS: browser subagent used execution model.' } } };
+    }
+    mainStep++;
+    if (mainStep === 1) {
+      return {
+        calls: [
+          { name: 'sub_agent', args: { role: 'Reader', mode: 'read', task: 'Read src/a.txt' } },
+          { name: 'sub_agent', args: { role: 'UI Tester', mode: 'browser', task: 'Check the web UI' } },
+        ],
+      };
+    }
+    if (mainStep === 2) return { call: { name: 'sub_agent_wait', args: {} } };
+    return { call: { name: 'finish', args: { summary: 'Checked both.' } } };
+  };
+
+  const conv = await createRun({ approval: 'all' });
+  const res = await sendRun(conv.id, 'Use subagent to read src/a.txt and test the web UI in browser', 'medium', 'main-m');
+  assert.equal(res.status, 200);
+  assert.equal(readSubModelSeen, 'sub-m');
+  assert.equal(browserSubModelSeen, 'main-m');
+  assert.equal(planSeen.some((b) => b.tools?.some((x) => x.function.name === 'browser_open')), false);
+
+  const view = await apiReq('GET', `/conversations/${conv.id}`);
+  const calls = (view.json.messages as { role: string; steps?: { calls: { name: string; sub?: { mode?: string; model?: string } }[] }[] }[])
+    .at(-1)!
+    .steps?.flatMap((r) => r.calls) ?? [];
+  const browserCall = calls.find((c) => c.name === 'sub_agent' && c.sub?.mode === 'browser');
+  assert.equal(browserCall?.sub?.model, 'main-m');
+});

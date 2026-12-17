@@ -180,7 +180,10 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
   const busy = !!streaming || !!data.active;
   const calls = replies.flatMap((r) => r.calls);
   const browserSteps = useBrowserSteps(conversationId, data);
-  const browsing = !!streaming && streaming.rounds.some((r) => r.calls.some(hasBrowserCall)); // the agent or a browser subagent uses it now
+  const browsing =
+    !!streaming &&
+    (streaming.rounds.some((r) => r.calls.some(hasBrowserCall)) ||
+      data.messages.some((m) => m.id !== streaming.id && m.role === 'assistant' && m.steps?.some((r) => r.calls.some((c) => c.name === 'sub_agent' && c.sub?.mode === 'browser' && c.status === 'running')))); // the agent or a browser subagent uses it now
 
   // the checklist as its latest todo_write left it (tool-label.ts todoOf: old calls' {text, done} too)
   const items = (latestTodo(calls) ?? []).map((i) => ({ text: i.text, done: i.status === 'completed', now: i.status === 'in_progress', waiting: i.status === 'waiting', cancelled: i.status === 'cancelled', note: i.note }));

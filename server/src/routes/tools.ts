@@ -5,6 +5,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { all, get, run, tx } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
+import { getJob } from '../core/jobs.ts';
 import { decide } from '../tools/index.ts';
 import { disconnect, finishAuth, getServer, listServers, offTools, status, type McpRow } from '../tools/mcp.ts';
 import { academicEmail, academicKeys, engineName, engineStatus, saveAcademic, saveSearchConfig, SearchConfig, searchCandidates, searchConfig, searchKinds } from '../tools/search.ts';
@@ -365,7 +366,10 @@ tools.delete('/skills', (req, res) => {
 // ---------- approvals ----------
 tools.post('/tool-calls/decide', (req, res) => {
   const { messageId, callId, decision, note } = z.object({ messageId: z.string(), callId: z.string(), decision: z.enum(['allow', 'always', 'deny']), note: z.string().max(4000).default('') }).parse(req.body);
-  if (!decide(`${messageId}/${callId}`, decision, note)) throw new HttpError(404, 'This tool call is no longer awaiting approval');
+  const ok =
+    decide(`${messageId}/${callId}`, decision, note) ||
+    [...(getJob(messageId)?.messageIds ?? [])].some((id) => id !== messageId && decide(`${id}/${callId}`, decision, note));
+  if (!ok) throw new HttpError(404, 'This tool call is no longer awaiting approval');
   res.json({ ok: true });
 });
 

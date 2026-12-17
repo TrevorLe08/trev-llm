@@ -313,13 +313,6 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
                   <Spinner kind="reply" className="h-4 w-6" />
                 </span>
               )}
-              {/* said with Ctrl+Enter, not read yet: shown at once; it moves into the steps when the run reads it */}
-              {live?.pending?.map((text, i) => (
-                <div key={i} className="ml-auto w-fit max-w-[85%] rounded-xl bg-primary/10 px-3 py-1.5 text-sm whitespace-pre-wrap" title="The agent reads it before its next step">
-                  <span className="text-xs text-muted-foreground">You, while it works · not read yet: </span>
-                  {text}
-                </div>
-              ))}
               {live?.phase && live.phase.key !== 'sub_wait' && (
                 <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground" role="status">
                   <Spinner kind="think" className="size-3.5 shrink-0" />

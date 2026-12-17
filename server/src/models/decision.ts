@@ -5,8 +5,10 @@ import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage, type Use } from '../core/usage.ts';
 import { assertMayUse, mayUseHelper } from '../chat/privacy.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
-import { type Custom, ModelChoice, asSaved, choiceProvider, resolveChoice } from './endpoint.ts';
+import { type Custom, ModelChoice, asSaved, choiceProvider, geminiModels, resolveChoice } from './endpoint.ts';
+import { googleBase } from './gemini.ts';
 import { listModels, type Effort } from './providers.ts';
+import { vendorOf } from './vendors.ts';
 
 // The decision model (Models page, Decision tab): a "System One" model such as TypeSafe's Jev, asked at a router's
 // /systemone endpoint (9Router: POST {base}/systemone). It writes no text: it answers typed questions about a state
@@ -30,10 +32,15 @@ const DECIDES = /jev|systemone|system-one|decision/i;
 const KNOWN: Partial<Record<Custom['api'], string[]>> = {
   systemone: ['jev-latest', 'jev-1.14.0', 'jev-1.13.0', 'typesafe/jev-1.13'],
   'openai-decisions': ['typesafe-ai/jev'],
-  'google-decisions': ['gemini-decision-1'],
+  'google-decisions': ['gemini-decision-1', 'gemini-decision-2'],
 };
 export async function decisionModels(p: ProviderRow, c?: DecisionChoice) {
   const api = c?.custom?.api;
+  const isGoogle = api === 'google-decisions' || (!api && (p.kind === 'gemini' || vendorOf(p) === 'gemini'));
+  if (isGoogle) {
+    const listed = await geminiModels(p, 'decision').catch(() => [] as string[]);
+    return [...new Set([...listed, ...(KNOWN['google-decisions'] ?? [])])];
+  }
   if (api && api !== 'openai' && api !== 'ollama-decide') return KNOWN[api] ?? [];
   const ids = (await listModels(p)).filter((m) => m.type !== 'embedding').map((m) => m.id);
   const named = ids.filter((id) => DECIDES.test(id));
@@ -118,8 +125,9 @@ export async function ask(c: DecisionChoice, state: string, questions: Record<st
   }
   const api = resolveChoice(c).custom?.api;
   // a Google provider (not a sub provider) asks Google's Decisions API, which lives under v1beta
-  const google = !api && p.kind === 'gemini';
-  const r = decisionRequest(google ? 'google-decisions' : api, google ? `${p.base_url.replace(/\/+$/, '')}/v1beta` : p.base_url, p.api_key, c.model, state, questions);
+  const google = !api && (p.kind === 'gemini' || vendorOf(p) === 'gemini');
+  const googleRoot = googleBase(p.base_url) || 'https://generativelanguage.googleapis.com';
+  const r = decisionRequest(google ? 'google-decisions' : api, google ? `${googleRoot}/v1beta` : p.base_url, p.api_key, c.model, state, questions);
   const res = await fetch(r.url, { ...r.init, signal });
   const body = (await res.json().catch(() => ({}))) as Reply;
   if (!res.ok) throw new Error((typeof body.error === 'string' ? body.error : body.error?.message) ?? body.message ?? `HTTP ${res.status}`);

@@ -124,7 +124,13 @@ export function ChatPage() {
   const artifactFull = useStore((s) => s.artifactFull) && inTrev && showParams;
   const paneFull = browserFull || artifactFull;
   const trevFixedSplit = inTrev && panelWide && showParams;
-  const browsing = useStore((s) => !!s.streaming && s.streaming.conversationId === conversationId && s.streaming.rounds.some((r) => r.calls.some(hasBrowserCall)));
+  const browsing = useStore(
+    (s) =>
+      !!s.streaming &&
+      s.streaming.conversationId === conversationId &&
+      (s.streaming.rounds.some((r) => r.calls.some(hasBrowserCall)) ||
+        !!data?.messages.some((m) => m.id !== s.streaming?.id && m.role === 'assistant' && m.steps?.some((r) => r.calls.some((c) => c.name === 'sub_agent' && c.sub?.mode === 'browser' && c.status === 'running')))),
+  );
   const showBrowser = (at: string | null) => setParams((p) => (at ? p.set('browser', at) : p.delete('browser'), p), { replace: true });
   useEffect(() => {
     if (browserShown && !showParams) toggleParams();

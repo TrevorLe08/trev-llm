@@ -504,6 +504,7 @@ export function subAgentTool(o: {
   toolset: () => Toolset;
   round: SubRound;
   model: () => string;
+  mainModel?: () => string;
   context: () => number | undefined;
   note: (label: string) => void;
   allowWrite?: boolean;
@@ -572,7 +573,7 @@ export function subAgentTool(o: {
       ? ` Subagents run on ${o.modelName}: when the user asks that model (by its name) to do something, give it to a subagent.`
       : '';
   const browserNote = o.allowBrowser
-    ? ` Use mode "browser" by default for testing or inspecting web pages, UIs, or games (runs on ${o.browserModelName ? o.browserModelName : 'the browser/vision model'}, streams live to the Browser view, and returns a concise report with screenshots).`
+    ? ` Use mode "browser" by default for testing or inspecting web pages, UIs, or games (runs on ${o.browserModelName ? o.browserModelName : 'the main execution model'}, streams live to the Browser view, and returns a concise report with screenshots).`
     : '';
   // with several models to pick from, the default-model lines would contradict choosing one
   const byModel = (s: string) => (o.choices?.length ? s.replace(/ By default omit `model` \([^)]*\); only pass `model` if the user explicitly asked for another model\./, '') : s);
@@ -617,7 +618,7 @@ export function subAgentTool(o: {
           update?.({
             sub: {
               id,
-              model: before?.target?.model ?? (requestedModel || (browserMode && o.browserModelName ? o.browserModelName : o.model())),
+              model: before?.target?.model ?? (requestedModel || (browserMode ? (o.browserModelName ?? o.mainModel?.() ?? o.model()) : o.model())),
               ...(mode !== 'read' ? { mode } : {}),
               steps: [],
               usage: { prompt: 0, cached: 0, out: 0, usd: 0 },

@@ -964,8 +964,20 @@ test('a message sent while a run works goes in before its next step, and stays i
   assert.deepEqual(seen.map((s) => s.model), ['big', 'small', 'big', 'small']); // mid-run message returns control to the planner
   // what to do with it: a stop ends the work, a new task replaces it, more is added to it
   assert.match(MIDRUN, /^The user says, while you work\. If it tells you to stop.*stop now: no more changes or commands.*call finish.*drop the task.*do both.*take it into account from now on:$/);
-  const steps = (await lastReply(conv.id)).steps;
-  assert.deepEqual(steps[2].said, ['Call it y.txt instead']);
+  const convView = await (await fetch(`${base}/conversations/${conv.id}`)).json() as {
+    messages: { role: string; content: string; stats?: { finishReason?: string }; steps?: { calls: { name: string; status: string }[]; said?: string[] }[] }[];
+  };
+  assert.equal(convView.messages.length, 4);
+  assert.equal(convView.messages[0].role, 'user');
+  assert.equal(convView.messages[0].content, 'Write x.txt');
+  assert.equal(convView.messages[1].role, 'assistant');
+  assert.equal(convView.messages[1].stats?.finishReason, undefined);
+  assert.equal(convView.messages[1].steps?.at(-1)?.calls[0]?.status, 'denied');
+  assert.equal(convView.messages[2].role, 'user');
+  assert.equal(convView.messages[2].content, 'Call it y.txt instead');
+  assert.equal(convView.messages[3].role, 'assistant');
+  assert.equal(convView.messages[3].content, 'Wrote y.txt.');
+  assert.equal(convView.messages[3].stats?.finishReason, 'stop');
   assert.equal((await post(`/messages/${replyId}/say`, { content: 'late' })).status, 409); // the run has ended
   // the next message sends it again, in its place
   seen.length = 0;
@@ -1013,7 +1025,7 @@ test('dual-phase execution stays on chat model across 12+ steps and returns to p
   };
   await ask(conv.id, 'List the folder');
   const models = seen.map((b) => b.model);
-  assert.match(String(seen[16].messages.at(-1)?.content), /^Not finished: /); // the first finish was sent back
+  assert.match(String(seen[16].messages.findLast((m) => m.role === 'tool')?.content), /^Not finished: /); // the first finish was sent back
   assert.deepEqual(models.slice(0, 2), ['big', 'big']); // plan phase
   assert.deepEqual(models.slice(2, 17), Array(15).fill('small')); // continuous execute phase (no PLAN_EVERY interruption)
   assert.equal(models[17], 'big'); // returned to planner via enter_plan_mode

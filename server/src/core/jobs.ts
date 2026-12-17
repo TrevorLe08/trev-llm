@@ -7,6 +7,7 @@ export const MAX_EVENT_BYTES = 4 * 1024 * 1024;
 
 export interface Job {
   id: string; // assistant message id
+  messageIds: Set<string>; // all assistant message ids belonging to this run across mid-run splits
   conversationId: string;
   ac: AbortController;
   events: string[];
@@ -19,9 +20,22 @@ export interface Job {
 const jobs = new Map<string, Job>();
 
 export function startJob(id: string, conversationId: string): Job {
-  const job: Job = { id, conversationId, ac: new AbortController(), events: [], eventBytes: 0, viewers: new Set(), inbox: [], inboxListeners: new Set() };
+  const job: Job = { id, messageIds: new Set([id]), conversationId, ac: new AbortController(), events: [], eventBytes: 0, viewers: new Set(), inbox: [], inboxListeners: new Set() };
   jobs.set(id, job);
   return job;
+}
+
+export function rekeyJob(job: Job, newId: string, replayEvents: Array<{ event: string; data: unknown }>) {
+  job.id = newId;
+  job.messageIds.add(newId);
+  jobs.set(newId, job);
+  job.events = [];
+  job.eventBytes = 0;
+  for (const { event, data } of replayEvents) {
+    const e = `id: ${Date.now()}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    job.events.push(e);
+    job.eventBytes += e.length;
+  }
 }
 
 export function addInbox(job: Job, text: string) {
@@ -30,8 +44,8 @@ export function addInbox(job: Job, text: string) {
 }
 
 export const getJob = (id: string) => jobs.get(id);
-export const activeJob = (conversationId: string) => [...jobs.values()].find((j) => j.conversationId === conversationId);
-export const listJobs = () => [...jobs.values()];
+export const activeJob = (conversationId: string) => [...new Set(jobs.values())].find((j) => j.conversationId === conversationId);
+export const listJobs = () => [...new Set(jobs.values())];
 
 function safeWrite(job: Job, r: Response, chunk: string): boolean {
   if (r.writableEnded || r.destroyed) {
@@ -77,7 +91,7 @@ export function emit(job: Job, event: string, data: unknown) {
 
 // Unregisters first, so the final `done` view no longer reports this job as active.
 export function endJob(job: Job, done: () => unknown) {
-  jobs.delete(job.id);
+  for (const id of job.messageIds) jobs.delete(id);
   try {
     emit(job, 'done', done());
   } finally {

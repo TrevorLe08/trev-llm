@@ -59,7 +59,7 @@ const API_NOTES: Partial<Record<Custom['api'], string>> = {
     'POST {address}/systemone with state and questions: TypeSafe (api.typesafe.ai/v1), OpenRouter (openrouter.ai/api/v1), 9Router (localhost:20128/v1), Vercel (ai-gateway.vercel.sh/typesafe/v1), DigitalOcean (inference.do-ai.run/v1). An address ending in /systemone or /decisions is used as it is.',
   'ollama-decide': 'Decision models pulled into Ollama on this computer (no key), or ollama.com/v1 with a key. Nothing leaves this computer with a local address.',
   'openai-decisions': 'POST {address}/decisions with input and a list of questions: Vercel AI Gateway (ai-gateway.vercel.sh/v1) or OpenAI.',
-  'google-decisions': "Google's own decision model (gemini-decision-1), with a key from Google AI Studio.",
+  'google-decisions': "Google's own decision models (gemini-decision-1, gemini-decision-2), with a key from Google AI Studio.",
 };
 
 const isLocal = (u: string) => {
