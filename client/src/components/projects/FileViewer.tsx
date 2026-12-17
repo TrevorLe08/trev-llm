@@ -27,6 +27,7 @@ import DeckEditor from '@/components/projects/DeckEditor.tsx';
 import SheetGrid from '@/components/projects/SheetGrid.tsx';
 import { isRichDeckPath } from '@/lib/rich-deck.ts';
 import { parseSheets } from '@/lib/sheet.ts';
+import { downloadUrl } from '@/lib/download.ts';
 
 type ProjectFile = ProjectView['files'][number];
 
@@ -44,10 +45,7 @@ export async function askRunnable(e: MouseEvent<HTMLAnchorElement>, name: string
     confirm: 'Download',
   });
   if (ok === null) return;
-  const link = document.createElement('a');
-  link.href = href;
-  link.download = '';
-  link.click();
+  void downloadUrl(href, name);
 }
 
 // A fence longer than any run of backticks inside, so the file shows as one code block whatever it holds.
@@ -593,14 +591,14 @@ export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSli
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
                       <DropdownMenuItem asChild>
-                        <a href={`/api/projects/${projectId}/files/${shown}/download`} download onClick={(e) => file.ai && askRunnable(e, file.path, 'Read it below before running it')}>
+                        <a href={`/api/projects/${projectId}/files/${shown}/download`} download={file.path.split('/').pop() || 'file'} onClick={(e) => file.ai && askRunnable(e, file.path, 'Read it below before running it')}>
                           <Download /> Download original
                         </a>
                       </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       {file.exports.map((f) => (
                         <DropdownMenuItem key={f} asChild>
-                          <a href={`/api/projects/${projectId}/files/${shown}/export/${f}`} download>
+                          <a href={`/api/projects/${projectId}/files/${shown}/export/${f}`} download={`${(file.path.split('/').pop() || 'file').replace(/\.[^.]+$/, '')}.${f}`}>
                             {EXPORT_LABEL[f] ?? f}
                           </a>
                         </DropdownMenuItem>
@@ -609,7 +607,7 @@ export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSli
                   </DropdownMenu>
                 ) : (
                   <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" asChild>
-                    <a href={`/api/projects/${projectId}/files/${shown}/download`} download onClick={(e) => file.ai && askRunnable(e, file.path, 'Read it below before running it')}>
+                    <a href={`/api/projects/${projectId}/files/${shown}/download`} download={file.path.split('/').pop() || 'file'} onClick={(e) => file.ai && askRunnable(e, file.path, 'Read it below before running it')}>
                       <Download /> Download
                     </a>
                   </Button>
@@ -665,7 +663,7 @@ export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSli
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" asChild>
-          <a href={`/api/projects/${projectId}/files/${shown}/download`} download onClick={(e) => file.ai && askRunnable(e, file.path, 'Read it below before running it')}>
+          <a href={`/api/projects/${projectId}/files/${shown}/download`} download={file.path.split('/').pop() || 'file'} onClick={(e) => file.ai && askRunnable(e, file.path, 'Read it below before running it')}>
             <Download /> Download
           </a>
         </Button>
@@ -694,7 +692,7 @@ export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSli
             <DropdownMenuContent align="start">
               {file.exports.map((f) => (
                 <DropdownMenuItem key={f} asChild>
-                  <a href={`/api/projects/${projectId}/files/${shown}/export/${f}`} download>
+                  <a href={`/api/projects/${projectId}/files/${shown}/export/${f}`} download={`${(file.path.split('/').pop() || 'file').replace(/\.[^.]+$/, '')}.${f}`}>
                     {EXPORT_LABEL[f] ?? f}
                   </a>
                 </DropdownMenuItem>

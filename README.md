@@ -97,14 +97,13 @@ Trev LLM started from a simple personal need: having a local-first **Chat & Note
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; an optional animated banana cat mascot pet on the chat bar; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides and an in-app **Changelog** modal (`v1.2.3`+) in Vietnamese and English |
 
-## What's new in 1.9.1
+## What's new in 1.9.2
 
-- **Hot-upgraded `browser` subagent & execution-model fallback:** UI/browser tasks and mid-run **Ctrl + Enter** browser requests always expose `sub_agent` (no longer suppressed by implicit-subagent gating or `Manual pick only`), and `mode: "browser"` falls back directly to the active **execution model** when no dedicated **Browser** model is pinned under **Models → Agent**.
-- **Mid-run **Ctrl + Enter** splits cleanly into a new chat turn:** sending a **Ctrl + Enter** message while an agent run is working finalizes the prior work as an upper turn and starts a normal user bubble + new response turn below, preserving cumulative run cost/token stats and cross-turn approvals.
-- **Gemini Decision 1 & 2 + dynamic Google discovery:** recognizes both `gemini-decision-1` and `gemini-decision-2` for Google (`Gemini` and **Google Decisions**), normalizes `/v1beta/decisions` base URLs, and dynamically lists newly released decision models from Google's `models.list()`.
-- **Resilient Windows child-process cleanup:** adds a Kernel32 snapshot fallback when `taskkill /T /F` fails under restricted-token environments so stopped background servers and test harnesses release child processes and temp folders cleanly.
+- **Snappier browser cursor & fixed Save screenshot:** replaced multi-step `glide()` sleeps with a time-bounded WAAPI glide (`100–320 ms`), shortened network settle/scroll/typing delays so browser clicks finish around ~1s, hardened `still()` / `cssShot()`, and allowed `blob:` URLs in Tauri's `own(url)` so **Save screenshot** works reliably.
+- **Native Save As dialog for all downloads:** added `pick_save_path` and `.on_download` hooks across Tauri webviews plus `showSaveFilePicker` support and suggested filenames across FileViewer, CreatedFiles, Podcast, Video, and Skill downloads so every download prompts for your target folder instead of saving silently to Downloads.
+- **Preserved draft answers, cleaner `sub_agent` cards & monorepo checks:** keeps rejected plain-text final answers across check continuations and Stop, improves `sub_agent` card wrapping, and strips workspace flags (`pnpm --filter ... build`, `vite build`, `oxlint`) in `isProjectCheck`.
 
-*(1.9.0 brought real source visuals with vision auto-crop in Slides & Video, 1-slide Video & Infographic Revise with Portrait/Landscape/Square aspects, BibTeX/APA 7th export, `.deck.html` resize handles & snap guides, dedicated `browser` subagent, independent Planning effort, Cost by role, in-app Changelog modal, and 3-minute model-list caching.)*
+*(1.9.1 brought always-on `browser` subagent with execution-model fallback, mid-run Ctrl + Enter chat-turn splitting, `gemini-decision-1`/`2` + dynamic Google discovery, and Kernel32 Windows child-process cleanup.)*
 
 ## Built with
 

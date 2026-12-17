@@ -4243,8 +4243,9 @@ dependencies = [
 
 [[package]]
 name = "trev-llm"
-version = "1.9.1"
+version = "1.9.2"
 dependencies = [
+ "rfd",
  "serde",
  "serde_json",
  "tauri",

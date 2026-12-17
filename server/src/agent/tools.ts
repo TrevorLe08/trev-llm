@@ -237,9 +237,34 @@ export function isCheck(command: string) {
 // isCheck's looser rule. `scripts`: package.json script names that are checks; `names`: the commands, to suggest.
 const CHECK_SCRIPT = /^(?:test|tests|build|typecheck|type-check|types|tsc|check|lint|verify|ci)(?::[\w:-]+)?$/i;
 const CHECK_TOOL =
-  /^(?:tsc|vue-tsc|vitest|jest|mocha|ava|playwright\s+test|eslint|biome\s+(?:check|ci|lint)|pytest|py\.test|mypy|pyright|ruff\s+check|tox|nox|(?:python3?|py)(?:\.exe)?\s+-m\s+(?:pytest|unittest|mypy)|(?:node|tsx|bun|deno)(?:\.exe)?\s+(?:--test|test|check)|cargo\s+(?:test|build|check|clippy)|go\s+(?:test|build|vet)|dotnet\s+(?:build|test)|(?:\.[\\/])?(?:mvnw?|gradlew?)(?:\.cmd|\.bat)?\s+.*\b(?:test|build|verify|package|check)|make\s+(?:test|check|build))(?:\s|$)/i;
-const RUNNER = /^(?:npx|pnpx|bunx|(?:npm|pnpm|yarn)\s+exec)(?:\.cmd)?\s+(?:-\S+\s+)*/i; // npx tsc → tsc
+  /^(?:tsc|vue-tsc|svelte-check|vitest|jest|mocha|ava|playwright\s+test|eslint|oxlint|biome\s+(?:check|ci|lint)|vite\s+build|next\s+build|pytest|py\.test|mypy|pyright|ruff\s+check|tox|nox|(?:python3?|py)(?:\.exe)?\s+-m\s+(?:pytest|unittest|mypy)|(?:node|tsx|bun|deno)(?:\.exe)?\s+(?:--test|test|check)|cargo\s+(?:test|build|check|clippy)|go\s+(?:test|build|vet)|dotnet\s+(?:build|test)|(?:\.[\\/])?(?:mvnw?|gradlew?)(?:\.cmd|\.bat)?\s+.*\b(?:test|build|verify|package|check)|make\s+(?:test|check|build))(?:\s|$)/i;
+const RUNNER = /^(?:npx|pnpx|bunx|bun\s+(?:x|exec)|(?:npm|pnpm|yarn)\s+exec|(?:pnpm|yarn)\s+dlx)(?:\.cmd)?\s+(?:-\S+\s+)*/i; // npx tsc → tsc
+const LOCAL_BIN = /^(?:\.[\\/])?node_modules[\\/]\.bin[\\/]/i;
 const SCRIPT_RUN = /^(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?\s+(?:run(?:-script)?\s+)?([\w:.-]+)/i;
+const PM_HEAD = /^((?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?)\s+([\s\S]+)$/i;
+const PM_FLAGS: Record<string, { value: RegExp; bool: RegExp }> = {
+  pnpm: { value: /^(?:--filter|-F|--dir|-C)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)\s+/i, bool: /^(?:--recursive|-r|--workspace-root|-w|--silent|-s|--if-present|--stream|--parallel)\s+/i },
+  npm: { value: /^(?:--prefix|-C|--workspace|-w)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)\s+/i, bool: /^(?:--workspaces|-ws|--silent|-s|--if-present)\s+/i },
+  yarn: { value: /^(?:--cwd(?:=|\s+)|workspace\s+)(?:"[^"]*"|'[^']*'|\S+)\s+/i, bool: /^(?:--silent|-s)\s+/i },
+  bun: { value: /^(?:--cwd|--filter)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)\s+/i, bool: /^(?:--silent|-s|--elide-lines)\s+/i },
+};
+
+// Strips leading env assignments and monorepo workspace/directory flags so `pnpm --filter client build` matches `build`.
+function stripPmFlags(s: string): string {
+  const clean = s.replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S+)\s+)+/, '');
+  const m = PM_HEAD.exec(clean);
+  if (!m) return clean;
+  const pm = m[1].toLowerCase().replace(/\.(?:cmd|exe)$/, '');
+  const rules = PM_FLAGS[pm];
+  if (!rules) return clean;
+  let rest = m[2];
+  while (true) {
+    const next = rest.replace(rules.value, '').replace(rules.bool, '');
+    if (next === rest) break;
+    rest = next;
+  }
+  return `${m[1]} ${rest}`;
+}
 export function projectChecks(dirs: string[]) {
   const scripts = new Set<string>();
   const names: string[] = [];
@@ -279,10 +304,11 @@ export function projectChecks(dirs: string[]) {
 // Whether `command` runs one of the project's checks: a check script of its package.json, or a test, build or type
 // tool (tsc, pytest, cargo test…) however it is started.
 export function isProjectCheck(command: string, scripts: Set<string>) {
-  return checkParts(command).some((s) => {
+  return checkParts(command).some((raw) => {
+    const s = stripPmFlags(raw);
     const script = SCRIPT_RUN.exec(s)?.[1];
     if (script && scripts.has(script === 't' ? 'test' : script)) return true;
-    return CHECK_TOOL.test(s.replace(RUNNER, ''));
+    return CHECK_TOOL.test(s.replace(RUNNER, '').replace(LOCAL_BIN, ''));
   });
 }
 // A background command that ended, as readBackground's first line says it: its exit code and the command it ran.

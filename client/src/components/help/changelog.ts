@@ -16,9 +16,63 @@ export interface ChangelogRelease {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = '1.9.1';
+export const APP_VERSION = '1.9.2';
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    "version": "1.9.2",
+    "date": "2026-12-17",
+    "summary": {
+      "vi": "Tăng tốc chuột & click trong Browser, sửa Save screenshot không lưu được trên desktop, hộp thoại chọn đường dẫn lưu cho mọi nút tải file, giữ trọn câu trả lời khi agent chạy kiểm tra tiếp, và nhận diện lệnh kiểm tra monorepo.",
+      "en": "Faster browser cursor glide & click settle, fixed desktop Save screenshot, native Save As path picker for all app downloads, preserved draft answers across check continuations, and monorepo project-check detection."
+    },
+    "items": [
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Chuột Browser di chuyển & click nhanh hơn",
+          "en": "Snappier browser cursor glide & click settle"
+        },
+        "text": {
+          "vi": "chuyển `glide()` sang hiệu ứng WAAPI giới hạn thời gian (`100–320 ms`, tối đa 4–8 bước `mouse.move`), rút gọn thời gian chờ ổn định mạng (`SETTLE_MS` xuống `1500 ms`, `idleTime` xuống `200 ms`) cùng nhịp gõ/cuộn để thao tác click hoàn tất quanh ~1 giây thay vì lê thê.",
+          "en": "replaced step-by-step sleeps in `glide()` with a time-bounded WAAPI transition (`100–320 ms`, 4–8 `mouse.move` steps) and tightened `SETTLE_MS` (`1500 ms`), `idleTime` (`200 ms`), typing, and scroll timings so browser clicks complete in ~1s."
+        }
+      },
+      {
+        "tag": "fixed",
+        "title": {
+          "vi": "Sửa lỗi Save screenshot & lỗi chặn tải `blob:` trên desktop",
+          "en": "Fixed browser Save screenshot & `blob:` downloads in desktop app"
+        },
+        "text": {
+          "vi": "cho phép `own(url)` trong Tauri nhận cả URL `blob:` nội bộ (trước đó `on_navigation` chặn nhầm khiến nút **Save screenshot** và các lượt tải từ Blob không lưu được), thêm chống trùng & fallback frame cho `still()`, và hiển thị thông báo kết quả khi lưu ảnh chụp.",
+          "en": "unwrapped `blob:` URLs inside `own(url)` in Tauri so WebView2 no longer cancels internal Blob downloads (fixing **Save screenshot** and client exports), added request coalescing, timeout, and frame fallback to `still()`, and added save feedback in `BrowserView`."
+        }
+      },
+      {
+        "tag": "new",
+        "title": {
+          "vi": "Hỏi đường dẫn lưu file cho mọi nút tải trong app",
+          "en": "Save As path prompt for all app file downloads"
+        },
+        "text": {
+          "vi": "thêm command `pick_save_path` và hook `.on_download` trên mọi webview Tauri (ghi nhớ thư mục lưu gần nhất), kết hợp `downloadBlob` / `downloadUrl` / bộ chặn `<a download>` và `showSaveFilePicker` trên trình duyệt cùng tên file gợi ý rõ ràng ở FileViewer, CreatedFiles, Podcast, Video và Skill.",
+          "en": "added `pick_save_path` and `.on_download` hooks across all Tauri webviews (remembering the last folder), paired with `downloadBlob`, `downloadUrl`, an `<a download>` interceptor using `showSaveFilePicker` in supported browsers, and explicit suggested filenames across FileViewer, CreatedFiles, Podcast, Video, and Skill downloads."
+        }
+      },
+      {
+        "tag": "fixed",
+        "title": {
+          "vi": "Giữ nguyên câu trả lời nháp & cải thiện thẻ `sub_agent` + check monorepo",
+          "en": "Preserve rejected draft answers, `sub_agent` card wrapping & monorepo checks"
+        },
+        "text": {
+          "vi": "lưu giữ nội dung câu trả lời nháp khi agent bị nhắc chạy kiểm tra tiếp hoặc bị bấm Stop giữa chừng, chỉnh layout thẻ `sub_agent` xuống dòng gọn gàng hơn, và mở rộng `isProjectCheck` để nhận diện cờ workspace/filter (`pnpm --filter ... build`, `vite build`, `oxlint`, `svelte-check`).",
+          "en": "preserved rejected plain-text final answers across check continuations, `finish`, and mid-run Stop; improved wrapping and model badges in `sub_agent` cards; and added monorepo flag stripping (`pnpm --filter ... build`, `vite build`, `oxlint`, `svelte-check`) to `isProjectCheck`."
+        }
+      }
+    ]
+  },
   {
     "version": "1.9.1",
     "date": "2026-12-17",

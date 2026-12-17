@@ -41,7 +41,7 @@ function LiveWorkBlock({ seg, lastRoundIdx, active }: { seg: Extract<LiveSegment
     });
 
   if (seg.calls.length === 0) {
-    return <div className="flex w-full flex-col gap-1.5 rounded-xl border bg-card px-4 py-3 text-sm">{renderItems()}</div>;
+    return <div className="flex w-full min-w-0 flex-col gap-1.5 rounded-xl border bg-card px-4 py-3 text-sm">{renderItems()}</div>;
   }
 
   const waiting = seg.calls.some((c) => c.status === 'running' && (c.sub?.steps?.some((s) => s.status === 'pending') ?? false)) || seg.calls.some((c) => c.status === 'pending');
@@ -69,7 +69,7 @@ function LiveWorkBlock({ seg, lastRoundIdx, active }: { seg: Extract<LiveSegment
         </button>
         {!open && shot && <ShotThumb id={shot} alt="The last screenshot of these steps" />}
       </div>
-      {open && <div className="mt-1 flex flex-col gap-1.5 rounded-xl border bg-card px-4 py-3">{renderItems()}</div>}
+      {open && <div className="mt-1 flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card px-4 py-3">{renderItems()}</div>}
     </div>
   );
 }
@@ -166,7 +166,7 @@ export default function StepsGroup({ rounds, live, perRound, onBack, back }: { r
       </div>
       {open && (
         // the steps as one card, blurred over a background picture like the other cards (index.css)
-        <div className="mt-1 flex flex-col gap-1 rounded-xl border bg-card px-4 py-3">
+        <div className="mt-1 flex min-w-0 flex-col gap-1 rounded-xl border bg-card px-4 py-3">
           {shownRounds.map((r, i) => (
             <div key={i} className="flex flex-col gap-2">
               {r.said?.map((t, n) => (

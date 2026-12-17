@@ -14,7 +14,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::webview::{NewWindowFeatures, NewWindowResponse};
+use tauri::webview::{DownloadEvent, NewWindowFeatures, NewWindowResponse};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, Url, WebviewBuilder, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -37,6 +37,12 @@ struct Server {
 #[derive(Default)]
 struct AgentBrowser {
     port: Mutex<Option<u16>>,
+}
+
+#[derive(Default)]
+struct Downloads {
+    pending: Mutex<Option<(Instant, PathBuf)>>,
+    last_dir: Mutex<Option<PathBuf>>,
 }
 
 fn fail<E: std::fmt::Display>(e: E) -> String {
@@ -227,11 +233,12 @@ fn agent_webview(app: &AppHandle, label: &str, port: u16) -> Result<(), String> 
     let window = app.get_window("main").ok_or("The window is gone")?;
     // which tab it is, in its first address, for the server to find its page among them (a script run as pages load
     // does not run on this first blank one)
-    let handle = app.clone();
+    let (handle, dl) = (app.clone(), app.clone());
     let browser = WebviewBuilder::new(label, WebviewUrl::External(Url::parse(&format!("about:blank#{label}")).map_err(fail)?))
         .data_directory(home(app)?.join("agent-browser"))
         .additional_browser_args(&format!("--remote-debugging-port={port}"))
-        .on_new_window(move |_url, features| popup(&handle, features));
+        .on_new_window(move |_url, features| popup(&handle, features))
+        .on_download(move |_wv, event| handle_download(&dl, event));
     window.add_child(browser, LogicalPosition::new(AWAY, AWAY), LogicalSize::new(800.0, 600.0)).map_err(fail)?;
     Ok(())
 }
@@ -244,7 +251,7 @@ fn agent_webview(app: &AppHandle, label: &str, port: u16) -> Result<(), String> 
 fn popup(app: &AppHandle, features: NewWindowFeatures) -> NewWindowResponse<Wry> {
     static MADE: AtomicUsize = AtomicUsize::new(0);
     let label = format!("{POPUP}{}", MADE.fetch_add(1, Ordering::SeqCst) + 1);
-    let handle = app.clone();
+    let (handle, dl) = (app.clone(), app.clone());
     let Ok(blank) = Url::parse("about:blank") else { return NewWindowResponse::Deny };
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(blank))
         .title("Trev LLM · page")
@@ -254,7 +261,8 @@ fn popup(app: &AppHandle, features: NewWindowFeatures) -> NewWindowResponse<Wry>
         .on_document_title_changed(|w, title| {
             let _ = w.set_title(&format!("{title} · Trev LLM"));
         })
-        .on_new_window(move |_url, features| popup(&handle, features));
+        .on_new_window(move |_url, features| popup(&handle, features))
+        .on_download(move |_wv, event| handle_download(&dl, event));
     if let Some(main) = app.get_webview_window("main") {
         // above the app's window, minimized with it
         let Ok(owned) = builder.parent(&main) else { return NewWindowResponse::Deny };
@@ -332,6 +340,114 @@ fn browser_focus_app(app: AppHandle) -> Result<(), String> {
     app.get_webview("main").ok_or("The window is gone")?.set_focus().map_err(fail)
 }
 
+fn sanitize_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => ' ',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "download".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn valid_ext(name: &str) -> Option<String> {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| !e.is_empty() && e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn pick_save_path(app: AppHandle, name: String) -> Result<Option<String>, String> {
+    let clean = sanitize_filename(&name);
+    let mut dialog = app.dialog().file();
+    if let Some(main) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&main);
+    }
+    dialog = dialog.set_file_name(&clean);
+    if let Some(ext) = valid_ext(&clean) {
+        dialog = dialog.add_filter(ext.to_ascii_uppercase(), &[ext.as_str()]).add_filter("All files", &["*"]);
+    }
+    let start_dir = app
+        .state::<Downloads>()
+        .last_dir
+        .lock()
+        .unwrap()
+        .clone()
+        .or_else(|| app.path().download_dir().ok());
+    if let Some(dir) = start_dir {
+        dialog = dialog.set_directory(dir);
+    }
+    let picked = dialog.blocking_save_file().and_then(|p| p.into_path().ok());
+    let state = app.state::<Downloads>();
+    if let Some(ref path) = picked {
+        if let Some(parent) = path.parent() {
+            *state.last_dir.lock().unwrap() = Some(parent.to_path_buf());
+        }
+        *state.pending.lock().unwrap() = Some((Instant::now(), path.clone()));
+        Ok(Some(path.display().to_string()))
+    } else {
+        *state.pending.lock().unwrap() = None;
+        Ok(None)
+    }
+}
+
+fn handle_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
+    match event {
+        DownloadEvent::Requested { destination, .. } => {
+            let state = app.state::<Downloads>();
+            if let Some((at, picked)) = state.pending.lock().unwrap().take() {
+                if at.elapsed() < Duration::from_secs(30) {
+                    *destination = picked;
+                    return true;
+                }
+            }
+            let default_name = destination
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(sanitize_filename)
+                .unwrap_or_else(|| "download".to_string());
+            let default_dir = state
+                .last_dir
+                .lock()
+                .unwrap()
+                .clone()
+                .or_else(|| destination.parent().map(Path::to_path_buf))
+                .or_else(|| app.path().download_dir().ok());
+            let picked = std::thread::spawn(move || {
+                let mut dialog = rfd::FileDialog::new().set_file_name(&default_name);
+                if let Some(ext) = valid_ext(&default_name) {
+                    dialog = dialog.add_filter(ext.to_ascii_uppercase(), &[ext.as_str()]).add_filter("All files", &["*"]);
+                }
+                if let Some(dir) = default_dir {
+                    dialog = dialog.set_directory(dir);
+                }
+                dialog.save_file()
+            })
+            .join()
+            .ok()
+            .flatten();
+            if let Some(path) = picked {
+                if let Some(parent) = path.parent() {
+                    *state.last_dir.lock().unwrap() = Some(parent.to_path_buf());
+                }
+                *destination = path;
+                true
+            } else {
+                false
+            }
+        }
+        _ => true,
+    }
+}
+
 // The server and what it started (llama.cpp's routers), so no model stays in the GPU's memory.
 fn stop_server(app: &AppHandle) {
     let server = app.state::<Server>();
@@ -350,6 +466,11 @@ fn stop_server(app: &AppHandle) {
 
 // Pages of the app stay in the window; any other address it goes to opens in the default browser.
 fn own(url: &Url) -> bool {
+    if url.scheme() == "blob" {
+        if let Ok(inner) = Url::parse(url.path()) {
+            return own(&inner);
+        }
+    }
     matches!(url.scheme(), "tauri" | "asset") || matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "tauri.localhost"))
 }
 
@@ -372,9 +493,10 @@ fn main() {
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .manage(Server::default())
         .manage(AgentBrowser::default())
-        .invoke_handler(tauri::generate_handler![first_run, choose, start, browser_start, browser_new, browser_close, browser_place, browser_focus_app])
+        .manage(Downloads::default())
+        .invoke_handler(tauri::generate_handler![first_run, choose, start, browser_start, browser_new, browser_close, browser_place, browser_focus_app, pick_save_path])
         .setup(|app| {
-            let (nav, popup) = (app.handle().clone(), app.handle().clone());
+            let (nav, popup, dl) = (app.handle().clone(), app.handle().clone(), app.handle().clone());
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Trev LLM")
                 .inner_size(1360.0, 880.0)
@@ -398,6 +520,7 @@ fn main() {
                     }
                     tauri::webview::NewWindowResponse::Deny
                 })
+                .on_download(move |_wv, event| handle_download(&dl, event))
                 .build()?;
             Ok(())
         })

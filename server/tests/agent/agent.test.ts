@@ -1340,10 +1340,49 @@ test("the Files tab finds a text in the folder's files, line by line", async () 
 });
 
 test("a project's own checks: a check script or a test, build or type tool, however it is started", () => {
-  const scripts = new Set(['test', 'build']);
-  for (const c of ['npm test', 'npm t', 'cd client && npm run build', 'npx tsc --noEmit -p .', 'npx tsx --test "tests/**/*.test.ts"', 'python -m pytest -q', 'pytest tests/test_a.py', 'cargo test', 'go vet ./...', 'dotnet build', 'yarn build'])
+  const scripts = new Set(['test', 'build', 'typecheck', 'lint']);
+  for (const c of [
+    'npm test',
+    'npm t',
+    'cd client && npm run build',
+    'npx tsc --noEmit -p .',
+    'npx tsx --test "tests/**/*.test.ts"',
+    'python -m pytest -q',
+    'pytest tests/test_a.py',
+    'cargo test',
+    'go vet ./...',
+    'dotnet build',
+    'yarn build',
+    'pnpm --filter client typecheck',
+    'pnpm --filter @app/client run build',
+    'pnpm -F client build',
+    'pnpm -C client run test',
+    'pnpm --dir client lint',
+    'pnpm -r build',
+    'pnpm -w test',
+    'pnpm --filter client exec tsc --noEmit',
+    'npm --prefix client run build',
+    'npm -w client test',
+    'yarn --cwd client build',
+    'yarn workspace client test',
+    'bun --cwd client run build',
+    'CI=true pnpm test',
+    'npx vite build',
+  ])
     assert.equal(isProjectCheck(c, scripts), true, c);
-  for (const c of ['node app.js', 'npm run start', 'npm install', 'python main.py', 'curl http://localhost:3000', 'npm test | tail -5', 'npm test; git status', 'git status'])
+  for (const c of [
+    'node app.js',
+    'npm run start',
+    'npm install',
+    'python main.py',
+    'curl http://localhost:3000',
+    'npm test | tail -5',
+    'npm test; git status',
+    'git status',
+    'pnpm --filter client start',
+    'pnpm -C client install',
+    'pnpm --filter client build | tail -5',
+  ])
     assert.equal(isProjectCheck(c, scripts), false, c);
 });
 
@@ -1610,4 +1649,102 @@ test('background command started in a subfolder is reachable from workspace root
   assert.match(out, /sub-ok/);
   const stopped = await stopBackground(work, id);
   assert.match(stopped, /Stopped|already ended/);
+});
+
+test('cloud agent preserves a rejected plain-text final answer across check continuation, full replacement, and Stop', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'trev-draft-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node test.js' } }));
+  writeFileSync(path.join(dir, 'test.js'), 'process.exit(0)');
+  run('INSERT INTO providers (id, name, kind, base_url, api_key, location) VALUES (?, ?, ?, ?, ?, ?)', 'cloud-draft', 'Cloud Draft', 'openai', `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1`, '', 'cloud');
+  t.after(() => run("DELETE FROM providers WHERE id = 'cloud-draft'"));
+
+  const longAnswer = 'Đã cập nhật xong phần xử lý chính, sửa lỗi kiểm tra đầu vào và cập nhật giao diện hiển thị kết quả chi tiết cho người dùng ở các màn hình liên quan.';
+  const shortFollowUp = 'Đã chạy xong kiểm tra, pass hết.';
+  const fullReplacement = `${longAnswer} `.repeat(3).trim();
+
+  // 1. Rejected plain-text answer followed by check command + short confirmation preserves both
+  {
+    const conv = await newRun({ agentDir: dir, agent: { approval: 'all', notes: true } });
+    let phase = 0;
+    reply = (b) => {
+      const last = String(b.messages.at(-1)?.content ?? '');
+      if (phase === 0) {
+        phase = 1;
+        return { call: { name: 'ws_write', args: { path: 'app.js', content: 'console.log(1);' } } };
+      }
+      if (phase === 1) {
+        phase = 2;
+        return { content: longAnswer };
+      }
+      if (phase === 2) {
+        assert.match(last, /Not finished:/);
+        phase = 3;
+        return { call: { name: 'run_command', args: { command: 'npm test' } } };
+      }
+      return { content: shortFollowUp };
+    };
+    await post(`/conversations/${conv.id}/messages`, { providerId: 'cloud-draft', model: 'small', content: 'update app' });
+    const answer = await lastReply(conv.id);
+    assert.equal(answer.stats.finishReason, 'stop');
+    assert.equal(answer.content, `${longAnswer}\n\n${shortFollowUp}`);
+    assert.equal(answer.steps.at(-1).content, `${longAnswer}\n\n${shortFollowUp}`);
+  }
+
+  // 2. Rejected plain-text answer followed by check command + full replacement is not duplicated
+  {
+    const conv = await newRun({ agentDir: dir, agent: { approval: 'all', notes: true } });
+    let phase = 0;
+    reply = () => {
+      if (phase === 0) {
+        phase = 1;
+        return { call: { name: 'ws_write', args: { path: 'app2.js', content: 'console.log(2);' } } };
+      }
+      if (phase === 1) {
+        phase = 2;
+        return { content: longAnswer };
+      }
+      if (phase === 2) {
+        phase = 3;
+        return { call: { name: 'run_command', args: { command: 'npm test' } } };
+      }
+      return { content: fullReplacement };
+    };
+    await post(`/conversations/${conv.id}/messages`, { providerId: 'cloud-draft', model: 'small', content: 'update app2' });
+    const answer = await lastReply(conv.id);
+    assert.equal(answer.stats.finishReason, 'stop');
+    assert.equal(answer.content, fullReplacement);
+    assert.equal(answer.steps.at(-1).content, fullReplacement);
+  }
+
+  // 3. Stopping during the follow-up approval still saves the rejected answer as the final text-only round
+  {
+    const conv = await newRun({ agentDir: dir, agent: { approval: 'edits', notes: true } });
+    let phase = 0;
+    reply = () => {
+      if (phase === 0) {
+        phase = 1;
+        return { call: { name: 'ws_write', args: { path: 'app3.js', content: 'console.log(3);' } } };
+      }
+      if (phase === 1) {
+        phase = 2;
+        return { content: longAnswer };
+      }
+      return { call: { name: 'run_command', args: { command: 'npm test' } } };
+    };
+    const running = post(`/conversations/${conv.id}/messages`, { providerId: 'cloud-draft', model: 'small', content: 'update app3' });
+    let replyId = '';
+    for (let i = 0; i < 50 && !replyId; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      replyId = (await (await fetch(`${base}/conversations/${conv.id}`)).json()).active ?? '';
+    }
+    await untilAsked(replyId);
+    await post(`/messages/${replyId}/stop`, {});
+    await running;
+    const answer = await lastReply(conv.id);
+    assert.equal(answer.stats.finishReason, 'stopped');
+    assert.equal(answer.content, longAnswer);
+    assert.equal(answer.steps.at(-1).calls.length, 0);
+    assert.equal(answer.steps.at(-1).content, longAnswer);
+  }
 });

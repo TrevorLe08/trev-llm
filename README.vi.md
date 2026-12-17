@@ -96,14 +96,13 @@ Trev LLM ban đầu ra đời từ một nhu cầu học tập cá nhân khá đ
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; kèm bé mèo chuối động tuỳ chọn ngồi trên thanh chat; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình và modal **Changelog** (`v1.2.3`+) bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới ở 1.9.1
+## Có gì mới ở 1.9.2
 
-- **Luôn bật subagent `browser` & fallback đúng execution model:** mọi tác vụ mở/kiểm tra trình duyệt (kể cả khi gửi xen giữa lượt bằng **Ctrl + Enter** hay khi bật `Manual pick only`) luôn được cấp tool `sub_agent` ngay lập tức; khi chưa ghim model riêng ở **Models → Agent → Browser**, `mode: "browser"` fallback thẳng về **model thực thi (execution model)** đang chạy thay vì tự chuyển qua **Subagents**.
-- **Nhắn chen ngang **Ctrl + Enter** tách thành lượt chat mới:** gửi **Ctrl + Enter** lúc agent đang làm sẽ khoá gọn phần làm việc phía trên thành một lượt trả lời hoàn chỉnh và mở ngay bong bóng chat của bạn cùng phản hồi mới bên dưới (như chat bình thường), vẫn giữ nguyên tổng token/USD và thẻ duyệt tool giữa các lượt.
-- **Nhận diện `gemini-decision-1`/`2` & tự phát hiện model Decision Google mới:** hỗ trợ sẵn `gemini-decision-1` và `gemini-decision-2` cho provider Google (`Gemini` và **Google Decisions**), chuẩn hoá URL `/v1beta/decisions`, và tự truy vấn `models.list()` của Google để cập nhật khi có model Decision mới.
-- **Dọn cây tiến trình con Windows ổn định hơn:** bổ sung fallback bằng Kernel32 snapshot khi `taskkill /T /F` lỗi quyền ở môi trường token hạn chế, tránh sót tiến trình con hay khoá thư mục tạm.
+- **Chuột Browser nhanh hơn & sửa Save screenshot:** thay `glide()` bằng chuyển động WAAPI giới hạn thời gian (`100–320 ms`), rút gọn thời gian chờ ổn định mạng/cuộn/gõ để thao tác click hoàn tất quanh ~1 giây; đồng thời sửa `own(url)` trong Tauri cho phép `blob:` URL và thêm fallback cho `still()` giúp **Save screenshot** hoạt động ổn định.
+- **Hộp thoại chọn đường dẫn lưu cho mọi nút tải file:** thêm `pick_save_path` và `.on_download` trên mọi webview Tauri kèm hỗ trợ `showSaveFilePicker` trên trình duyệt và tên file gợi ý đầy đủ (FileViewer, CreatedFiles, Podcast, Video, Skill) thay vì tải thẳng vào thư mục Downloads mặc định.
+- **Giữ trọn câu trả lời nháp, thẻ `sub_agent` gọn hơn & check monorepo:** bảo toàn nội dung câu trả lời nháp khi agent chạy kiểm tra tiếp hoặc bấm Stop, sửa xuống dòng thẻ `sub_agent`, và nhận diện cờ workspace/filter (`pnpm --filter ... build`, `vite build`, `oxlint`) trong `isProjectCheck`.
 
-*(Ở bản 1.9.0 trước đó: nhúng & tự crop sơ đồ PDF thật vào Slide/Video, Revise cho Video & Infographic kèm tỉ lệ Ngang/Vuông, xuất BibTeX/APA 7th, tay nắm & gióng căn hàng `.deck.html`, subagent `browser` live, tách Planning effort, Cost by role, modal Changelog và cache danh sách model 3 phút.)*
+*(Ở bản 1.9.1 trước đó: luôn bật subagent `browser` & fallback đúng execution model, tách lượt chat khi nhắn chen ngang Ctrl + Enter, nhận diện `gemini-decision-1`/`2` + tự phát hiện model Decision Google mới, và dọn cây tiến trình con Windows ổn định hơn.)*
 
 ## Công nghệ
 

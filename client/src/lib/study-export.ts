@@ -1,5 +1,7 @@
 import type { Cited, StudioPoint, StudioQuestion, StudioSection } from '@/types.ts';
 import { parseUi, type Block, type MindNode } from '@/components/ui-intelligent/parse.ts';
+import { downloadBlob } from '@/lib/download.ts';
+export { downloadBlob } from '@/lib/download.ts';
 import { noteLocked } from '@/api/client.ts';
 
 // What a Studio output becomes as a file. Plain text builders; the download itself is in components/notebooks/StudyViews.tsx.
@@ -95,17 +97,7 @@ export async function downloadOffice(name: string, markdown: string) {
     noteLocked(res.status, data); // the app lock shows the lock screen, as api() does
     throw new Error(data.error ?? `Error ${res.status}`);
   }
-  downloadBlob(name, await res.blob());
-}
-
-// Saves a file made in the page. Its object URL is let go a minute later: revoked at once, a slow browser may not have
-// read it yet and save nothing.
-export function downloadBlob(name: string, blob: Blob) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name.replace(/[\\/:*?"<>|]+/g, ' ').trim();
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  await downloadBlob(name, await res.blob());
 }
 
 // A quiz answer: the option picked (single, as saved before types came), the options ticked (multi), the piece put in

@@ -270,7 +270,7 @@ function Player({
             <Captions />
           </Button>
           <Button asChild variant="ghost" size="icon" className={BAR}>
-            <a href={`${src}?download`} download aria-label="Download MP4" title="Download MP4">
+            <a href={`${src}?download`} download={`${(deck.title || 'video').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'video'}.mp4`} aria-label="Download MP4" title="Download MP4">
               <Download />
             </a>
           </Button>

@@ -107,6 +107,7 @@ const NUDGE = 'You called no tool. If what you just wrote is your answer, call f
 // Text written since the last tool call that is at least this long, and twice the summary or more, is the answer itself
 // (Gemini 4 wrote a lecture as text, then finished with "I explained chapter 2": the lecture folded into the steps).
 const ANSWER_TEXT = 400;
+const DRAFT_ANSWER_TEXT = 120;
 // An agent run's answer citing what its nb_ tools read (agent/notebooks.ts): kept as a notebook chat's, so its [n] open
 // the passage. None when it cites nothing, so an answer that did not use the notebooks gets no "cites none" warning.
 function agentCites(content: string, cites: Cite[]) {
@@ -1225,6 +1226,44 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let stopPhase = () => {};
     let failing = s.model; // the model the latest request went to (an agent's planModel, else `model`): an error is its
     let failingProvider = provider;
+    let draftAnswerIdx = -1;
+    const preserveDraft = (finalText: string, mode: 'replace-last' | 'finish-add' | 'save-fallback') => {
+      const idx = draftAnswerIdx;
+      draftAnswerIdx = -1;
+      if (idx < 0 || idx >= rounds.length) return false;
+      const draft = rounds[idx]?.content.trim() ?? '';
+      if (draft.length < DRAFT_ANSWER_TEXT) return false;
+      if (mode === 'replace-last') {
+        if (idx === rounds.length - 1) return false;
+        rounds[idx].content = '';
+        if (finalText.length * 2 <= draft.length) {
+          rounds.at(-1)!.content = finalText ? `${draft}\n\n${finalText}` : draft;
+        }
+        return true;
+      }
+      if (mode === 'finish-add') {
+        if (idx >= rounds.length - 1) return false;
+        rounds[idx].content = '';
+        const trimmed = finalText.trim();
+        if (trimmed.length * 2 <= draft.length) {
+          add(trimmed ? `${draft}\n\n${trimmed}` : draft, '');
+          return true;
+        }
+        return false;
+      }
+      const last = rounds.at(-1)!;
+      if (last.calls.length > 0) {
+        rounds[idx].content = '';
+        rounds.push({ content: draft, calls: [] });
+      } else if (idx !== rounds.length - 1) {
+        rounds[idx].content = '';
+        const tailText = last.content.trim();
+        if (!tailText || tailText.length * 2 <= draft.length) {
+          last.content = tailText ? `${draft}\n\n${tailText}` : draft;
+        }
+      }
+      return true;
+    };
 
     for (let attempt = 1; ; attempt++) {
       try {
@@ -1283,6 +1322,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         replanCount = 0;
         let lastStepKey = '';
         let nudges = 0; // agent rounds in a row without a tool call
+        draftAnswerIdx = -1;
         let summarizedAt = -Infinity; // the step at which a long agent run was last replaced by its summary
         let todoNudgedAt = 0; // rounds when the agent was last reminded of its checklist
         let warnedEffort = false;
@@ -1373,6 +1413,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           latestUserText = userText;
           const hasOutput = rounds.some((r) => r.content || r.reasoning || r.calls.length);
           if (hasOutput) {
+            preserveDraft('', 'save-fallback');
             if (rounds.some((r) => r.calls.length)) {
               const tail = rounds.at(-1)!;
               if (!tail.calls.length && !tail.content.trim()) {
@@ -1411,6 +1452,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             await snapshot(conv.id, dirs, assistantId).catch(() => undefined);
           }
           rounds = [{ content: '', calls: [] }];
+          draftAnswerIdx = -1;
           reasoning = '';
           ttft = undefined;
           t0 = Date.now();
@@ -1671,6 +1713,11 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               const finishEntry = toolset?.entries.get('finish');
               const gate = finishEntry ? await finishEntry.run({ summary: said }, ac.signal) : { ok: true, text: said };
               if (!gate.ok) {
+                const trimmedSaid = said.trim();
+                const prevDraftLen = draftAnswerIdx >= 0 ? (rounds[draftAnswerIdx]?.content.trim().length ?? 0) : 0;
+                if (trimmedSaid.length >= DRAFT_ANSWER_TEXT && (draftAnswerIdx < 0 || trimmedSaid.length >= prevDraftLen / 2)) {
+                  draftAnswerIdx = rounds.length - 1;
+                }
                 apiMessages.push(
                   { role: 'assistant' as const, content: said, ...thoughtOf(rounds.at(-1)!, thoughts && stepProvider.id === provider.id) },
                   { role: 'user', content: reminder(gate.text) },
@@ -1681,6 +1728,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               }
               const extra = gate.text.startsWith(said) ? gate.text.slice(said.length) : '';
               if (extra) add(extra, '');
+              preserveDraft(rounds.at(-1)!.content.trim(), 'replace-last');
               finish = 'stop';
               break;
             } else if (nudges < MAX_NUDGES) {
@@ -1897,9 +1945,16 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             const from = rounds.findLastIndex((r) => r !== round && r.calls.some((c) => !ENDS_RUN.includes(c.name))) + 1;
             const wrote = rounds.slice(from, -1).map((r) => r.content.trim()).filter(Boolean).join('\n\n');
             if (done.name === 'finish' && wrote.length >= ANSWER_TEXT && summary.length * 2 <= wrote.length) {
+              if (draftAnswerIdx >= 0 && draftAnswerIdx < from) rounds[draftAnswerIdx].content = '';
+              draftAnswerIdx = -1;
               for (const r of rounds.slice(from, -1)) r.content = ''; // said once, as the answer
               add(`${wrote}\n\n${summary}`, '');
-            } else add(summary, '');
+            } else if (done.name === 'finish') {
+              if (!preserveDraft(summary, 'finish-add')) add(summary, '');
+            } else {
+              draftAnswerIdx = -1;
+              add(summary, '');
+            }
             finish = done.name === 'ask_user' ? 'ask' : done.name === 'command_wait' ? 'wait' : 'stop';
             if (finish === 'wait') parked = JSON.parse(done.args || '{}');
             break;
@@ -1956,6 +2011,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       if (c.status === 'pending' || c.status === 'running') Object.assign(c, { status: 'error', result: NOT_RUN });
       for (const s of c.sub?.steps ?? []) if (s.status === 'pending' || s.status === 'running') Object.assign(s, { status: 'error', result: NOT_RUN });
     }
+    preserveDraft('', 'save-fallback');
     const content = contentOf();
     const steps = stepsOf();
     if (!error && !ac.signal.aborted && cut === 'dropped' && !content && !reasoning && !steps) error = `${provider.name} closed the connection before sending an answer.`;

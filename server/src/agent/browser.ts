@@ -24,7 +24,7 @@ const MAX_TEXT = 4000; // characters of the page's text in one result
 const MAX_CHANGED = 40; // lines that changed, said as such; more and the page's text is given whole
 const MAX_ITEMS = 150; // things to click listed in one result
 const IDLE_MS = 5 * 60_000; // an unused browser is closed
-const SETTLE_MS = 5000; // the longest a click waits for the page to finish loading
+const SETTLE_MS = 1500; // the longest a click waits for the page to finish loading
 const MAX_HOLD_MS = 5000;
 const MAX_PROBLEMS = 200;
 // A key as the model writes it, as the browser names it: "space" is " ", "ctrl" Control, a letter is lower case (a page
@@ -333,7 +333,7 @@ const showCursor = (s: Session) => {
       // a game gone full screen covers the top layer too: the pointer goes back over it
       document.addEventListener('fullscreenchange', () => { for (const e of document.querySelectorAll<HTMLElement>('agent-cursor, agent-shield')) if (e.matches(':popover-open')) (e.hidePopover(), e.showPopover()); });
       // moved by glide, not by mousemove: the page gets those once a frame, so the pointer drawn would come late
-      c.firstElementChild!.animate([{ opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1.15 }, { scale: 1 }], { duration: 320, easing: 'ease-out' });
+      c.firstElementChild!.animate([{ opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1.15 }, { scale: 1 }], { duration: 180, easing: 'ease-out' });
     }, ...s.cursor, CURSOR)
     .catch(() => undefined);
 };
@@ -385,25 +385,66 @@ const press = (s: Session) =>
     .evaluate(() => {
       const c = document.querySelector('agent-cursor');
       if (!c) return;
-      c.firstElementChild!.animate([{ scale: 1 }, { scale: 0.78 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
+      c.firstElementChild!.animate([{ scale: 1 }, { scale: 0.78 }, { scale: 1 }], { duration: 160, easing: 'ease-out' });
       const ring = document.createElement('i');
       ring.style.cssText = 'position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px;border-radius:50%;border:2px solid #18181b;background:rgb(24 24 27 / .12);box-sizing:border-box';
       c.append(ring);
-      ring.animate([{ transform: 'scale(.2)', opacity: 0.9 }, { transform: 'scale(1.4)', opacity: 0 }], { duration: 520, easing: 'ease-out' }).onfinish = () => ring.remove();
+      ring.animate([{ transform: 'scale(.2)', opacity: 0.9 }, { transform: 'scale(1.4)', opacity: 0 }], { duration: 320, easing: 'ease-out' }).onfinish = () => ring.remove();
     })
     .catch(() => undefined);
-// The mouse to (x, y) as a hand moves it: in small steps that speed up then slow down, which the page sees as real moves (hover).
+// The mouse to (x, y) as a hand moves it: smooth WAAPI glide + bounded mouse.move steps for hover.
 async function glide(s: Session, x: number, y: number) {
   await showCursor(s);
   const [x0, y0] = s.cursor;
-  const n = Math.min(30, Math.max(6, Math.round(Math.hypot(x - x0, y - y0) / 20)));
+  const dist = Math.hypot(x - x0, y - y0);
+  if (dist < 2) {
+    await s.page.mouse.move(x, y);
+    await s.page
+      .evaluate((px, py) => {
+        const c = document.querySelector<HTMLElement>('agent-cursor');
+        if (!c) return;
+        for (const a of c.getAnimations()) a.cancel();
+        c.style.transform = `translate(${px}px,${py}px)`;
+      }, x, y)
+      .catch(() => undefined);
+    s.cursor = [x, y];
+    return;
+  }
+  const dur = Math.min(320, Math.max(100, Math.round(dist * 0.4)));
+  const n = Math.min(8, Math.max(4, Math.round(dist / 90)));
+  await s.page
+    .evaluate(
+      (x0, y0, x, y, dur) => {
+        const c = document.querySelector<HTMLElement>('agent-cursor');
+        if (!c) return;
+        for (const a of c.getAnimations()) a.cancel();
+        c.style.transform = `translate(${x}px,${y}px)`;
+        c.animate([{ transform: `translate(${x0}px,${y0}px)` }, { transform: `translate(${x}px,${y}px)` }], {
+          duration: dur,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        });
+      },
+      x0,
+      y0,
+      x,
+      y,
+      dur,
+    )
+    .catch(() => undefined);
+  const t0 = Date.now();
   for (let i = 1; i <= n; i++) {
     const t = i / n;
-    const e = t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2;
-    const [px, py] = [x0 + (x - x0) * e, y0 + (y - y0) * e];
+    const e = 1 - (1 - t) ** 3;
+    const [px, py] = i === n ? [x, y] : [x0 + (x - x0) * e, y0 + (y - y0) * e];
     await s.page.mouse.move(px, py);
-    await s.page.evaluate((px, py) => document.querySelector<HTMLElement>('agent-cursor')?.style.setProperty('transform', `translate(${px}px,${py}px)`), px, py).catch(() => undefined);
-    await sleep(16);
+    if (i < n) {
+      if (Date.now() - t0 >= dur) {
+        await s.page.mouse.move(x, y);
+        break;
+      }
+      const left = t0 + i * (dur / n) - Date.now();
+      if (left > 0) await sleep(left);
+    }
   }
   s.cursor = [x, y];
 }
@@ -451,9 +492,11 @@ const shield = (page: Page, off: boolean) =>
 // with scale 1/dpr redraws the page at that scale, which the desktop webview showed, so it shrank on every click.
 async function cssShot(page: Page, width: number, height: number, dpr: number) {
   const full = await page.screenshot({ type: 'jpeg', quality: 60 });
-  if (dpr <= 1) return full;
-  const canvas = createCanvas(width, height);
-  canvas.getContext('2d').drawImage(await loadImage(Buffer.from(full)), 0, 0, width, height);
+  const w = Math.round(width);
+  const h = Math.round(height);
+  if (dpr <= 1 || w <= 0 || h <= 0) return full;
+  const canvas = createCanvas(w, h);
+  canvas.getContext('2d').drawImage(await loadImage(Buffer.from(full)), 0, 0, w, h);
   return canvas.encode('jpeg', 60);
 }
 
@@ -604,13 +647,13 @@ async function adopt(s: Session, p: Page, opener: Page, key: string, dir: string
     return closeTab(s, tab, key);
   }
   await useTab(s, p, key);
-  await p.waitForNetworkIdle({ idleTime: 300, timeout: SETTLE_MS }).catch(() => undefined);
+  await p.waitForNetworkIdle({ idleTime: 200, timeout: SETTLE_MS }).catch(() => undefined);
   s.tabNote = `The page opened a new tab: you are on it now (browser_open with tab "list" shows the tabs; tab "close" closes it and goes back).`;
   const gone = () => {
     if (!s.tabs.includes(tab) || !s.browser.connected) return; // closed by the agent or the user: said there
     if (s.page === p) s.tabNote = `The tab ${p.url()} closed itself; you are back on the page before it.`;
     // the page it goes back to takes what the window sent it (a sign-in's postMessage), and what that loads
-    s.adopting = closeTab(s, tab, key).then(() => s.page.waitForNetworkIdle({ idleTime: 300, timeout: SETTLE_MS }).then(() => undefined, () => undefined));
+    s.adopting = closeTab(s, tab, key).then(() => s.page.waitForNetworkIdle({ idleTime: 200, timeout: SETTLE_MS }).then(() => undefined, () => undefined));
   };
   p.once('close', gone);
   // in the desktop app window.close() only takes the webview's frame away, its page stays: the app closes it (popup)
@@ -970,7 +1013,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
         const r = e.getBoundingClientRect();
         if (r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth) return;
         e.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-        return new Promise((ok) => (addEventListener('scrollend', ok, { once: true, capture: true }), setTimeout(ok, 1000)));
+        return new Promise((ok) => (addEventListener('scrollend', ok, { once: true, capture: true }), setTimeout(ok, 400)));
       })
       .catch(() => undefined);
     // where it is, for the pointer the user sees on the step's picture (as parts of the window, 0 to 1)
@@ -991,7 +1034,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
     return { x, y, pointer: [x / vp.width, y / vp.height] as [number, number] };
   };
   const now = async () => session(key, dir, false);
-  const settle = (s: Session) => s.page.waitForNetworkIdle({ idleTime: 300, timeout: SETTLE_MS }).catch(() => undefined);
+  const settle = (s: Session) => s.page.waitForNetworkIdle({ idleTime: 200, timeout: SETTLE_MS }).catch(() => undefined);
   const doClick = async (s0: Session, a: Record<string, unknown>) => {
     const p = await point(s0, a);
     if (p) {
@@ -1022,7 +1065,7 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
       await el.focus();
       // a field's old text is selected and removed; an editable block (no select()) is typed on to
       if (await el.evaluate((e) => 'select' in e && ((e as HTMLInputElement).select(), true))) await s.page.keyboard.press('Backspace');
-      await el.type(text, { delay: Math.min(50, 1500 / Math.max(1, text.length)) }); // as typed, for the user watching
+      await el.type(text, { delay: Math.min(25, 600 / Math.max(1, text.length)) }); // as typed, for the user watching
       if (a.enter === true || a.enter === 'true') {
         await el.press('Enter');
         entered = true;
@@ -1055,12 +1098,12 @@ export function browserTools(dir: string | string[] | null, approval: ApprovalSr
     const down = Number(a.down) || 600;
     await showCursor(s);
     // in small turns of the wheel, so it scrolls as a hand does
-    const turns = Math.max(1, Math.round(Math.abs(down) / 80));
+    const turns = Math.min(8, Math.max(1, Math.round(Math.abs(down) / 120)));
     for (let i = 0; i < turns; i++) {
       await s.page.mouse.wheel({ deltaY: down / turns });
-      await sleep(20);
+      await sleep(12);
     }
-    await sleep(300); // smooth scrolling
+    await sleep(150); // smooth scrolling
     return { did: `Scrolled ${down > 0 ? 'down' : 'up'} ${Math.abs(down)} px.`, pointer: undefined as [number, number] | undefined };
   };
   const ref = { type: 'number', description: 'Its [number] in the latest result' };
@@ -1480,9 +1523,32 @@ export const UserInput = z.discriminatedUnion('kind', [
 
 // The page as it looks now, for the view to show in the desktop webview's place while a menu or a dialog of the app
 // covers it (the webview is drawn over the app, so it is moved away meanwhile).
-export async function still(key: string) {
+const stillInFlight = new Map<string, Promise<Buffer | null>>();
+export async function still(key: string): Promise<Buffer | null> {
+  const existing = stillInFlight.get(key);
+  if (existing) return existing;
   const s = sessions.get(key);
-  return s?.browser.connected ? Buffer.from(await s.page.screenshot({ type: 'jpeg', quality: 85, optimizeForSpeed: true })) : null;
+  if (!s?.browser.connected) return null;
+  const p = (async () => {
+    const fresh = await Promise.race([
+      s.page
+        .screenshot({ type: 'jpeg', quality: 85, optimizeForSpeed: true })
+        .then((b) => Buffer.from(b))
+        .catch(() => null),
+      sleep(6000).then(() => null),
+    ]);
+    if (fresh) {
+      s.frame = fresh;
+      const tab = s.tabs.find((t) => t.page === s.page);
+      if (tab) tab.frame = fresh;
+      return fresh;
+    }
+    return s.frame ?? s.tabs.find((t) => t.page === s.page)?.frame ?? null;
+  })().finally(() => {
+    if (stillInFlight.get(key) === p) stillInFlight.delete(key);
+  });
+  stillInFlight.set(key, p);
+  return p;
 }
 
 // Where the page is, for the view's address bar; open false when no browser is.

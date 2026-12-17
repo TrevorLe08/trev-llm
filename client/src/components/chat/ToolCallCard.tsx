@@ -11,6 +11,7 @@ import { useSearchParams } from 'react-router';
 import { searchHits, toolParts } from '@/lib/tool-view.ts';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
+import { modelLabel } from '@/lib/model-name.ts';
 
 // Lines a change adds and removes, in green and red ("+14 −2"); nothing when both are 0.
 export const LineCounts = ({ add = 0, del = 0 }: { add?: number; del?: number }) =>
@@ -110,39 +111,67 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
     const subHasPending = steps.some((s) => s.status === 'pending');
     const expanded = subShown || (live && subHasPending);
     const openBrowser = () => setParams((p) => (p.set('browser', 'live'), p), { replace: true });
+    const metaItems = [
+      steps.length > 0 ? `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}` : null,
+      running && call.startedAt ? fmtDuration(now - call.startedAt) : !running && call.ms !== undefined ? fmtDuration(call.ms) : null,
+      failed ? (call.status === 'denied' ? 'denied' : 'failed') : null,
+    ].filter((x): x is string => x !== null);
     return (
-      <div className="w-full text-sm">
-        <div className="flex items-center gap-2">
+      <div className="w-full min-w-0 text-sm">
+        <div className="flex min-w-0 items-start gap-2">
           <button
             type="button"
-            className={cn('group/call flex min-w-0 max-w-full flex-1 cursor-pointer items-center gap-1.5 py-0.5 text-left text-muted-foreground transition-colors hover:text-foreground', failed && 'text-destructive/80 hover:text-destructive')}
+            className={cn(
+              'group/call flex min-w-0 flex-1 cursor-pointer flex-col gap-1 overflow-hidden py-0.5 text-left text-muted-foreground transition-colors hover:text-foreground',
+              failed && 'text-destructive/80 hover:text-destructive',
+            )}
             onClick={() => setSubOpen(!expanded)}
             aria-expanded={expanded}
             title={call.name}
           >
-            {running && <Spinner kind="helper" className="size-3.5 shrink-0" />}
-            <span className="shrink-0">{act.verb}</span>
-            {act.target && <span className={cn('min-w-0 truncate font-medium', !failed && 'text-foreground/85')}>{act.target}</span>}
-            {call.sub?.model && <span className="hidden shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] sm:inline">{call.sub.model}</span>}
-            {steps.length > 0 && <span className="shrink-0 text-xs tabular-nums">· {steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>}
-            {running && call.startedAt && <span className="shrink-0 text-xs tabular-nums">· {fmtDuration(now - call.startedAt)}</span>}
-            {!running && call.ms !== undefined && <span className="shrink-0 text-xs tabular-nums">· {fmtDuration(call.ms)}</span>}
-            {failed && <span className="shrink-0">· {call.status === 'denied' ? 'denied' : 'failed'}</span>}
-            <ChevronRight className={cn('size-3.5 shrink-0 transition-[transform,opacity] pointer-fine:opacity-0 pointer-fine:group-hover/call:opacity-100', expanded && 'rotate-90 pointer-fine:opacity-100')} />
+            <div className="flex w-full min-w-0 items-center gap-1.5">
+              {running && <Spinner kind="helper" className="size-3.5 shrink-0" />}
+              <span className="min-w-0 truncate" title={[act.verb, act.target].filter(Boolean).join(' ')}>
+                <span>{act.verb}</span>
+                {act.target && (
+                  <>
+                    {' '}
+                    <span className={cn('font-medium', !failed && 'text-foreground/85')}>{act.target}</span>
+                  </>
+                )}
+              </span>
+              <ChevronRight className={cn('size-3.5 shrink-0 transition-[transform,opacity] pointer-fine:opacity-0 pointer-fine:group-hover/call:opacity-100', expanded && 'rotate-90 pointer-fine:opacity-100')} />
+            </div>
+            {(call.sub?.model || metaItems.length > 0) && (
+              <div className="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+                {call.sub?.model && (
+                  <span className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground/80" title={call.sub.model}>
+                    {modelLabel(call.sub.model)}
+                  </span>
+                )}
+                {metaItems.map((item, idx) => (
+                  <span key={idx} className="shrink-0 tabular-nums">
+                    {call.sub?.model || idx > 0 ? `· ${item}` : item}
+                  </span>
+                ))}
+              </div>
+            )}
           </button>
-          <button
-            type="button"
-            onClick={openBrowser}
-            className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            title="Watch live in the Browser view"
-          >
-            <Globe className="size-3" />
-            <span>{running ? 'Watch live' : 'Browser'}</span>
-          </button>
-          {!expanded && latestShot && <ShotThumb id={latestShot} alt={`Screenshot of ${act.target || 'browser subagent'}`} />}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={openBrowser}
+              className="flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              title="Watch live in the Browser view"
+            >
+              <Globe className="size-3 shrink-0" />
+              <span>{running ? 'Watch live' : 'Browser'}</span>
+            </button>
+            {!expanded && latestShot && <ShotThumb id={latestShot} alt={`Screenshot of ${act.target || 'browser subagent'}`} />}
+          </div>
         </div>
         {expanded && (
-          <div className="mt-1 mb-2 space-y-1.5 rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
+          <div className="mt-1 mb-2 min-w-0 space-y-1.5 overflow-hidden rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
             {steps.length === 0 && running && <div className="text-xs text-muted-foreground">Starting browser check…</div>}
             {steps.map((s) => (
               <div key={s.id} className="space-y-1">
@@ -159,7 +188,7 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
 
   if (compactPlanHandoff) {
     return (
-      <div className="w-full text-sm">
+      <div className="w-full min-w-0 text-sm">
         <div className="flex items-center gap-1.5 py-0.5 text-muted-foreground" title={call.name}>
           <span className="shrink-0">{act.verb}</span>
           {running && (
@@ -174,10 +203,10 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
   }
 
   return (
-    <div className="w-full text-sm">
-      <div className="flex items-center gap-2">
+    <div className="w-full min-w-0 text-sm">
+      <div className="flex min-w-0 items-center gap-2">
         <button
-          className={cn('group/call flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 py-0.5 text-left text-muted-foreground transition-colors hover:text-foreground', failed && 'text-destructive/80 hover:text-destructive')}
+          className={cn('group/call flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 overflow-hidden py-0.5 text-left text-muted-foreground transition-colors hover:text-foreground', failed && 'text-destructive/80 hover:text-destructive')}
           onClick={() => setOpen(!open)}
           aria-expanded={shown}
           title={call.name}

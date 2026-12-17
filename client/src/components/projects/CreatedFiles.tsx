@@ -75,7 +75,7 @@ export function ReplyFiles({ files }: { files: Attachment[] }) {
               <ZoomImage src={`/api/uploads/${f.id}`} alt={f.name} className="max-h-64 max-w-xs rounded-lg border" />
             )}
             <figcaption>
-              <a href={`/api/uploads/${f.id}/download`} download className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" title={`Download ${f.name}`}>
+              <a href={`/api/uploads/${f.id}/download`} download={f.name} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground" title={`Download ${f.name}`}>
                 <Download className="size-3.5" /> {f.name}
               </a>
             </figcaption>
@@ -84,7 +84,7 @@ export function ReplyFiles({ files }: { files: Attachment[] }) {
           <a
             key={f.id}
             href={`/api/uploads/${f.id}/download`}
-            download
+            download={f.name}
             onClick={(e) => askRunnable(e, f.name, 'Open it in an editor and read it before running it')}
             className="rounded-lg transition-colors hover:bg-accent [&>div]:bg-transparent"
             title={`Download ${f.name}`}

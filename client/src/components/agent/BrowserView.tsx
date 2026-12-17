@@ -245,10 +245,15 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
   const bar = 'flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground';
   const pageUrl = live && /^https?:/.test(live.url) ? live.url : ''; // a page of the web or a local server, not a file
   const saveShot = async () => {
-    const res = await fetch(`/api/conversations/${conversationId}/browser/still?t=${Date.now()}`);
-    if (!res.ok) return void toast.error('No picture of the page to save');
-    const name = (live?.title || 'page').slice(0, 60);
-    downloadBlob(`${name} ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.jpg`, await res.blob());
+    try {
+      const res = await fetch(`/api/conversations/${conversationId}/browser/still?t=${Date.now()}`);
+      if (!res.ok) return void toast.error('No picture of the page to save');
+      const name = (live?.title || 'page').slice(0, 60);
+      const saved = await downloadBlob(`${name} ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.jpg`, await res.blob());
+      if (saved) toast.success('Screenshot saved');
+    } catch {
+      toast.error('Could not capture screenshot');
+    }
   };
   // Ctrl+Shift+\ expands the view and puts the chat back, as the browser pane of Claude's app
   useEffect(() => {

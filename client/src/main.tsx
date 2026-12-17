@@ -5,7 +5,10 @@ import { RouterProvider } from 'react-router/dom';
 import 'katex/dist/katex.min.css';
 import '@/index.css';
 import { queryClient } from '@/api/queries.ts';
+import { installDownloadInterceptor } from '@/lib/download.ts';
 import { router } from '@/router.tsx';
+
+installDownloadInterceptor();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

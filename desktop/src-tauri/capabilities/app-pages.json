@@ -17,6 +17,7 @@
     "allow-browser-close",
     "allow-browser-place",
     "allow-browser-focus-app",
+    "allow-pick-save-path",
     "notification:default"
   ]
 }

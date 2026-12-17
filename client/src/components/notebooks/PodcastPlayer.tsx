@@ -213,7 +213,7 @@ export default function PodcastPlayer({ base, title, p, version }: { base: strin
             </div>
             <div className="mt-auto flex flex-wrap gap-2 border-t pt-3">
               <Button variant="outline" size="sm" asChild>
-                <a href={`${base}/audio`} download>
+                <a href={`${base}/audio`} download={`${title.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'podcast'}.${p.audio || 'mp3'}`}>
                   <Download /> Audio ({p.audio})
                 </a>
               </Button>

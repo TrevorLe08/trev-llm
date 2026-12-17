@@ -129,7 +129,7 @@ export function SkillMenu({ skill, onDeleted, className }: { skill: Skill; onDel
             <Pencil /> Edit manually
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
-            <a href={`/api${base}/download`} download>
+            <a href={`/api${base}/download`} download={`${(skill.name || 'skill').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'skill'}.zip`}>
               <Download /> Download
             </a>
           </DropdownMenuItem>
