@@ -287,7 +287,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const skillsAhead = chosen.map((n) => `/${n} `).join('');
   // while the run works: Enter queues the message for after it, Ctrl+Enter (`now`) tells the run at once (or immediately while waiting on subagents)
   const submit = async (now = false) => {
-    if (subWaiting && files.length) return showError('Wait for running subagents to finish before sending file attachments.');
+    if (subWaiting && files.length) return showError('Wait for running background tasks to finish before sending file attachments.');
     if (runBusy && (text.trim() || chosen.length) && !files.length) {
       if (!(await confirmSecretSend(provider, text))) return;
       const body = skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text.trim()}` : text.trim());

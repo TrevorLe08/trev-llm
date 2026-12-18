@@ -12,7 +12,7 @@ import { EFFORTS, effectiveEffort, effortParams, getProvider, oneLower, listMode
 import { ThinkSplitter, isMisroutedProgressNote } from '../models/reasoning.ts';
 import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deniedText, isAlwaysAllowed, runTool, waitDecision, withEntries, type Entry, type Round, type ToolCall, type Toolset } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
-import { AUTO_COMPACT_RATIO, aboutUser, autoCompactRatio, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
+import { AUTO_COMPACT_RATIO, aboutUser, autoCompactRatio, countMessageImages, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
 import { videoTool } from './videos.ts';
@@ -25,7 +25,7 @@ import { checkPaidRequest, guardOf } from './paid-guard.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
 import { allMessages, attachmentsOf, collectConversationCommands, collectConversationHelpers, getConversation, insertUser, keepOnlySummary, loadAttachments, setLeaf, updateAgentHidden, view } from './store.ts';
 import { WAIT_LEAD, cancelWait, parkRun } from '../agent/waits.ts';
-import { jobsIn, readBackground } from '../agent/background.ts';
+import { jobsIn, readBackground, runningIn } from '../agent/background.ts';
 import { cutOff, streamRound, type StreamedRound } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
@@ -383,6 +383,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       ? (JSON.parse(lastReply.stats_json) as {
           promptTokens?: number;
           completionTokens?: number;
+          lastCompletionTokens?: number;
           context?: {
             system: number;
             userInstructions?: number;
@@ -414,8 +415,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         ctxParts.files +
         ctxParts.images
       : 0;
-    const lastUsed = lastStats ? (lastStats.promptTokens ?? promptSum) + (lastStats.completionTokens ?? 0) : undefined;
-    const lastChat = ctxParts ? ctxParts.chat + (lastStats?.completionTokens ?? 0) : undefined;
+    const lastOut = lastStats?.lastCompletionTokens ?? lastStats?.completionTokens ?? 0;
+    const lastUsed = lastStats ? (lastStats.promptTokens ?? promptSum) + lastOut : undefined;
+    const lastChat = ctxParts ? ctxParts.chat + lastOut : undefined;
     const old = toApiMessages(rest, '', false, !!conv.notebook_id); // earlier answers, without their steps
     const oldImages = old.reduce((n, m) => n + (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'image_url').length : 0), 0);
     const estHistory = estMessages(old) + oldImages * 1000 + estTokens(summary);
@@ -602,7 +604,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // like the browser's: on when the task asks, or once a run of this chat used them
     const usedBefore = (re: RegExp) => history.some((m) => !!m.steps_json && re.test(m.steps_json));
     const appUse = { app: !hasFolders || APP_ASKED.test(lastUserText) || usedBefore(/"app_(overview|help)"/), skill: SKILL_ASKED.test(lastUserText) || usedBefore(/"skill_(create|write)"/) };
-    const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed' && i.status !== 'cancelled').length }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
+    const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed' && i.status !== 'cancelled').length, rejects: 0, maxRejects: 2 }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const subJobs = new SubJobs(); // this run's subagents working in the background
@@ -612,10 +614,11 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       has: () => job.inbox.length > 0,
       listen: (fn: () => void) => (job.inboxListeners.add(fn), () => void job.inboxListeners.delete(fn)),
     };
+    const runningTaskCount = () => subJobs.running().length + (hasFolders ? runningIn(dirs).length : 0);
     const waitForSubagents = async (sig: AbortSignal = ac.signal) => {
       if (agent) run('UPDATE messages SET content = ?, steps_json = ? WHERE id = ?', contentOf(), stepsOf(), assistantId);
       waitingForSubs = true;
-      if (subJobs.running().length) send('phase', { key: 'sub_wait', label: subJobs.waitLabel() });
+      if (subJobs.running().length) send('phase', { key: 'sub_wait', label: subJobs.waitLabel(), waiting: 'sub', tasks: runningTaskCount() });
       try {
         await subJobs.wait(sig, inboxWake);
       } finally {
@@ -761,6 +764,19 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               listCommands: () => collectConversationCommands(conv.id, { bgJobs: hasFolders ? jobsIn(dirs) : [], excludeReplyId: assistantId, extraCalls: liveCalls() }),
               hideCommands: (ids) => void updateAgentHidden(conv.id, 'hiddenCommands', ids),
               cloud: isCloud,
+              wake: inboxWake,
+              onCommandWait: (waiting, info) => {
+                if (!waiting) return;
+                if (agent) run('UPDATE messages SET content = ?, steps_json = ? WHERE id = ?', contentOf(), stepsOf(), assistantId);
+                const cmd = info.command.length > 60 ? `${info.command.slice(0, 57)}…` : info.command;
+                send('phase', {
+                  key: 'sub_wait',
+                  label: `Waiting for ${info.id} (${cmd})${info.until ? ` · until "${info.until}"` : ''}…`,
+                  waiting: 'bg',
+                  bgId: info.id,
+                  tasks: Math.max(1, runningTaskCount()),
+                });
+              },
             }),
             ...planModeTools(),
             screenshotTool(folders, () => info?.vision !== false, web, liveApproval), // to see the pages it made (and of the web)
@@ -803,7 +819,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         mainModel: () => model,
         context: () => subInfo?.loaded[0]?.contextLength ?? subInfo?.maxContext ?? info?.loaded[0]?.contextLength ?? info?.maxContext ?? undefined,
         note: (label) => {
-          if (waitingForSubs) send('phase', { key: 'sub_wait', label: subJobs.waitLabel(label) });
+          if (waitingForSubs) send('phase', { key: 'sub_wait', label: subJobs.waitLabel(label), waiting: 'sub', tasks: runningTaskCount() });
         },
         allowWrite: hasFolders,
         allowBrowser,
@@ -1086,6 +1102,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let ttft: number | undefined;
     let usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined; // of the latest round
     let completionTokens = 0;
+    let lastStepCompletion = 0;
     let billed = { prompt: 0, cached: 0 }; // over all rounds: each one sends the prompt again
     let usd = 0; // over all rounds, each at its own model's price
     let savedUsd = 0; // USD saved by prompt caching across all rounds
@@ -1169,8 +1186,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let known: { prompt: number; len: number } | undefined; // the latest request's real prompt_tokens and how many apiMessages it sent
     let reshaped = false; // old results dropped or the run summarized: apiMessages no longer grows from `messages`
     const chatNow = () => (reshaped ? estMessages(apiMessages) : parts.chat + estMessages(apiMessages.slice(messages.length)));
+    const imagesNow = () => project.images.length + countMessageImages(apiMessages);
     const liveContext = (promptTokens?: number, completionTokens?: number, estimated = !promptTokens) =>
-      send('context', { context: { ...splitContext({ ...parts, chat: chatNow() }, promptTokens), estimated }, promptTokens: estimated ? undefined : promptTokens, completionTokens });
+      send('context', { context: { ...splitContext({ ...parts, chat: chatNow(), images: imagesNow() }, promptTokens), estimated }, promptTokens: estimated ? undefined : promptTokens, completionTokens });
     const contentOf = () =>
       rounds
         .map((r) => r.content)
@@ -1188,9 +1206,10 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       const genSec = (genMs - (ttft ?? 0)) / 1000;
       return {
         providerId: provider.id,
-        context: splitContext({ ...parts, chat: chatNow() }, usage?.prompt_tokens),
+        context: splitContext({ ...parts, chat: chatNow(), images: imagesNow() }, usage?.prompt_tokens),
         promptTokens: usage?.prompt_tokens,
         completionTokens: completionTokens || undefined,
+        lastCompletionTokens: lastStepCompletion || undefined,
         billed: billed.prompt ? { ...billed, provider: provider.id } : undefined, // for its cost (model prices, on the client)
         usd: usd || undefined, // each request at its own model's price: a subagent's at the subagent's, not the run model's
         savedUsd: savedUsd || undefined,
@@ -1323,6 +1342,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         let lastStepKey = '';
         let nudges = 0; // agent rounds in a row without a tool call
         draftAnswerIdx = -1;
+        lastStepCompletion = 0;
+        check.rejects = 0;
         let summarizedAt = -Infinity; // the step at which a long agent run was last replaced by its summary
         let todoNudgedAt = 0; // rounds when the agent was last reminded of its checklist
         let warnedEffort = false;
@@ -1453,11 +1474,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           }
           rounds = [{ content: '', calls: [] }];
           draftAnswerIdx = -1;
+          check.rejects = 0;
           reasoning = '';
           ttft = undefined;
           t0 = Date.now();
           genMs = 0;
           completionTokens = 0;
+          lastStepCompletion = 0;
           billed = { prompt: 0, cached: 0 };
           usd = 0;
           savedUsd = 0;
@@ -1498,7 +1521,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               role: 'user',
               content: [{ type: 'text', text: `browser_subagent result (${reportImages.length} screenshot${reportImages.length > 1 ? 's' : ''}):` }, ...reportImages],
             });
-            if (agent) pruneOldImages(apiMessages, 2, isCloud ? 8 : 2);
+            if (agent) pruneOldImages(apiMessages, 2, isCloud ? 4 : 2);
           }
           if (agent && rounds.length - todoNudgedAt > TODO_NUDGE && toolset?.defs.some((d) => 'function' in d && d.function.name === 'todo_write')) {
             const nudge = todoNudge(rounds, check.todo);
@@ -1660,6 +1683,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           thinkStart = undefined;
           genMs += Date.now() - started;
           completionTokens += usage?.completion_tokens ?? 0;
+          if (usage?.completion_tokens) lastStepCompletion = usage.completion_tokens;
           billed.prompt += usage?.prompt_tokens ?? 0;
           billed.cached += usage?.cached ?? 0;
           const stepCost = costOf(usage, stepProvider.id, stepModel);
@@ -1916,7 +1940,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             if (error) break;
           }
           if (shown.length) apiMessages.push({ role: 'user', content: shown });
-          if (agent) pruneOldImages(apiMessages, 2, isCloud ? 8 : 2);
+          if (agent) pruneOldImages(apiMessages, 2, isCloud ? 4 : 2);
           if (ac.signal.aborted || error) break;
           // the folder as this step left it, for Go back to it (a step that only read has nothing to go back to)
           if (snapped && round.calls.some((c) => !READ_ONLY_TOOL.test(c.name)))

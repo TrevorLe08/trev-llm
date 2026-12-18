@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
-const { browserTools, closeBrowser, keyName, pageState, redactUrl, userInput } = await import('../../src/agent/browser.ts');
+const { browserTools, closeBrowser, keyName, pageState, redactUrl, still, userInput } = await import('../../src/agent/browser.ts');
 const { db } = await import('../../src/core/db.ts'); // loaded by the module above: closed so its folder can go
 
 const work = realpathSync(mkdtempSync(path.join(tmpdir(), 'webgenai-browser-')));
@@ -404,5 +404,64 @@ test('browser: a page that opens a new tab takes the agent to it; a sign-in wind
   } finally {
     await closeBrowser('pop-chat');
     site.close();
+  }
+});
+
+test('browser: AI screenshots hide Stop button while keeping cursor; user still(clean) hides both and restores them', { skip: !browser && 'no Edge or Chrome here' }, async () => {
+  const { createCanvas, loadImage } = await import('@napi-rs/canvas');
+  writeFileSync(
+    path.join(work, 'white-overlay.html'),
+    `<title>Overlay</title><style>html,body{margin:0;height:100%;background:#fff}</style>
+    <script>
+      addEventListener('DOMContentLoaded', () => {
+        const sh = document.createElement('agent-shield');
+        sh.popover = 'manual';
+        sh.style.cssText = 'position:fixed;inset:0;margin:0;padding:0;border:0;width:auto;height:auto;max-width:none;max-height:none;background:transparent;z-index:2147483646';
+        const b = document.createElement('button');
+        b.style.cssText = 'position:absolute;bottom:16px;left:50%;transform:translateX(-50%);width:120px;height:40px;border:0;background:#dc2626';
+        sh.append(b);
+        document.documentElement.append(sh);
+        sh.showPopover();
+      });
+    </script>`,
+  );
+  const key = 'shot-hide';
+  const t = new Map(browserTools(work, 'all', false, () => true, key));
+  const go = (name: string, args: object) => t.get(name)!.run(args as never, new AbortController().signal);
+  const minRgbIn = async (buf: Uint8Array, x0: number, y0: number, x1: number, y1: number) => {
+    const img = await loadImage(Buffer.from(buf));
+    const c = createCanvas(img.width, img.height);
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    let min = 255;
+    for (let i = 0; i < data.length; i += 4) {
+      min = Math.min(min, data[i], data[i + 1], data[i + 2]);
+    }
+    return min;
+  };
+  try {
+    await go('browser_open', { url: 'white-overlay.html' });
+    // Click at (80, 80) so browser.ts renders <agent-cursor> there and returns cssShot picture
+    const clicked = await go('browser_click', { x: 80, y: 80 });
+    assert.ok(clicked.picture, 'expected AI screenshot picture');
+    // Stop button area (bottom-center: 620..660, 754..774) must be white (hidden)
+    assert.ok((await minRgbIn(clicked.picture!, 620, 754, 660, 774)) >= 245, 'AI screenshot must hide Stop button');
+    // Cursor area (78..103, 78..111) must contain dark cursor pixels
+    assert.ok((await minRgbIn(clicked.picture!, 78, 78, 103, 111)) < 200, 'AI screenshot should keep agent cursor visible');
+
+    // User clean screenshot hides BOTH Stop button and agent cursor
+    const clean = await still(key, { hideCursor: true });
+    assert.ok(clean, 'expected clean user screenshot');
+    assert.ok((await minRgbIn(clean!, 620, 754, 660, 774)) >= 245, 'user screenshot must hide Stop button');
+    assert.ok((await minRgbIn(clean!, 78, 78, 103, 111)) >= 245, 'user screenshot must hide agent cursor');
+
+    // Subsequent AI snapshot still shows agent cursor (proving overlays were restored)
+    const snap = await go('browser_snapshot', { look: true });
+    assert.ok(snap.picture, 'expected snapshot picture');
+    assert.ok((await minRgbIn(snap.picture!, 620, 754, 660, 774)) >= 245, 'snapshot must still hide Stop button');
+    assert.ok((await minRgbIn(snap.picture!, 78, 78, 103, 111)) < 200, 'agent cursor should be restored after user screenshot');
+  } finally {
+    await closeBrowser(key);
   }
 });

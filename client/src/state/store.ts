@@ -19,7 +19,7 @@ export interface Streaming {
   model?: string; // the model Auto picked for this reply
   effort?: Effort; // the level it answers at, as that model takes it (Auto: maybe the decision model's pick)
   startedAt: number;
-  phase?: { label: string; key?: string; at: number; draft?: ArtifactDraft }; // what it waits on before tokens flow (loading model, upstream…); draft: a Trev artifact being written/edited
+  phase?: { label: string; key?: string; at: number; draft?: ArtifactDraft; waiting?: 'sub' | 'bg'; bgId?: string; tasks?: number }; // what it waits on before tokens flow (loading model, upstream…); draft: a Trev artifact being written/edited
   ctx?: Stats; // the window as the server last reported it during this reply ('context' event)
   live: number; // estimated tokens streamed / tool results since that report
   spent?: {

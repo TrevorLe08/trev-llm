@@ -5,7 +5,7 @@ import { cn, fmtDuration } from '@/lib/utils';
 import Markdown from '@/components/chat/Markdown.tsx';
 import Thinking from '@/components/chat/Thinking.tsx';
 import ToolCallCard, { LineCounts, ShotThumb } from '@/components/chat/ToolCallCard.tsx';
-import { lastShotOf, latestTodo, splitLiveSteps, stepsSummary, type LiveSegment } from '@/lib/tool-label.ts';
+import { argsOf, lastShotOf, latestTodo, splitLiveSteps, stepsSummary, type LiveSegment } from '@/lib/tool-label.ts';
 import TodoBlock from '@/components/chat/TodoBlock.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
@@ -81,12 +81,17 @@ function LiveWorkBlock({ seg, lastRoundIdx, active }: { seg: Extract<LiveSegment
 // rounds done are above it and the round going on (its thinking, note and calls) below, as Claude Code pins its list.
 // onBack, back: an agent run with a folder, done: Go back to its steps in `back`, those the server saved a snapshot after
 // (server snapshot.ts: n counts the reply's steps that called tools).
-export default function StepsGroup({ rounds, live, perRound, onBack, back }: { rounds: Round[]; live: boolean; perRound: boolean; onBack?: (step: number) => void; back?: number[] }) {
+export default function StepsGroup({ rounds, live, perRound, onBack, back, waitingBgId }: { rounds: Round[]; live: boolean; perRound: boolean; onBack?: (step: number) => void; back?: number[]; waitingBgId?: string }) {
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const todo = latestTodo(rounds.flatMap((r) => r.calls));
   const steps = rounds.map((r) => ({
     ...r,
-    calls: r.calls.filter((c) => !(todo && c.name === 'todo_write') && !(c.name === 'sub_agent_wait' && c.status !== 'error')),
+    calls: r.calls.filter(
+      (c) =>
+        !(todo && c.name === 'todo_write') &&
+        !(c.name === 'sub_agent_wait' && c.status !== 'error') &&
+        !(live && waitingBgId && c.name === 'command_output' && c.status === 'running' && String(argsOf(c).id ?? '').trim() === waitingBgId),
+    ),
   }));
   const backTo = new Map<Round, number>(); // a step shown -> its number, when there is a snapshot to go back to
   let called = 0;

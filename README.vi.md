@@ -96,13 +96,16 @@ Trev LLM ban đầu ra đời từ một nhu cầu học tập cá nhân khá đ
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; kèm bé mèo chuối động tuỳ chọn ngồi trên thanh chat; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình và modal **Changelog** (`v1.2.3`+) bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới ở 1.9.2
+## Có gì mới ở 1.9.3
 
-- **Chuột Browser nhanh hơn & sửa Save screenshot:** thay `glide()` bằng chuyển động WAAPI giới hạn thời gian (`100–320 ms`), rút gọn thời gian chờ ổn định mạng/cuộn/gõ để thao tác click hoàn tất quanh ~1 giây; đồng thời sửa `own(url)` trong Tauri cho phép `blob:` URL và thêm fallback cho `still()` giúp **Save screenshot** hoạt động ổn định.
-- **Hộp thoại chọn đường dẫn lưu cho mọi nút tải file:** thêm `pick_save_path` và `.on_download` trên mọi webview Tauri kèm hỗ trợ `showSaveFilePicker` trên trình duyệt và tên file gợi ý đầy đủ (FileViewer, CreatedFiles, Podcast, Video, Skill) thay vì tải thẳng vào thư mục Downloads mặc định.
-- **Giữ trọn câu trả lời nháp, thẻ `sub_agent` gọn hơn & check monorepo:** bảo toàn nội dung câu trả lời nháp khi agent chạy kiểm tra tiếp hoặc bấm Stop, sửa xuống dòng thẻ `sub_agent`, và nhận diện cờ workspace/filter (`pnpm --filter ... build`, `vite build`, `oxlint`) trong `isProjectCheck`.
+- **Cổng `finish` thông minh hơn, nhận diện dọn file tạm & chặn lặp bounce:** xoá file code tạm vừa tạo hoặc thư mục không chứa code bằng `ws_delete` không còn bắt chạy lại kiểm tra (`ws_move` giữ nguyên theo dõi), sửa code xoá trạng thái `failedCheck` cũ, lệnh nền kết thúc sớm cập nhật trạng thái check, giới hạn `maxRejects: 2` tránh vòng lặp sửa-lỗi vô hạn, và hướng dẫn dùng `sub_agent` (`mode: "browser"`) / `browser_*` thay cho script Playwright/Puppeteer viết tay.
+- **Xử lý cảnh báo stderr `2>&1` trên PowerShell 5.1 & dọn `RUN_ENV`:** coi `NativeCommandError*` kèm `$LASTEXITCODE -eq 0` là thành công trên lệnh đơn và chuỗi `&&` / `||` (vẫn bắt lỗi thật và lỗi cmdlet), đồng thời bỏ `FORCE_COLOR` trong `RUN_ENV()` khi đã đặt `NO_COLOR=1` để tránh cảnh báo stderr của Node.js.
+- **Đo context chuẩn hơn, tỉa ảnh/reasoning & nén screenshot JPEG:** tách `lastCompletionTokens` cho `Last reply` và auto-compact, tính thêm `reasoning_content` và ảnh inline kèm giới hạn scale `2.5×` trong `splitContext()`, đếm tổng số ảnh trong `pruneOldImages()` và tỉa sớm hơn trên cloud (`trigger = 4`), dọn `reasoning_content` cũ trong `dropOldResults()`, và tự nén ảnh cục bộ `> 128 KB` (trừ `.gif`) sang JPEG trong `screenshot` khi nhẹ hơn.
+- **Bật GPU/WebGL cho headless Chromium & căn giữa `ZoomImage` toàn màn hình:** bật cờ GPU/ANGLE theo hệ điều hành trong `headlessArgs()` kèm tự fallback về render phần mềm nếu lỗi, và căn giữa hộp thoại phóng to ảnh `ZoomImage` theo toàn khung nhìn thay cho giới hạn `50vw`.
+- **Giao diện chờ lệnh nền lâu (`wait_s >= 120`) & đếm số task đang chạy:** `command_output` từ 120s trở lên tự chuyển sang giao diện chờ gọn giống subagent (ẩn thẻ tool đang quay lúc live, mở khoá ô chat và tỉnh ngay khi bạn nhắn tin), đếm tổng subagent + background command (`N task(s) running` kèm đồng hồ), và gắn nhãn đếm task đang chạy lên `WaitLine` của `command_wait`.
+- **Ẩn nút Stop trên mọi screenshot & ẩn con trỏ agent khi tự chụp:** `withHiddenOverlays` ẩn `agent-shield` (nút Stop) trên mọi ảnh AI chụp mà vẫn giữ con trỏ, nút **Save screenshot** của bạn (`?clean=1`) ẩn cả Stop lẫn `agent-cursor`/Thinking rồi khôi phục lại ngay, và chặn `hold` vẽ lại `agent-shield` giữa lúc tool đang thao tác.
 
-*(Ở bản 1.9.1 trước đó: luôn bật subagent `browser` & fallback đúng execution model, tách lượt chat khi nhắn chen ngang Ctrl + Enter, nhận diện `gemini-decision-1`/`2` + tự phát hiện model Decision Google mới, và dọn cây tiến trình con Windows ổn định hơn.)*
+*(Ở bản 1.9.2 trước đó: chuột Browser nhanh hơn, sửa Save screenshot & tải `blob:` trên desktop, hộp thoại chọn đường dẫn lưu cho mọi nút tải file, giữ trọn câu trả lời nháp, và nhận diện lệnh kiểm tra monorepo.)*
 
 ## Công nghệ
 

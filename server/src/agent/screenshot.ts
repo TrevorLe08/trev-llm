@@ -98,9 +98,20 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
           const ext = path.extname(file).toLowerCase();
           if (PICTURES[ext]) {
             if (statSync(file).size > MAX_PICTURE) return { ok: false, text: `${target} is over 5 MB: too big to show.` };
-            if (zoom) return closer(readFileSync(file), '');
-            if (scale < 1) return smaller(readFileSync(file), `${target} is shown in the next message.`);
-            return { ok: true, text: `${target} is shown in the next message.`, image: { type: 'image_url', image_url: { url: `data:${PICTURES[ext]};base64,${readFileSync(file).toString('base64')}` } } };
+            const buf = readFileSync(file);
+            if (zoom) return closer(buf, '');
+            if (scale < 1) return smaller(buf, `${target} is shown in the next message.`);
+            if (ext !== '.gif' && buf.length > 128 * 1024) {
+              try {
+                const p = await scaledPicture(buf, 1);
+                if (p.jpeg.length < buf.length) {
+                  return { ok: true, text: `${target} is shown in the next message.`, image: { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${Buffer.from(p.jpeg).toString('base64')}` } } };
+                }
+              } catch {
+                // fall back to original bytes if image re-encoding fails
+              }
+            }
+            return { ok: true, text: `${target} is shown in the next message.`, image: { type: 'image_url', image_url: { url: `data:${PICTURES[ext]};base64,${buf.toString('base64')}` } } };
           }
           if (!PAGES.has(ext)) return { ok: false, text: `${target} is not a page (.html, .svg) or a picture: read it with ws_read.` };
           url = pathToFileURL(file).href;

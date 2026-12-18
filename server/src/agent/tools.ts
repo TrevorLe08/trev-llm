@@ -9,7 +9,7 @@ import { fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
 import { runProcess, withoutSecrets } from '../tools/skills.ts';
 import { officeText, pdfText } from '../core/documents.ts';
-import { adoptBackground, listBackground, pruneBackground, readBackground, removeBackground, runningIn, startBackground, stopBackground, untilOf } from './background.ts';
+import { adoptBackground, listBackground, pruneBackground, readBackground, removeBackground, runningIn, startBackground, stopBackground, untilOf, type BgWaitInfo, type Wake } from './background.ts';
 import { runPreFinishHooks } from './hooks.ts';
 import type { ChildProcess } from 'node:child_process';
 import { ownApp } from './screenshot.ts';
@@ -82,7 +82,12 @@ const globbed = (file: string, glob: string) => path.matchesGlob(file, glob) || 
 // Windows PowerShell 5.1 reads a file without a BOM as ANSI, so Get-Content (cat, type, gc) gave a UTF-8 file's
 // Vietnamese as "Táº¡o": it reads UTF-8 unless the command names an encoding, and what programs print is taken as UTF-8.
 const PS_UTF8 = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $PSDefaultParameterValues['Get-Content:Encoding'] = 'UTF8'; Remove-Item Alias:curl,Alias:wget -Force -ErrorAction SilentlyContinue;";
-const PS_EXIT ='if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }';
+// PowerShell 5.1 turns stderr lines from `2>&1` on native commands into NativeCommandError records, setting `$?` to $false
+// even when the process exited 0; treat that case as success while still failing on cmdlet errors or non-zero exit codes.
+const PS_NATIVE_OK = "($Error.Count -gt 0 -and $Error[0].FullyQualifiedErrorId -like 'NativeCommandError*' -and $LASTEXITCODE -eq 0)";
+const PS_STEP_EXIT = `if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not ${PS_NATIVE_OK}) { exit 1 } }`;
+const PS_EXIT = `if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (${PS_NATIVE_OK}) { exit 0 } else { exit 1 } }`;
+const PS_OK = `(($? -or ${PS_NATIVE_OK}) -and (-not $LASTEXITCODE))`;
 
 // Windows PowerShell 5.1 has no "&&" or "||", and models write them anyway: each operator outside quotes and comments
 // becomes a PowerShell 5.1 check keeping the failing exit code.
@@ -112,15 +117,15 @@ export function psAnd(command: string) {
   }
   segs.push({ op, cmd: command.slice(start).trim() });
   if (segs.length === 1) return command;
-  if (!hasOr) return segs.map((s) => s.cmd).join(`\n${PS_EXIT}\n`);
+  if (!hasOr) return segs.map((s) => s.cmd).join(`\n${PS_STEP_EXIT}\n`);
   return [
     '$global:LASTEXITCODE = 0',
     segs[0].cmd,
-    '$__ok = ($? -and (-not $LASTEXITCODE))',
+    `$__ok = ${PS_OK}`,
     ...segs.slice(1).map((s) =>
-      `${s.op === '&&' ? 'if ($__ok)' : 'if (-not $__ok)'} {\n$global:LASTEXITCODE = 0\n${s.cmd}\n$__ok = ($? -and (-not $LASTEXITCODE))\n}`,
+      `${s.op === '&&' ? 'if ($__ok)' : 'if (-not $__ok)'} {\n$global:LASTEXITCODE = 0\n${s.cmd}\n$__ok = ${PS_OK}\n}`,
     ),
-    'if (-not $__ok) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }',
+    'if (-not $__ok) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } } else { exit 0 }',
   ].join('\n');
 }
 
@@ -324,10 +329,12 @@ export const shell = (command: string): [string, string[]] =>
 // that port (a test's server came up on 7331, beside the app). A PORT the user set for themselves stays.
 export const RUN_ENV = () => {
   const env: NodeJS.ProcessEnv = { ...withoutSecrets(process.env), PYTHONIOENCODING: 'utf-8', NO_COLOR: '1' }; // most tools then print no colour codes
+  delete env.FORCE_COLOR; // avoid Node.js warning on stderr when both FORCE_COLOR and NO_COLOR are set
   if (env.PORT && ownApp(`http://localhost:${env.PORT}`)) delete env.PORT;
   return env;
 };
 const MAX_WAIT_S = 600; // the longest command_output waits for new output; longer is command_wait's (the run parks)
+export const LONG_WAIT_S = 120; // wait_s >= 120s puts the UI into waiting mode until output arrives or the user writes
 const START_MS = 3000; // what a background command prints at once (or its failing at once) comes with its start
 
 // The folder a new agent run may work in: an existing folder, outside the app's own data.
@@ -664,7 +671,7 @@ export function agentParts(folders: string | string[] | null, attached = '', not
     // a model on Windows ran Select-String through run_command: a card to approve, a PowerShell start, output uncapped
     hasFolder && '   Look only with these tools, never with ls, dir, find, cat, type, Get-Content, grep, Select-String or findstr in run_command: they need no approval and keep the output short.',
     hasFolder && '2. Change: ws_edit for part of a file (read it first), ws_write for a new file or a whole new content.',
-    hasFolder && '3. Check: read back what you changed, and build, run or test it with run_command when you can; fix what fails. For a web page, web app, UI, or game you need to inspect or test in the browser, delegate browser testing by default to sub_agent with mode: "browser" whenever sub_agent is available (start any needed dev server first, then pass the URL, what to test/verify, and what to report; it runs in an isolated vision context while streaming live to the user\'s Browser view and returns a concise report + screenshots). Only drive browser_open / browser_* directly if sub_agent is unavailable or the user explicitly asks you to operate the browser directly. A desktop program or game (C/C++, Python, raylib, SDL, pygame, Godot, Electron…): build it with run_command, then check it with app_smoke_run; for a GUI or game, first add a smoke-test switch if it has none (runs a few seconds of frames with scripted input, prints SMOKE_OK and key state, exits 0; off by default so the normal launch is unchanged) and run it with expect_exit and until SMOKE_OK. In finish, say that you checked it starts and runs but could not see or play it. If you opened it with a test-only switch (?god=1, ?debug), open the normal address again before you finish, so the user does not play the test mode.',
+    hasFolder && '3. Check: read back what you changed, and build, run or test it with run_command when you can; fix what fails. For a web page, web app, UI, or game you need to inspect or test in the browser, delegate browser testing by default to sub_agent with mode: "browser" whenever sub_agent is available (start any needed dev server first, then pass the URL, what to test/verify, and what to report; it runs in an isolated vision context while streaming live to the user\'s Browser view and returns a concise report + screenshots). Only drive browser_open / browser_* directly if sub_agent is unavailable or the user explicitly asks you to operate the browser directly. Do not write ad-hoc Playwright/Puppeteer scripts in run_command to inspect pages or take screenshots when sub_agent (mode: "browser") or browser_open/screenshot is available (use Playwright only when editing or running the project\'s own E2E test suite). A desktop program or game (C/C++, Python, raylib, SDL, pygame, Godot, Electron…): build it with run_command, then check it with app_smoke_run; for a GUI or game, first add a smoke-test switch if it has none (runs a few seconds of frames with scripted input, prints SMOKE_OK and key state, exits 0; off by default so the normal launch is unchanged) and run it with expect_exit and until SMOKE_OK. In finish, say that you checked it starts and runs but could not see or play it. If you opened it with a test-only switch (?god=1, ?debug), open the normal address again before you finish, so the user does not play the test mode.',
     notes
       ? `${hasFolder ? 4 : 1}. Before you finish, read the user's request again and check each thing it asks for (every condition, edge case and named format), not only the first ones. When the task is done, write your final answer directly in plain text in the language of the user, in full detail (do not shorten a review, explanation, or report into a brief summary); calling finish is optional. When the task is unclear or you need something only the user can give, call ask_user with your question instead of guessing. A broad request ("improve the app", "make it look better") is not unclear: pick a sensible way, do it, and state what you chose.`
       : `${hasFolder ? 4 : 1}. Before you finish, read the user's request again and check each thing it asks for (every condition, edge case and named format), not only the first ones. When the task is done, call finish with what you did, in the language of the user; when they asked a question, finish holds the whole answer itself (with its sources and pages), not a note that you could answer it. When the task is unclear or you need something only the user can give, call ask_user with your question instead of guessing. A broad request ("improve the app", "make it look better") is not unclear: pick a sensible way, do it, and say in finish what you chose.`,
@@ -717,7 +724,7 @@ export function agentParts(folders: string | string[] | null, attached = '', not
 // whose text the model has in its context, cleared by generate.ts when old results are dropped or the run summarized.
 // `todo`: the task's checklist as todo_write last left it, so a call with only "advance" resolves against it.
 // `tried`: browser calls that worked so far (generate.ts), so a page opened after a change counts as checking it.
-export type SelfCheck = { note: string; fails?: number; todoLeft?: number; todo?: Todo[]; known?: Set<string>; tried?: number };
+export type SelfCheck = { note: string; fails?: number; todoLeft?: number; todo?: Todo[]; known?: Set<string>; tried?: number; rejects?: number; maxRejects?: number };
 
 // todo_write's checklist, as Claude Code desktop's update_plan keeps one: the whole list once, then small moves.
 // waiting: paused on something that takes long (a background build, a subagent), with `note` saying what; the run goes
@@ -820,6 +827,8 @@ export interface AgentToolHooks {
   listCommands?: () => { id: string; job?: string; running: boolean; failed: boolean }[];
   hideCommands?: (ids: string[]) => void;
   cloud?: boolean;
+  wake?: Wake;
+  onCommandWait?: (waiting: boolean, info: BgWaitInfo) => void;
 }
 export function agentTools(folders: string | string[] | null, approval: ApprovalSrc = 'ask', mustPlan = false, check: SelfCheck = { note: '' }, hooks: AgentToolHooks = {}): [string, Entry][] {
   const roots = workspaceRoots(folders);
@@ -833,16 +842,44 @@ export function agentTools(folders: string | string[] | null, approval: Approval
   const ok = (text: string) => ({ ok: true, text: cap(text, maxOut) });
   // Self-check: code changed since the last command must be built or run before finish, once per change (the model may
   // then say why it cannot). Per reply, as this list is made per reply.
-  let unchecked = '';
+  const uncheckedFiles = new Map<string, string>(); // full path -> display path
+  const createdFiles = new Set<string>(); // full paths newly created during this run
+  let existingBeforeCmd: Set<string> | null = null;
+  let cmdSnapshotted = false;
+  let firstCmdAt = Infinity;
+  const noteCommandStart = () => {
+    if (firstCmdAt === Infinity) firstCmdAt = Date.now();
+    if (cmdSnapshotted) return;
+    cmdSnapshotted = true;
+    const snap = new Set<string>();
+    for (const r of roots) {
+      try {
+        const base = realpathSync(r.dir);
+        const entries = walk(base, base, MAX_WALK);
+        if (entries.length >= MAX_WALK) return; // huge repo: fall back to birthtimeMs
+        for (const relPath of entries) {
+          if (!relPath.endsWith('/')) snap.add(path.resolve(base, relPath));
+        }
+      } catch {
+        return;
+      }
+    }
+    existingBeforeCmd = snap;
+  };
+  const createdByCmd = (full: string, st?: { birthtimeMs: number }) =>
+    existingBeforeCmd !== null ? !existingBeforeCmd.has(full) : firstCmdAt < Infinity && (st?.birthtimeMs ?? 0) >= firstCmdAt;
+  const latestUnchecked = () => [...uncheckedFiles.values()].at(-1) ?? '';
   let failedCheck = ''; // the project's check that last ran after the change and failed
   let reminded = false;
   // A command that ended (`passed`: with exit code 0): with the project's own checks only one of them counts
   const ran = (command: string, passed: boolean) => {
-    if (!unchecked) return;
+    if (!uncheckedFiles.size) return;
     const { names, scripts } = projectChecks(dirs);
     if (!(names.length ? isProjectCheck(command, scripts) : isCheck(command))) return; // a failed build or test, or a git status, leaves it for finish to catch
-    if (passed) unchecked = failedCheck = '';
-    else if (names.length) failedCheck = command;
+    if (passed) {
+      uncheckedFiles.clear();
+      failedCheck = '';
+    } else if (names.length) failedCheck = command;
   };
   let triedAtChange = check.tried ?? 0; // pages opened when code last changed: one opened since is a check of it
   let noteReminded = ''; // the note finish last sent the model back for: a new one is asked about again
@@ -862,12 +899,15 @@ export function agentTools(folders: string | string[] | null, approval: Approval
       return false; // a bad path: run says why
     }
   };
-  const wrote = (rootDir: string, file: string, display: string) => {
+  const wrote = (rootDir: string, file: string, display: string, isNew = false) => {
     known.add(file);
+    if (isNew) createdFiles.add(file);
     changedFiles.add(rel(rootDir, file));
     preFinishReminded = false;
     if (CODE.test(file)) {
-      unchecked = display;
+      uncheckedFiles.delete(file);
+      uncheckedFiles.set(file, display);
+      failedCheck = '';
       triedAtChange = check.tried ?? 0;
       reminded = false; // changed again after a reminder: this change is checked too
     }
@@ -1046,12 +1086,12 @@ export function agentTools(folders: string | string[] | null, approval: Approval
             // the parts meet on a line break, whether or not the model ended the last one with one
             const whole = before === null || before === '' || before.endsWith('\n') ? `${before ?? ''}${part}` : `${before}\n${part}`;
             writeFileSync(file, whole);
-            wrote(root.dir, file, display);
+            wrote(root.dir, file, display, before === null);
             // no syntax check: the file is likely half written; the build or test after the last part checks it
             return ok(`${before === null ? 'Created' : 'Added to'} ${display}: ${part.split('\n').length} lines, ${whole.split('\n').length} in all.`);
           }
           writeFileSync(file, String(a.content ?? ''));
-          wrote(root.dir, file, display);
+          wrote(root.dir, file, display, before === null);
           return ok((before === null ? `Created ${display}` : `Replaced ${display} ${lineChange(before, String(a.content ?? ''))}`) + syntaxNote(file, String(a.content ?? '')));
         },
       },
@@ -1146,14 +1186,54 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           if (isDir && !(a.recursive === true || a.recursive === 'true')) {
             return { ok: false, text: `${display} is a directory. Pass recursive: true to delete a folder and its contents.` };
           }
+          const deletedRelFiles = isDir ? walk(file, file, MAX_WALK).filter((p) => !p.endsWith('/')) : [];
+          const hasPreexistingCode =
+            isDir &&
+            deletedRelFiles.some((r) => {
+              if (!CODE.test(r)) return false;
+              const full = path.resolve(file, r);
+              if (createdFiles.has(full)) return false;
+              if (existingBeforeCmd !== null) return existingBeforeCmd.has(full);
+              try {
+                return firstCmdAt === Infinity || lstatSync(full).birthtimeMs < firstCmdAt;
+              } catch {
+                return true;
+              }
+            });
           rmSync(file, { recursive: isDir, force: false });
-          known.delete(file);
-          changedFiles.add(rel(root.dir, file));
-          preFinishReminded = false;
-          if (isDir || CODE.test(file)) {
-            unchecked = display;
-            triedAtChange = check.tried ?? 0;
-            reminded = false;
+          if (isDir) {
+            const under = (p: string) => p === file || p.startsWith(file + path.sep);
+            for (const p of [...known]) if (under(p)) known.delete(p);
+            for (const p of [...createdFiles]) if (under(p)) (createdFiles.delete(p), changedFiles.delete(rel(root.dir, p)));
+            for (const p of [...uncheckedFiles.keys()]) if (under(p)) uncheckedFiles.delete(p);
+            if (hasPreexistingCode) {
+              changedFiles.add(rel(root.dir, file));
+              preFinishReminded = false;
+              uncheckedFiles.delete(file);
+              uncheckedFiles.set(file, display);
+              failedCheck = '';
+              triedAtChange = check.tried ?? 0;
+              reminded = false;
+            } else if (!uncheckedFiles.size) {
+              failedCheck = '';
+            }
+          } else {
+            const wasCreated = createdFiles.delete(file) || createdByCmd(file, st);
+            known.delete(file);
+            uncheckedFiles.delete(file);
+            if (wasCreated) {
+              changedFiles.delete(rel(root.dir, file));
+              if (!uncheckedFiles.size) failedCheck = '';
+            } else {
+              changedFiles.add(rel(root.dir, file));
+              preFinishReminded = false;
+              if (CODE.test(file)) {
+                uncheckedFiles.set(file, display);
+                failedCheck = '';
+                triedAtChange = check.tried ?? 0;
+                reminded = false;
+              }
+            }
           }
           return ok(`Deleted ${display}`);
         },
@@ -1201,9 +1281,12 @@ export function agentTools(folders: string | string[] | null, approval: Approval
               throw err;
             }
           }
+          const wasCreated = createdFiles.delete(src.full);
+          uncheckedFiles.delete(src.full);
           known.delete(src.full);
-          changedFiles.add(rel(src.root.dir, src.full));
-          wrote(dst.root.dir, dst.full, dst.display);
+          if (wasCreated) changedFiles.delete(rel(src.root.dir, src.full));
+          else changedFiles.add(rel(src.root.dir, src.full));
+          wrote(dst.root.dir, dst.full, dst.display, wasCreated);
           return ok(`Moved ${src.display} → ${dst.display}`);
         },
       },
@@ -1236,10 +1319,14 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           if (!command) return { ok: false, text: 'command is empty' };
           const cwd = resolveCommandCwd(roots, a.folder);
           const owner = String(a.folder ?? '').trim() ? inWorkspace(roots, a.folder).root.dir : roots[0].dir; // its background job belongs to the root, not the subfolder
+          noteCommandStart();
           const [cmd, args] = shell(command);
           if (a.background === true || a.background === 'true') {
             const id = startBackground(cwd, command, cmd, args, RUN_ENV(), signal, owner); // started is not checked: its end or the page it serves is
-            return ok(`Started in the background as ${id}. Read what it prints with command_output, end it with command_stop.\n${await readBackground(dirs, id, START_MS, signal)}`);
+            const out = await readBackground(dirs, id, START_MS, signal);
+            const ended = endedInBackground(out);
+            if (ended) ran(ended.command, ended.passed);
+            return ok(`Started in the background as ${id}. Read what it prints with command_output, end it with command_stop.\n${out}`);
           }
           const timeout = Math.min(MAX_RUN_S, Math.max(1, Number(a.timeout_s) || RUN_MS / 1000)) * 1000;
           // past the default limit it goes on in the background (Claude Code, Cursor) rather than losing a long build or
@@ -1304,7 +1391,8 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           const expectExit = a.expect_exit === true || a.expect_exit === 'true';
           const r = await smokeRun({ cmd, args, cwd, env: RUN_ENV(), seconds, until, fail, expectExit, signal });
           if ((r.verdict === 'PASS' || r.verdict === 'ALIVE') && !projectChecks(dirs).names.length) {
-            unchecked = failedCheck = '';
+            uncheckedFiles.clear();
+            failedCheck = '';
           }
           return r.ok ? ok(r.text) : { ok: false, text: cap(r.text, maxOut) };
         },
@@ -1318,7 +1406,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           'What a background command (run_command with background) printed since you last read it, and whether it still runs. Without id: the background commands of this folder.',
           {
             id: { type: 'string', description: 'As run_command gave it, e.g. bg1' },
-            wait_s: { type: 'number', description: `Wait up to this many seconds for new output (or "until") or its end, e.g. while a server starts or tests run (default 0, at most ${MAX_WAIT_S}). Longer: command_wait` },
+            wait_s: { type: 'number', description: `Wait up to this many seconds for new output (or "until") or its end, e.g. while a server starts or tests run (default 0, at most ${MAX_WAIT_S}). For waits of ${LONG_WAIT_S} s or more, first write a short line telling the user what you are waiting for (the UI enters waiting mode until output arrives or the user writes). Longer: command_wait` },
             until: { type: 'string', description: 'With wait_s: wait for output matching this regular expression, not just any line, e.g. "Compiled|ERROR|failed"' },
           },
           [],
@@ -1326,7 +1414,15 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         approvalKey: () => null, // it only reads what a command the user let run has printed
         run: async (a, signal) => {
           if (!a.id) return ok(listBackground(dirs));
-          const out = await readBackground(dirs, a.id, Math.min(MAX_WAIT_S, Math.max(0, Number(a.wait_s) || 0)) * 1000, signal, untilOf(a.until));
+          const waitS = Math.min(MAX_WAIT_S, Math.max(0, Number(a.wait_s) || 0));
+          const out = await readBackground(
+            dirs,
+            a.id,
+            waitS * 1000,
+            signal,
+            untilOf(a.until),
+            waitS >= LONG_WAIT_S ? { wake: hooks.wake, onWait: hooks.onCommandWait } : undefined,
+          );
           const ended = endedInBackground(out); // a build or a test run in the background
           if (ended) ran(ended.command, ended.passed);
           return ok(out);
@@ -1505,46 +1601,58 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         approvalKey: () => null,
         run: async (a, signal) => {
           // Each of these sends the model back once, all that apply in one answer; a second finish goes through.
+          // A hard cap (check.maxRejects, set in generate.ts) prevents infinite bounce loops if edits/checks keep failing.
+          const gateCapped = check.maxRejects !== undefined && (check.rejects ?? 0) >= check.maxRejects;
           const why: string[] = [];
+          let unchecked = latestUnchecked();
           const checks = unchecked ? projectChecks(dirs).names : [];
-          if (!checks.length && (check.tried ?? 0) > triedAtChange) unchecked = ''; // opened in the browser since the change
+          if (!checks.length && (check.tried ?? 0) > triedAtChange) {
+            uncheckedFiles.clear();
+            failedCheck = '';
+            unchecked = ''; // opened in the browser since the change
+          }
           const list = checks.slice(0, 6).join(', ');
-          if (unchecked && !reminded) {
-            reminded = true;
-            why.push(
-              !checks.length
-                ? `you changed ${unchecked} and have not built, run or tested it since. Check it with run_command first. If it cannot be run here, call finish again and say why.`
-                : failedCheck
-                  ? `you changed ${unchecked}, and the project's check \`${failedCheck}\` failed since. Fix what fails (the code, not the test) and run it again until it passes. If it failed before your change too, or cannot pass here, call finish again and say why.`
-                  : `you changed ${unchecked} and have not run the project's checks since. Run them with run_command and fix what fails: ${list}. Running one file or opening the page does not count. If they cannot run here, call finish again and say why.`,
-            );
-          }
-          // sent back once already: it goes through, and the user reads that it was not checked
-          const notChecked = !unchecked || !reminded ? '' : failedCheck ? `\n\nNot checked: \`${failedCheck}\` failed after the last change.` : checks.length ? `\n\nNot checked: the project's checks (${list}) were not run after the last change.` : '';
-          if (check.note && check.note !== noteReminded) {
-            noteReminded = check.note;
-            why.push(`you wrote the note "${check.note}" and have not checked it against the sources since. Check each answer, fact and figure in it with nb_search or nb_read on the sources (not the note), fix what is wrong with nb_note_edit, then finish. If it holds nothing taken from the sources, call finish again.`);
-          }
-          if (todoLeft && !todoReminded) {
-            todoReminded = true;
-            why.push(`${todoLeft} of the steps in your plan ${todoLeft > 1 ? 'are' : 'is'} not done. Do what is left, or mark what is done with todo_write (advance or done), and never mark a step done that was not done: when the user stopped the task or a step was dropped, call finish again and say which steps were not done and why.`);
-          }
-          // What a run learned the hard way is kept for the next one in the folder's rules file, read at every start
-          // (Harness²'s experience library: cue, lesson, evidence). The write asks the user like any other.
-          if (hasFolder && (check.fails ?? 0) >= FAILS && !lessonAsked) {
-            lessonAsked = true;
-            why.push(
-              `${check.fails} tool calls failed in this run. If one of them taught you something that saves a later run in this folder (the right build or test command, a flag, a path, a trap), add it to ${rulesName(roots[0].dir)} under a "Lessons" heading, as one line: "When <what you see>: <what to do> (seen: <the error>)". Keep that list under 10 lines. If nothing is worth keeping, call finish again.`,
-            );
-          }
-          if (hasFolder && changedFiles.size > 0 && !preFinishReminded) {
-            const pf = await runPreFinishHooks(dirs, [...changedFiles], signal);
-            if (!pf.ok) {
-              preFinishReminded = true;
-              why.push(...pf.failures);
+          if (!gateCapped) {
+            if (unchecked && !reminded) {
+              reminded = true;
+              why.push(
+                !checks.length
+                  ? `you changed ${unchecked} and have not built, run or tested it since. Check it with run_command first. If it cannot be run here, call finish again and say why.`
+                  : failedCheck
+                    ? `you changed ${unchecked}, and the project's check \`${failedCheck}\` failed since. Fix what fails (the code, not the test) and run it again until it passes. If it failed before your change too, or cannot pass here, call finish again and say why.`
+                    : `you changed ${unchecked} and have not run the project's checks since. Run them with run_command and fix what fails: ${list}. Running one file or opening the page does not count. If they cannot run here, call finish again and say why.`,
+              );
+            }
+            if (check.note && check.note !== noteReminded) {
+              noteReminded = check.note;
+              why.push(`you wrote the note "${check.note}" and have not checked it against the sources since. Check each answer, fact and figure in it with nb_search or nb_read on the sources (not the note), fix what is wrong with nb_note_edit, then finish. If it holds nothing taken from the sources, call finish again.`);
+            }
+            if (todoLeft && !todoReminded) {
+              todoReminded = true;
+              why.push(`${todoLeft} of the steps in your plan ${todoLeft > 1 ? 'are' : 'is'} not done. Do what is left, or mark what is done with todo_write (advance or done), and never mark a step done that was not done: when the user stopped the task or a step was dropped, call finish again and say which steps were not done and why.`);
+            }
+            // What a run learned the hard way is kept for the next one in the folder's rules file, read at every start
+            // (Harness²'s experience library: cue, lesson, evidence). The write asks the user like any other.
+            if (hasFolder && (check.fails ?? 0) >= FAILS && !lessonAsked) {
+              lessonAsked = true;
+              why.push(
+                `${check.fails} tool calls failed in this run. If one of them taught you something that saves a later run in this folder (the right build or test command, a flag, a path, a trap), add it to ${rulesName(roots[0].dir)} under a "Lessons" heading, as one line: "When <what you see>: <what to do> (seen: <the error>)". Keep that list under 10 lines. If nothing is worth keeping, call finish again.`,
+              );
+            }
+            if (hasFolder && changedFiles.size > 0 && !preFinishReminded) {
+              const pf = await runPreFinishHooks(dirs, [...changedFiles], signal);
+              if (!pf.ok) {
+                preFinishReminded = true;
+                why.push(...pf.failures);
+              }
             }
           }
-          if (why.length) return { ok: false, text: `Not finished: ${why.join('\nAlso: ')}` };
+          // sent back once already (or capped): it goes through, and the user reads that it was not checked
+          const notChecked = !unchecked || (!reminded && !gateCapped) ? '' : failedCheck ? `\n\nNot checked: \`${failedCheck}\` failed after the last change.` : checks.length ? `\n\nNot checked: the project's checks (${list}) were not run after the last change.` : '';
+          if (why.length) {
+            check.rejects = (check.rejects ?? 0) + 1;
+            return { ok: false, text: `Not finished: ${why.join('\nAlso: ')}` };
+          }
           const left = hasFolder ? runningIn(dirs) : [];
           return { ok: true, text: String(a.summary ?? '') + notChecked + (left.length ? `\n\nStill running in the background: ${left.join(', ')}.` : '') };
         },
@@ -1615,20 +1723,33 @@ const DROPPED = '(An older tool result, removed to keep the conversation short. 
 const TOOL_IMG_LEAD = /^(?:screenshot|browser_\w+|sub_agent|sub_agent_wait|browser_subagent) result(?:\s*\([^)]+\))?:$/;
 const OMITTED_IMG = '[Earlier screenshot omitted to save tokens; call screenshot or browser_snapshot(look: true) again if needed.]';
 
-// Tool screenshots are sent as user messages (tool results are text-only). Keep only the latest `keep` screenshot
-// messages so long browser/UI runs do not resend every historical JPEG on every subsequent turn.
+// Tool screenshots are sent as user messages (tool results are text-only). Keep only the latest `keep` images
+// so long browser/UI runs do not resend every historical JPEG/PNG on every subsequent turn.
 export function pruneOldImages(messages: ChatCompletionMessageParam[], keep = 2, trigger = keep): number {
-  const hits: number[] = [];
+  const hits: { idx: number; count: number }[] = [];
+  let totalImages = 0;
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     if (m.role !== 'user' || !Array.isArray(m.content)) continue;
-    const hasImg = m.content.some((p) => p.type === 'image_url');
+    const count = m.content.filter((p) => p.type === 'image_url').length;
     const isToolImg = m.content.some((p) => p.type === 'text' && TOOL_IMG_LEAD.test(p.text.trim()));
-    if (hasImg && isToolImg) hits.push(i);
+    if (count > 0 && isToolImg) {
+      hits.push({ idx: i, count });
+      totalImages += count;
+    }
   }
-  if (hits.length <= trigger) return 0;
+  if (totalImages <= trigger) return 0;
+  const keptIndices = new Set<number>();
+  let kept = 0;
+  for (let j = hits.length - 1; j >= 0; j--) {
+    if (kept === 0 || kept + hits[j].count <= keep) {
+      keptIndices.add(hits[j].idx);
+      kept += hits[j].count;
+    } else break;
+  }
   let pruned = 0;
-  for (const idx of hits.slice(0, Math.max(0, hits.length - keep))) {
+  for (const { idx } of hits) {
+    if (keptIndices.has(idx)) continue;
     const m = messages[idx];
     if (m.role !== 'user' || !Array.isArray(m.content)) continue;
     const content: ChatCompletionContentPart[] = m.content.map((p) => (p.type === 'image_url' ? { type: 'text', text: OMITTED_IMG } : p));
@@ -1698,8 +1819,17 @@ export function dropOldResults(messages: ChatCompletionMessageParam[], context: 
   const results = messages.flatMap((m, i) => (m.role === 'tool' && typeof m.content === 'string' && m.content.length > DROPPED.length && !m.content.startsWith(DROPPED.slice(0, 30)) ? [i] : []));
   const drop = keep <= 0 ? results : results.slice(0, -keep);
   for (const i of drop) messages[i] = { ...(messages[i] as ChatCompletionToolMessageParam), content: DROPPED };
+  const thoughts = messages.flatMap((m, i) => {
+    const rc = m.role === 'assistant' ? (m as { reasoning_content?: unknown }).reasoning_content : undefined;
+    return typeof rc === 'string' && rc.length > 0 ? [i] : [];
+  });
+  const dropThoughts = keep <= 0 ? thoughts : thoughts.slice(0, -keep);
+  for (const i of dropThoughts) {
+    const { reasoning_content: _rc, ...rest } = messages[i] as ChatCompletionMessageParam & { reasoning_content?: string };
+    messages[i] = rest as ChatCompletionMessageParam;
+  }
   const prunedImgs = pruneOldImages(messages, 1);
-  return drop.length > 0 || prunedImgs > 0;
+  return drop.length > 0 || prunedImgs > 0 || dropThoughts.length > 0;
 }
 
 // Replaces the one place `oldStr` appears in `text` and saves the result; a file written with CRLF keeps its CRLF.

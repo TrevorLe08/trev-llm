@@ -172,6 +172,7 @@ export interface Stats {
   costBreakdown?: CostBreakdown;
   lastCache?: { prompt: number; cached: number; at: number; dropped?: boolean }; // main provider's latest completed round
   completionTokens?: number;
+  lastCompletionTokens?: number;
   tokensPerSec?: number;
   ttftMs?: number;
   thinkMs?: number; // total thinking time

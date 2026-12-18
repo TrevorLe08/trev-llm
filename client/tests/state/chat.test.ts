@@ -185,3 +185,32 @@ test("confirmCloudSend: checking 'Don\\'t ask again' skips future cloud file pro
   assert.equal(askShowing(), null);
   set({ skipCloudFileConfirm: false });
 });
+
+test('long command_output sub_wait phase stores waiting/bgId/tasks and clears when command_output completes', async () => {
+  let stream!: ReturnType<typeof eventStream>;
+  routes((url, init) => {
+    if (url === '/api/conversations/c6/messages') {
+      stream = eventStream(init?.signal);
+      return stream.res;
+    }
+  });
+  const sending = send('c6', 'wait for bg16', []);
+  await until(() => !!stream, 'stream opened');
+  stream.send('start', view('c6'));
+  stream.send('tool', { id: 'cmd1', name: 'command_output', args: '{"id":"bg16","wait_s":120}', status: 'running', startedAt: 1000 });
+  stream.send('phase', { key: 'sub_wait', label: 'Waiting for bg16…', waiting: 'bg', bgId: 'bg16', tasks: 2 });
+  await until(() => get().streaming?.phase?.key === 'sub_wait', 'bg sub_wait phase');
+
+  const ph = get().streaming!.phase!;
+  assert.equal(ph.waiting, 'bg');
+  assert.equal(ph.bgId, 'bg16');
+  assert.equal(ph.tasks, 2);
+
+  // Completing command_output clears the waiting phase
+  stream.send('tool', { id: 'cmd1', name: 'command_output', args: '{"id":"bg16","wait_s":120}', status: 'done', result: '[bg16] finished', ms: 120000 });
+  await until(() => get().streaming?.phase === undefined, 'phase cleared after command_output done');
+
+  stream.send('done', view('c6'));
+  stream.end();
+  await sending;
+});

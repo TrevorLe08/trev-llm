@@ -96,7 +96,7 @@ export function estTokens(s: string): number {
   return ascii / 4 + other / 2;
 }
 
-// Estimated tokens of API messages as sent (text parts only; images are counted apart).
+// Estimated tokens of API messages as sent (text parts + assistant reasoning_content; images are counted apart).
 export function estMessages(msgs: ChatCompletionMessageParam[]): number {
   let total = 0;
   for (const m of msgs) {
@@ -105,6 +105,18 @@ export function estMessages(msgs: ChatCompletionMessageParam[]): number {
       for (const p of m.content) if (p.type === 'text') total += estTokens(p.text);
     }
     if ('tool_calls' in m && m.tool_calls) total += estTokens(JSON.stringify(m.tool_calls));
+    const rc = (m as { reasoning_content?: unknown }).reasoning_content;
+    if (typeof rc === 'string' && rc) total += estTokens(rc);
+  }
+  return total;
+}
+
+export function countMessageImages(msgs: ChatCompletionMessageParam[]): number {
+  let total = 0;
+  for (const m of msgs) {
+    if (Array.isArray(m.content)) {
+      for (const p of m.content) if (p.type === 'image_url') total++;
+    }
   }
   return total;
 }
@@ -186,7 +198,8 @@ export function splitContext(p: ContextParts, promptTokens?: number): ContextSpl
     (p.project ?? 0) +
     p.files;
   const images = promptTokens && p.images ? Math.max(0, promptTokens - text) : 0;
-  const k = !promptTokens ? 1 : text ? (promptTokens - images) / text : 0;
+  const rawK = !promptTokens ? 1 : text ? (promptTokens - images) / text : 0;
+  const k = !promptTokens ? 1 : Math.min(2.5, rawK);
   const scale = (items: Item[]) => items.map((i) => ({ name: i.name, tokens: Math.round(i.tokens * k) })).sort((a, b) => b.tokens - a.tokens);
   const systemItems = sysList.length ? scale(sysList) : [];
   const userInstructionItems = userList.length ? scale(userList) : [];

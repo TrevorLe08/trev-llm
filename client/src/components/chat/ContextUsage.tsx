@@ -147,6 +147,7 @@ export default function ContextUsage({
     );
 
   const split = stats.context;
+  const replyTokens = live ? (stats.completionTokens ?? 0) : (stats.lastCompletionTokens ?? stats.completionTokens ?? 0);
   const groups: Group[] = split
     ? [
         {
@@ -174,7 +175,7 @@ export default function ContextUsage({
             { label: filesLabel, tokens: split.project ?? 0, color: 'bg-indigo-400' },
             { label: 'Attachments', tokens: split.files, color: 'bg-yellow-500' },
             { label: `Images (${split.imageCount})`, tokens: split.images, color: 'bg-pink-500' },
-            { label: live ? 'This reply (live)' : 'Last reply', tokens: stats.completionTokens ?? 0, color: 'bg-sky-400' },
+            { label: live ? 'This reply (live)' : 'Last reply', tokens: replyTokens, color: 'bg-sky-400' },
           ].filter((r) => r.tokens > 0),
         },
       ].filter((g) => g.rows.length > 0)
@@ -183,7 +184,7 @@ export default function ContextUsage({
           heading: 'Conversation',
           rows: [
             { label: 'Input', tokens: stats.promptTokens ?? 0, color: 'bg-blue-500' },
-            { label: live ? 'This reply (live)' : 'Last reply', tokens: stats.completionTokens ?? 0, color: 'bg-sky-400' },
+            { label: live ? 'This reply (live)' : 'Last reply', tokens: replyTokens, color: 'bg-sky-400' },
           ].filter((r) => r.tokens > 0),
         },
       ];

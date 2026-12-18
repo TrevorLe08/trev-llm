@@ -246,7 +246,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
   const pageUrl = live && /^https?:/.test(live.url) ? live.url : ''; // a page of the web or a local server, not a file
   const saveShot = async () => {
     try {
-      const res = await fetch(`/api/conversations/${conversationId}/browser/still?t=${Date.now()}`);
+      const res = await fetch(`/api/conversations/${conversationId}/browser/still?clean=1&t=${Date.now()}`);
       if (!res.ok) return void toast.error('No picture of the page to save');
       const name = (live?.title || 'page').slice(0, 60);
       const saved = await downloadBlob(`${name} ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.jpg`, await res.blob());

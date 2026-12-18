@@ -505,7 +505,8 @@ test('run_command runs in the working folder, asks per program, and gives the ex
 });
 
 test('psAnd turns && outside quotes into a stop on failure, and leaves the rest alone', () => {
-  const exit = 'if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }';
+  const nativeOk = "($Error.Count -gt 0 -and $Error[0].FullyQualifiedErrorId -like 'NativeCommandError*' -and $LASTEXITCODE -eq 0)";
+  const exit = `if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not ${nativeOk}) { exit 1 } }`;
   assert.equal(psAnd('g++ a.cpp && ./a.exe && echo ok'), `g++ a.cpp\n${exit}\n./a.exe\n${exit}\necho ok`);
   for (const same of ['echo "a && b"', "echo 'a && b'", 'echo "say `"hi`" && go"', 'g++ a.cpp; ./a.exe', '# a && b', '<# x && y #> go']) assert.equal(psAnd(same), same);
   assert.match(psAnd('a || b'), /if \(-not \$__ok\) \{\n\$global:LASTEXITCODE = 0\nb\n/);
@@ -1584,8 +1585,12 @@ test("agent commands do not get the app's own PORT, but keep one the user set", 
   assert.equal(RUN_ENV().PORT, undefined);
   assert.equal(process.env.PORT, new URL(PAGE).port); // the app's own env is left as it was
   process.env.PORT = '5199';
+  const wasForceColor = process.env.FORCE_COLOR;
+  process.env.FORCE_COLOR = '1';
+  t.after(() => (wasForceColor === undefined ? delete process.env.FORCE_COLOR : (process.env.FORCE_COLOR = wasForceColor)));
   assert.equal(RUN_ENV().PORT, '5199');
   assert.equal(RUN_ENV().NO_COLOR, '1');
+  assert.equal(RUN_ENV().FORCE_COLOR, undefined);
 });
 
 test('agent commands and skill scripts do not get variables named like keys, tokens or passwords', async (t) => {
@@ -1746,5 +1751,199 @@ test('cloud agent preserves a rejected plain-text final answer across check cont
     assert.equal(answer.content, longAnswer);
     assert.equal(answer.steps.at(-1).calls.length, 0);
     assert.equal(answer.steps.at(-1).content, longAnswer);
+  }
+});
+
+test('run_command treats 2>&1 stderr warnings with exit 0 as pass, while preserving real failures', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'trev-ps-stderr-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'ok-warn.js'), "console.error('harmless warning'); process.exit(0);\n");
+  writeFileSync(path.join(dir, 'fail-err.js'), "console.error('fatal error'); process.exit(2);\n");
+  const tools = new Map(agentTools(dir, 'all'));
+  const call = (name: string, a: Record<string, unknown>) => tools.get(name)!.run(a, none);
+
+  await call('ws_write', { path: 'app.js', content: 'export const x = 1;\n' });
+  const okRes = await call('run_command', { command: 'node ok-warn.js 2>&1' });
+  assert.equal(okRes.ok, true, okRes.text);
+  assert.match(okRes.text, /exit code: 0/);
+  assert.equal((await call('finish', { summary: 'Done.' })).ok, true);
+
+  const badRes = await call('run_command', { command: 'node fail-err.js 2>&1' });
+  assert.equal(badRes.ok, false);
+  assert.match(badRes.text, /exit code: 2/);
+
+  if (process.platform === 'win32') {
+    const cmdletFail = await call('run_command', { command: 'Get-Content __definitely_missing_file_xyz__' });
+    assert.equal(cmdletFail.ok, false);
+  }
+});
+
+test('temp-file cleanup does not re-dirty finish, edits clear stale failedCheck, and maxRejects caps bounces', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'trev-cleanup-cap-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node test.js' } }));
+  writeFileSync(path.join(dir, 'test.js'), 'process.exit(0);\n');
+  writeFileSync(path.join(dir, 'existing.ts'), 'export const old = 1;\n');
+  mkdirSync(path.join(dir, 'shots'));
+  writeFileSync(path.join(dir, 'shots', 'preview.png'), 'png');
+
+  // 1. Creating a temp test file, passing check, then deleting the temp file and non-code folder allows immediate finish
+  {
+    const tools = new Map(agentTools(dir, 'all', false, { note: '', rejects: 0, maxRejects: 2 }));
+    const call = (name: string, a: Record<string, unknown>) => tools.get(name)!.run(a, none);
+    await call('ws_write', { path: 'temp-check.spec.ts', content: 'console.log("check");\n' });
+    assert.equal((await call('run_command', { command: 'npm test' })).ok, true);
+    assert.equal((await call('ws_delete', { path: 'temp-check.spec.ts' })).ok, true);
+    assert.equal((await call('ws_delete', { path: 'shots', recursive: true })).ok, true);
+    const fin = await call('finish', { summary: 'Cleaned up and done.' });
+    assert.deepEqual(fin, { ok: true, text: 'Cleaned up and done.' });
+  }
+
+  // 2. Deleting a pre-existing code file DOES require a check
+  {
+    const tools = new Map(agentTools(dir, 'all', false, { note: '', rejects: 0, maxRejects: 2 }));
+    const call = (name: string, a: Record<string, unknown>) => tools.get(name)!.run(a, none);
+    assert.equal((await call('ws_delete', { path: 'existing.ts' })).ok, true);
+    const fin = await call('finish', { summary: 'Deleted existing.' });
+    assert.equal(fin.ok, false);
+    assert.match(fin.text, /existing\.ts/);
+  }
+
+  // 3. Editing after a failed check clears stale failedCheck, and maxRejects caps repeated bounces
+  {
+    writeFileSync(path.join(dir, 'test.js'), 'process.exit(1);\n');
+    const check: SelfCheck = { note: '', rejects: 0, maxRejects: 2 };
+    const tools = new Map(agentTools(dir, 'all', false, check));
+    const call = (name: string, a: Record<string, unknown>) => tools.get(name)!.run(a, none);
+    await call('ws_write', { path: 'a.ts', content: 'export const a = 1;\n' });
+    assert.equal((await call('run_command', { command: 'npm test' })).ok, false);
+    // Edit a.ts again without running npm test yet -> bounce message must NOT claim npm test failed since
+    await call('ws_write', { path: 'a.ts', content: 'export const a = 2;\n' });
+    const bounce1 = await call('finish', { summary: 'Try 1' });
+    assert.equal(bounce1.ok, false);
+    assert.doesNotMatch(bounce1.text, /failed since/);
+    assert.match(bounce1.text, /have not run the project's checks since/);
+
+    // Edit again and fail check, triggering bounce 2
+    await call('ws_write', { path: 'a.ts', content: 'export const a = 3;\n' });
+    assert.equal((await call('run_command', { command: 'npm test' })).ok, false);
+    const bounce2 = await call('finish', { summary: 'Try 2' });
+    assert.equal(bounce2.ok, false);
+    assert.equal(check.rejects, 2);
+
+    // Edit again and fail check: maxRejects (2) prevents a 3rd bounce and lets finish through with Not checked note
+    await call('ws_write', { path: 'a.ts', content: 'export const a = 4;\n' });
+    assert.equal((await call('run_command', { command: 'npm test' })).ok, false);
+    const finalRes = await call('finish', { summary: 'Try 3' });
+    assert.equal(finalRes.ok, true);
+    assert.match(finalRes.text, /^Try 3\n\nNot checked: `npm test` failed after the last change\.$/);
+  }
+});
+
+test('ws_delete treats run_command-created temp files as created, pruneOldImages counts total images, and dropOldResults strips old reasoning_content', async (t) => {
+  // 1. run_command-created temp code file (_check.mjs) deleted via ws_delete does NOT block finish; pre-existing file still does
+  const dir = mkdtempSync(path.join(tmpdir(), 'trev-cmd-temp-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'preexisting.ts'), 'export const p = 1;\n');
+  {
+    const tools = new Map(agentTools(dir, 'all'));
+    const call = (name: string, a: Record<string, unknown>) => tools.get(name)!.run(a, none);
+    assert.equal((await call('run_command', { command: `node -e "require('fs').writeFileSync('_check.mjs', 'export const x = 1;\\n')"` })).ok, true);
+    assert.equal((await call('ws_delete', { path: '_check.mjs' })).ok, true);
+    assert.deepEqual(await call('finish', { summary: 'Cleaned cmd temp file.' }), { ok: true, text: 'Cleaned cmd temp file.' });
+
+    assert.equal((await call('ws_delete', { path: 'preexisting.ts' })).ok, true);
+    const blocked = await call('finish', { summary: 'Deleted preexisting.' });
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.text, /preexisting\.ts/);
+  }
+
+  // 2. pruneOldImages counts total image_url parts across multi-image messages
+  const multiShot = (ids: string[]) => ({
+    role: 'user' as const,
+    content: [
+      { type: 'text' as const, text: 'screenshot result:' },
+      ...ids.map((id) => ({ type: 'image_url' as const, image_url: { url: `data:image/jpeg;base64,${id}` } })),
+    ],
+  });
+  const multiMsgs = [multiShot(['1', '2', '3']), multiShot(['4', '5', '6'])];
+  assert.equal(pruneOldImages(multiMsgs, 2, 4), 1);
+  assert.equal((multiMsgs[0].content as { type: string }[]).every((p) => p.type === 'text'), true);
+  assert.equal((multiMsgs[1].content as { type: string }[]).filter((p) => p.type === 'image_url').length, 3);
+
+  // 3. dropOldResults strips reasoning_content on older assistant messages while preserving the last `keep`
+  const longTool = 'z'.repeat(12_000);
+  const thoughtMsgs = [
+    { role: 'user' as const, content: 'go' },
+    { role: 'assistant' as const, content: null, reasoning_content: 'old thought 1', tool_calls: [{ id: 't1', type: 'function' as const, function: { name: 'ws_read', arguments: '{}' } }] },
+    { role: 'tool' as const, tool_call_id: 't1', content: longTool },
+    { role: 'assistant' as const, content: null, reasoning_content: 'recent thought 2', tool_calls: [{ id: 't2', type: 'function' as const, function: { name: 'ws_read', arguments: '{}' } }] },
+    { role: 'tool' as const, tool_call_id: 't2', content: longTool },
+    { role: 'assistant' as const, content: null, reasoning_content: 'recent thought 3', tool_calls: [{ id: 't3', type: 'function' as const, function: { name: 'ws_read', arguments: '{}' } }] },
+    { role: 'tool' as const, tool_call_id: 't3', content: longTool },
+  ];
+  assert.equal(dropOldResults(thoughtMsgs, 30_000, 2, 25_000), true);
+  assert.equal('reasoning_content' in thoughtMsgs[1], false);
+  assert.equal((thoughtMsgs[3] as { reasoning_content?: string }).reasoning_content, 'recent thought 2');
+  assert.equal((thoughtMsgs[5] as { reasoning_content?: string }).reasoning_content, 'recent thought 3');
+});
+
+test('command_output triggers onCommandWait only for wait_s >= 120 when waiting, and wakes on user message', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'trev-bg-wait-'));
+  writeFileSync(path.join(dir, 'slow.js'), "console.log('STARTED'); setTimeout(() => {}, 10000);\n");
+
+  const events: { waiting: boolean; id: string }[] = [];
+  let woke = false;
+  const listeners = new Set<() => void>();
+  const wake = {
+    has: () => woke,
+    listen: (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn)),
+  };
+
+  const tools = new Map(
+    agentTools(dir, 'all', false, { note: '' }, {
+      wake,
+      onCommandWait: (waiting, info) => events.push({ waiting, id: info.id }),
+    }),
+  );
+  const call = (name: string, a: Record<string, unknown>) => tools.get(name)!.run(a, none);
+
+  const ids: string[] = [];
+  try {
+    const started = await call('run_command', { command: 'node slow.js', background: true });
+    assert.equal(started.ok, true);
+    const id = /as (bg\d+)/.exec(started.text)![1];
+    ids.push(id);
+
+    // 1. Short wait (< 120s) does NOT trigger onCommandWait
+    const shortWait = await call('command_output', { id, wait_s: 0.05, until: 'NEVER_MATCH' });
+    assert.equal(shortWait.ok, true);
+    assert.equal(events.length, 0);
+
+    // 2. Long wait (>= 120s) when output ALREADY matches does NOT trigger onCommandWait
+    writeFileSync(path.join(dir, 'ready.js'), "console.log('BOOT'); setTimeout(() => console.log('READY_NOW'), 800); setTimeout(() => {}, 10000);\n");
+    const started2 = await call('run_command', { command: 'node ready.js', background: true });
+    const id2 = /as (bg\d+)/.exec(started2.text)![1];
+    ids.push(id2);
+    await new Promise((r) => setTimeout(r, 1100));
+    const alreadyMatched = await call('command_output', { id: id2, wait_s: 120, until: 'READY_NOW' });
+    assert.equal(alreadyMatched.ok, true);
+    assert.equal(events.length, 0);
+
+    // 3. Long wait (>= 120s) on running job triggers onCommandWait(true/false) and wakes early on user message
+    setTimeout(() => {
+      woke = true;
+      for (const fn of listeners) fn();
+    }, 50);
+    const longWait = await call('command_output', { id, wait_s: 120, until: 'NEVER_MATCH' });
+    assert.equal(longWait.ok, true);
+    assert.match(longWait.text, /The user wrote meanwhile/);
+    assert.deepEqual(events, [
+      { waiting: true, id },
+      { waiting: false, id },
+    ]);
+  } finally {
+    for (const id of ids) await call('command_stop', { id }).catch(() => undefined);
+    rmSync(dir, { recursive: true, force: true });
   }
 });

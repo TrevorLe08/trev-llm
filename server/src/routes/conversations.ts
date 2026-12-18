@@ -344,7 +344,8 @@ conversations.get('/:id/browser', (req, res) => {
 
 // The page as a picture, for the desktop view to show while the app draws over the webview's place.
 conversations.get('/:id/browser/still', async (req, res) => {
-  const picture = await still(getConversation(req.params.id).id);
+  const hideCursor = req.query.clean === '1' || req.query.clean === 'true';
+  const picture = await still(getConversation(req.params.id).id, { hideCursor });
   if (!picture) throw new HttpError(404, 'No page is open');
   res.type('jpeg').set('Cache-Control', 'no-store').send(picture);
 });

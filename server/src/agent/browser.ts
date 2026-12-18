@@ -487,11 +487,73 @@ const shield = (page: Page, off: boolean) =>
     }, off)
     .catch(() => undefined);
 
+async function withHiddenOverlays<T>(page: Page, opts: { shield?: boolean; cursor?: boolean }, fn: () => Promise<T>): Promise<T> {
+  const hideShield = !!opts.shield;
+  const hideCursor = !!opts.cursor;
+  if (!hideShield && !hideCursor) return fn();
+  await page
+    .evaluate(
+      (s, c) => {
+        const w = window as unknown as { __trevHide?: { shield: number; cursor: number } };
+        const state = (w.__trevHide ??= { shield: 0, cursor: 0 });
+        if (s) state.shield++;
+        if (c) state.cursor++;
+        let style = document.getElementById('__trev-shot-hide') as HTMLStyleElement | null;
+        if (!style) {
+          style = document.createElement('style');
+          style.id = '__trev-shot-hide';
+          (document.head || document.documentElement).append(style);
+        }
+        style.textContent = [
+          state.shield > 0 ? 'agent-shield, agent-shield * { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }' : '',
+          state.cursor > 0 ? 'agent-cursor, agent-cursor *, agent-status, agent-status * { visibility: hidden !important; opacity: 0 !important; }' : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+        return new Promise<void>((ok) => {
+          const t = setTimeout(ok, 32);
+          requestAnimationFrame(() => (clearTimeout(t), ok()));
+        });
+      },
+      hideShield,
+      hideCursor,
+    )
+    .catch(() => undefined);
+  try {
+    return await fn();
+  } finally {
+    await page
+      .evaluate(
+        (s, c) => {
+          const w = window as unknown as { __trevHide?: { shield: number; cursor: number } };
+          const state = w.__trevHide;
+          if (!state) return;
+          if (s) state.shield = Math.max(0, state.shield - 1);
+          if (c) state.cursor = Math.max(0, state.cursor - 1);
+          const style = document.getElementById('__trev-shot-hide');
+          if (!style) return;
+          if (state.shield === 0 && state.cursor === 0) style.remove();
+          else {
+            style.textContent = [
+              state.shield > 0 ? 'agent-shield, agent-shield * { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }' : '',
+              state.cursor > 0 ? 'agent-cursor, agent-cursor *, agent-status, agent-status * { visibility: hidden !important; opacity: 0 !important; }' : '',
+            ]
+              .filter(Boolean)
+              .join('\n');
+          }
+        },
+        hideShield,
+        hideCursor,
+      )
+      .catch(() => undefined);
+  }
+}
+
 // What the view shows: the latest picture of the tab in use.
 // The page at the window's size in CSS pixels. Taken at the screen's scale and made smaller here: a screenshot clipped
 // with scale 1/dpr redraws the page at that scale, which the desktop webview showed, so it shrank on every click.
 async function cssShot(page: Page, width: number, height: number, dpr: number) {
-  const full = await page.screenshot({ type: 'jpeg', quality: 60 });
+  const full = await withHiddenOverlays(page, { shield: true, cursor: false }, () => page.screenshot({ type: 'jpeg', quality: 60 }));
   const w = Math.round(width);
   const h = Math.round(height);
   if (dpr <= 1 || w <= 0 || h <= 0) return full;
@@ -1524,30 +1586,36 @@ export const UserInput = z.discriminatedUnion('kind', [
 // The page as it looks now, for the view to show in the desktop webview's place while a menu or a dialog of the app
 // covers it (the webview is drawn over the app, so it is moved away meanwhile).
 const stillInFlight = new Map<string, Promise<Buffer | null>>();
-export async function still(key: string): Promise<Buffer | null> {
-  const existing = stillInFlight.get(key);
+export async function still(key: string, opts?: { hideCursor?: boolean }): Promise<Buffer | null> {
+  const hideCursor = !!opts?.hideCursor;
+  const flightKey = hideCursor ? `${key}:clean` : key;
+  const existing = stillInFlight.get(flightKey);
   if (existing) return existing;
   const s = sessions.get(key);
   if (!s?.browser.connected) return null;
   const p = (async () => {
-    const fresh = await Promise.race([
-      s.page
-        .screenshot({ type: 'jpeg', quality: 85, optimizeForSpeed: true })
-        .then((b) => Buffer.from(b))
-        .catch(() => null),
-      sleep(6000).then(() => null),
-    ]);
+    const fresh = await withHiddenOverlays(s.page, { shield: true, cursor: hideCursor }, () =>
+      Promise.race([
+        s.page
+          .screenshot({ type: 'jpeg', quality: 85, optimizeForSpeed: true })
+          .then((b) => Buffer.from(b))
+          .catch(() => null),
+        sleep(6000).then(() => null),
+      ]),
+    );
     if (fresh) {
-      s.frame = fresh;
-      const tab = s.tabs.find((t) => t.page === s.page);
-      if (tab) tab.frame = fresh;
+      if (!hideCursor) {
+        s.frame = fresh;
+        const tab = s.tabs.find((t) => t.page === s.page);
+        if (tab) tab.frame = fresh;
+      }
       return fresh;
     }
-    return s.frame ?? s.tabs.find((t) => t.page === s.page)?.frame ?? null;
+    return hideCursor ? null : (s.frame ?? s.tabs.find((t) => t.page === s.page)?.frame ?? null);
   })().finally(() => {
-    if (stillInFlight.get(key) === p) stillInFlight.delete(key);
+    if (stillInFlight.get(flightKey) === p) stillInFlight.delete(flightKey);
   });
-  stillInFlight.set(key, p);
+  stillInFlight.set(flightKey, p);
   return p;
 }
 
@@ -1594,7 +1662,7 @@ export async function userInput(key: string, dir: string | string[] | null, i: z
       s.thought = null;
       await s.page.evaluate(() => document.querySelector('agent-cursor')?.remove()).catch(() => undefined);
     }
-    return hands(sessions.get(key), i.kind === 'hold');
+    return hands(sessions.get(key), i.kind === 'hold' && !acting.has(key));
   }
   if (i.kind === 'frame') {
     const f = i.width && i.height ? { width: i.width, height: i.height } : null;

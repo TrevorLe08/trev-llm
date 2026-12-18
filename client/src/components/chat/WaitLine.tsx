@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { BellRing, CirclePause } from 'lucide-react';
+import { useSearchParams } from 'react-router';
 import { api } from '@/api/client.ts';
 import { conversationQuery, queryClient } from '@/api/queries.ts';
-import { guard } from '@/state/store.ts';
+import { useBackground } from '@/components/agent/BrowserView.tsx';
+import { guard, toggleParams, useStore } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
 import type { ConvView } from '@/types.ts';
 
@@ -14,8 +16,13 @@ const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit
 // Under a reply that ended with command_wait: while the run is parked, what it waits for and Cancel wait. The run goes
 // on by itself; the chat page asks the server every few seconds meanwhile (ChatPage.tsx) to follow it.
 export function WaitLine({ conversationId, replyId }: { conversationId: string; replyId: string }) {
+  const [, setParams] = useSearchParams();
   const w = useQuery(conversationQuery(conversationId)).data?.waiting;
-  if (!w || w.reply !== replyId) return null;
+  const active = !!w && w.reply === replyId;
+  const bgJobs = useBackground(conversationId, true, active).data ?? [];
+  if (!active) return null;
+  const runningBg = bgJobs.filter((j) => j.code === null);
+  const runningCount = Math.max(1, runningBg.length);
   const cancel = async () => {
     const v = await guard(() => api<ConvView>(`/conversations/${conversationId}/wait`, 'DELETE'));
     if (v) queryClient.setQueryData(conversationQuery(conversationId).queryKey, v);
@@ -26,6 +33,17 @@ export function WaitLine({ conversationId, replyId }: { conversationId: string; 
       <span className="min-w-0 flex-1">
         Waiting for <span className="font-mono text-foreground">{w.job}</span> ({w.command}){w.until && <> to print “{w.until}” or end</>}: it goes on by itself, by {clock(w.deadline)} at the latest. Writing a message cancels the wait.
       </span>
+      <button
+        type="button"
+        onClick={() => {
+          if (!useStore.getState().showParams) toggleParams();
+          setParams((p) => (p.set('tab', 'commands'), p));
+        }}
+        title={runningBg.map((j) => `${j.id}: ${j.command}`).join('\n') || w.command}
+        className="cursor-pointer rounded-md border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      >
+        {runningCount} {runningCount === 1 ? 'task' : 'tasks'} running
+      </button>
       <Button variant="outline" size="sm" className="h-7" onClick={() => void cancel()}>
         Cancel wait
       </Button>

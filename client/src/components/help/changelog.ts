@@ -16,9 +16,85 @@ export interface ChangelogRelease {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = '1.9.2';
+export const APP_VERSION = '1.9.3';
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    "version": "1.9.3",
+    "date": "2026-12-18",
+    "summary": {
+      "vi": "Giao diện chờ lệnh nền lâu (`wait_s >= 120`) kèm bộ đếm số task đang chạy, ẩn nút Stop trên mọi screenshot & ẩn con trỏ khi tự chụp, cổng `finish` thông minh hơn, xử lý `2>&1` trên PowerShell 5.1, đo context chuẩn hơn, GPU/WebGL cho Chromium chạy nền và căn giữa `ZoomImage`.",
+      "en": "Long background-wait UI (`wait_s >= 120`) with live running-task counter, Stop/cursor hiding on screenshots, smarter `finish` gate, Windows PowerShell 5.1 `2>&1` handling, accurate context accounting, hardware GPU/WebGL for headless Chromium, and full-viewport `ZoomImage` centering."
+    },
+    "items": [
+      {
+        "tag": "fixed",
+        "title": {
+          "vi": "Cổng `finish` thông minh hơn, nhận diện dọn file tạm & chặn lặp bounce",
+          "en": "Smarter agent `finish` gate, temp-file cleanup & bounce cap"
+        },
+        "text": {
+          "vi": "xoá file code tạm vừa tạo trong lượt (qua `ws_write` hoặc `run_command`) hay thư mục không chứa code bằng `ws_delete` không còn bắt chạy lại kiểm tra (vẫn giữ bắt buộc khi xoá file code có sẵn, đồng thời giữ nguyên theo dõi qua `ws_move`), sửa code sẽ xoá trạng thái `failedCheck` cũ, lệnh nền kết thúc sớm cập nhật trạng thái check, giới hạn tối đa 2 lần nhắc lại (`maxRejects: 2`) để tránh vòng lặp sửa-lỗi vô hạn, và hướng dẫn dùng `sub_agent` (`mode: \"browser\"`) / `browser_*` thay cho script Playwright/Puppeteer viết tay.",
+          "en": "deleting newly created temp code files (from `ws_write` or `run_command`) or non-code folders via `ws_delete` no longer re-dirties checks while pre-existing code deletions still require verification (`ws_move` preserves tracking), edits clear stale `failedCheck`, early-exiting background commands update check state, `maxRejects: 2` caps repeated edit-check-fail bounce loops, and `agentParts` steers agents away from ad-hoc Playwright/Puppeteer scripts when `sub_agent` (`mode: \"browser\"`) or `browser_*` is available."
+        }
+      },
+      {
+        "tag": "fixed",
+        "title": {
+          "vi": "Xử lý cảnh báo stderr `2>&1` trên PowerShell 5.1 & dọn `RUN_ENV`",
+          "en": "Windows PowerShell 5.1 `2>&1` stderr warning handling & `RUN_ENV` cleanup"
+        },
+        "text": {
+          "vi": "coi `NativeCommandError*` kèm `$LASTEXITCODE -eq 0` là thành công trên cả lệnh đơn lẫn chuỗi `&&` / `||` để cảnh báo vô hại khi dùng `2>&1` không gây báo lỗi nhầm (vẫn bắt lỗi cmdlet PowerShell và mã thoát khác 0), đồng thời xoá `FORCE_COLOR` trong `RUN_ENV()` khi đã đặt `NO_COLOR=1` để tránh cảnh báo stderr của Node.js.",
+          "en": "treats `NativeCommandError*` with `$LASTEXITCODE -eq 0` as success across single commands, `&&`, and `||` chains so harmless `2>&1` stderr warnings do not fail runs while preserving real non-zero exit codes and PowerShell cmdlet errors, and removes `FORCE_COLOR` from `RUN_ENV()` when `NO_COLOR=1` is set to avoid Node.js stderr warnings."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Đo context chuẩn hơn, tỉa ảnh/reasoning & nén screenshot JPEG",
+          "en": "Accurate context usage, image/reasoning pruning & JPEG screenshot compression"
+        },
+        "text": {
+          "vi": "tách `lastCompletionTokens` cho mục `Last reply` và phép tính auto-compact thay vì cộng dồn nhiều bước, tính thêm `reasoning_content` trong `estMessages()` cùng số ảnh inline qua `countMessageImages()`, giới hạn hệ số scale `splitContext()` ở mức `2.5×`, đếm tổng số ảnh trong `pruneOldImages()` và tỉa sớm hơn trên cloud (`trigger = 4`), dọn `reasoning_content` cũ trong `dropOldResults()`, và tự nén ảnh cục bộ `> 128 KB` (trừ `.gif`) sang JPEG trong tool `screenshot` khi nhẹ hơn.",
+          "en": "tracks `lastCompletionTokens` for `Last reply` in `ContextUsage` and auto-compact math instead of cumulative multi-step tokens, counts `reasoning_content` in `estMessages()` and inline images via `countMessageImages()`, clamps `splitContext()` static scaling to `2.5×`, counts total images in `pruneOldImages()` with earlier cloud pruning (`trigger = 4`), strips older `reasoning_content` in `dropOldResults()`, and automatically re-encodes non-GIF local images `> 128 KB` to JPEG in `screenshot` when smaller."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Bật GPU/WebGL cho headless Chromium & căn giữa `ZoomImage` toàn màn hình",
+          "en": "Hardware GPU/WebGL for headless Chromium & full-viewport `ZoomImage` lightbox"
+        },
+        "text": {
+          "vi": "thêm `headlessArgs(gpu, platform)` bật cờ tăng tốc phần cứng/WebGL theo hệ điều hành (`d3d11` trên Windows, `metal` trên macOS, `--enable-webgl` trên Linux) cho trang WebGL/Three.js kèm tự fallback về render phần mềm nếu khởi chạy GPU lỗi, và chỉnh `ZoomImage` dùng căn giữa toàn viewport thay cho giới hạn `50vw`.",
+          "en": "added `headlessArgs(gpu, platform)` enabling OS-specific ANGLE/WebGL GPU flags (`d3d11` on Windows, `metal` on macOS, `--enable-webgl` on Linux) for WebGL/Three.js pages with automatic software-rendering fallback on failure, and updated `ZoomImage` `DialogContent` to center within full viewport bounds instead of the `50vw` clamp."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Giao diện chờ lệnh nền lâu (`wait_s >= 120`) & bộ đếm số task đang chạy",
+          "en": "Long background-wait UI (`wait_s >= 120`) & live running-task counter"
+        },
+        "text": {
+          "vi": "`command_output` với `wait_s >= 120` tự chuyển sang giao diện chờ gọn giống subagent (ẩn thẻ tool đang quay lúc live, mở khoá ô chat và đánh thức agent ngay khi bạn nhắn tin), đếm tổng cả subagent lẫn background command (`N task(s) running` kèm đồng hồ thời gian, bấm vào mở tab **Commands**/**Subagents**), và thêm nhãn đếm số task đang chạy ngay trên dòng `WaitLine` của `command_wait`.",
+          "en": "`command_output` with `wait_s >= 120` enters a quiet waiting UI matching subagent waits (hiding its spinning tool card while live, unlocking the composer, and waking immediately on user messages), counts both running subagents and background commands (`N task(s) running` with elapsed timer, clicking opens **Commands**/**Subagents**), and adds a clickable running-task count badge to parked `command_wait` (`WaitLine`) banners."
+        }
+      },
+      {
+        "tag": "fixed",
+        "title": {
+          "vi": "Ẩn nút Stop trên mọi screenshot & ẩn con trỏ agent khi tự chụp",
+          "en": "Hide Stop button on all browser screenshots & agent cursor on Save screenshot"
+        },
+        "text": {
+          "vi": "dùng lớp CSS đếm tham chiếu (`withHiddenOverlays`) để mọi ảnh chụp của AI tự ẩn nút **Stop** (`agent-shield`) mà vẫn giữ con trỏ agent, nút **Save screenshot** của bạn (`?clean=1`) ẩn cả nút **Stop** lẫn `agent-cursor`/bong bóng Thinking rồi khôi phục lại ngay sau khi chụp, đồng thời chặn `hold` vẽ lại `agent-shield` giữa lúc tool đang thao tác.",
+          "en": "added ref-counted CSS overlay hiding (`withHiddenOverlays`) so AI browser screenshots hide `agent-shield` (the Stop button) while keeping the agent cursor visible, user **Save screenshot** (`?clean=1`) hides both the Stop button and `agent-cursor`/Thinking bubble and restores overlays afterwards, and `hold` no longer re-injects `agent-shield` mid-action."
+        }
+      }
+    ]
+  },
   {
     "version": "1.9.2",
     "date": "2026-12-17",

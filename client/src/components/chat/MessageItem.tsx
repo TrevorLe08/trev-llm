@@ -13,7 +13,9 @@ import { AUTO, useModels, usePrices } from '@/state/models.ts';
 import ModelIcon from '@/components/models/ModelIcon.tsx';
 import { EffortTag, useReplyEffort } from '@/components/chat/ModelSwitch.tsx';
 import { modelLabel } from '@/lib/model-name.ts';
-import type { Message } from '@/types.ts';
+import type { Message, ToolCall } from '@/types.ts';
+import { argsOf } from '@/lib/tool-label.ts';
+import { useBackground } from '@/components/agent/BrowserView.tsx';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn, fmtDuration } from '@/lib/utils';
@@ -127,10 +129,18 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
     const t = setTimeout(() => setQuiet(true), 800);
     return () => clearTimeout(t);
   }, [live?.rounds, live?.reasoning]);
-  const tailBusy = !!tail && (tail.calls.some((c) => c.status === 'running' || c.status === 'pending') || (!!tail.reasoning && tail.thinkMs === undefined));
+  const bgQuery = useBackground(m.conversation_id, !!live, agent && !!live);
+  const runningBg = agent && live ? (bgQuery.data ?? []).filter((j) => j.code === null) : [];
   const runningSubs = live ? live.rounds.flatMap((r) => r.calls).filter((c) => c.name === 'sub_agent' && c.status === 'running') : [];
   const subWaitPhase = live?.phase?.key === 'sub_wait' ? live.phase : null;
+  const isBgWaiting = subWaitPhase?.waiting === 'bg';
   const showSubStatus = runningSubs.length > 0 || !!subWaitPhase;
+  const runningTasks =
+    bgQuery.data !== undefined
+      ? Math.max(runningSubs.length + runningBg.length, isBgWaiting ? 1 : 0)
+      : Math.max(runningSubs.length, subWaitPhase?.tasks ?? 0, isBgWaiting ? 1 : 0);
+  const isWaitingCall = (c: ToolCall) => isBgWaiting && c.name === 'command_output' && c.status === 'running' && String(argsOf(c).id ?? '').trim() === subWaitPhase?.bgId;
+  const tailBusy = !!tail && (tail.calls.some((c) => (c.status === 'running' && !isWaitingCall(c)) || c.status === 'pending') || (!!tail.reasoning && tail.thinkMs === undefined));
   const working = !!live && !live.phase && !thinking && !tailBusy && (!!content || usedTools || !!reasoning) && (quiet || !tail?.content);
   // Tool replies: the final turn's text is the answer, shown in full; everything before it folds into the steps group.
   const lastRound = rounds?.at(-1);
@@ -288,7 +298,7 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
             <div className="w-full min-w-0">
               {usedTools ? (
                 <div className="flex flex-col gap-2">
-                  <StepsGroup rounds={steps} live={!!live} perRound={perRound} onBack={agent && !live ? (step) => void undoRun(m.conversation_id, m.id, undefined, { step }) : undefined} back={back.data} />
+                  <StepsGroup rounds={steps} live={!!live} perRound={perRound} onBack={agent && !live ? (step) => void undoRun(m.conversation_id, m.id, undefined, { step }) : undefined} back={back.data} waitingBgId={isBgWaiting ? subWaitPhase?.bgId : undefined} />
                   {planAsk && <Markdown text={planAsk} />}
                   {plan && <PlanCard conversationId={m.conversation_id} plan={plan} proceed={proceed} />}
                   {answer &&<Markdown text={answer} cites={m.stats?.sources} live={!!live} />}
@@ -325,13 +335,33 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
                   type="button"
                   onClick={() => {
                     if (!useStore.getState().showParams) toggleParams();
-                    setParams((p) => (p.set('tab', 'helpers'), p));
+                    setParams((p) => (p.set('tab', isBgWaiting && runningSubs.length === 0 ? 'commands' : 'helpers'), p));
                   }}
-                  title={subWaitPhase?.label || runningSubs.map(helperName).join(', ')}
+                  title={
+                    [
+                      subWaitPhase?.label,
+                      runningSubs.length > 0 ? `Subagents: ${runningSubs.map(helperName).join(', ')}` : '',
+                      runningBg.length > 0 ? `Commands: ${runningBg.map((j) => `${j.id}: ${j.command}`).join(', ')}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n') || undefined
+                  }
                   className="flex w-fit cursor-pointer items-center gap-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
                   role="status"
                 >
-                  <span>{runningSubs.length > 0 ? `${runningSubs.length} ${runningSubs.length === 1 ? 'task' : 'tasks'} running` : 'Waiting for background tasks…'}</span>
+                  {isBgWaiting ? (
+                    <>
+                      <span>
+                        Waiting for {subWaitPhase.bgId ?? 'background task'} · {runningTasks} {runningTasks === 1 ? 'task' : 'tasks'} running
+                      </span>
+                      <Elapsed start={subWaitPhase.at} />
+                    </>
+                  ) : (
+                    <>
+                      <span>{runningTasks > 0 ? `${runningTasks} ${runningTasks === 1 ? 'task' : 'tasks'} running` : 'Waiting for background tasks…'}</span>
+                      {subWaitPhase && <Elapsed start={subWaitPhase.at} />}
+                    </>
+                  )}
                 </button>
               )}
             </div>

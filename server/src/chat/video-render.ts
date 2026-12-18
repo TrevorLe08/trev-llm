@@ -13,15 +13,24 @@ export const PAGE = process.env.PAGE_URL ?? `http://localhost:${process.env.API_
 // (chromium.ts), or BROWSER_PATH. Its profile is
 // a new empty one each time (puppeteer's, removed when it closes): chats run browsers side by side, and one profile
 // folder is locked by the first browser that opens it.
+const BASE_ARGS = ['--hide-scrollbars', '--mute-audio'];
+
+export function headlessArgs(gpu: boolean, platform = process.platform): string[] {
+  if (!gpu) return [...BASE_ARGS];
+  if (platform === 'win32') return [...BASE_ARGS, '--use-gl=angle', '--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist'];
+  if (platform === 'darwin') return [...BASE_ARGS, '--use-gl=angle', '--use-angle=metal', '--enable-webgl', '--ignore-gpu-blocklist'];
+  return [...BASE_ARGS, '--enable-webgl', '--ignore-gpu-blocklist'];
+}
+
 export const headless = async (need: string) => {
   const exe = await chromiumFor(need);
   if (!existsSync(exe)) throw new Error(`no browser at BROWSER_PATH (${exe})`);
   // without __COMPAT_LAYER (an app started by its installer has it): with it Edge starts itself again without it and
   // quits, so the launch failed ("Code: 0") and left that Edge running
   const { __COMPAT_LAYER, ...env } = process.env;
-  const launch = () => puppeteer.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'], env });
-  // a browser now and then quits as it starts ("Failed to launch the browser process: Code: 0", e.g. Edge while it updates): once more, a moment later
-  return launch().catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(launch));
+  const launch = (gpu: boolean) => puppeteer.launch({ executablePath: exe, headless: true, args: headlessArgs(gpu), env });
+  // Prefer hardware GPU for WebGL/Three.js, falling back to software rendering if GPU launch fails or Edge is updating
+  return launch(true).catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(() => launch(false)));
 };
 
 // A page as a JPEG, as a browser shows it at that size (the agent's screenshot tool): the window only, or with

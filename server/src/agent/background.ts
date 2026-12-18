@@ -178,19 +178,43 @@ function track(dir: string, command: string, child: ChildProcess, shown: string,
   return job.id;
 }
 
-// Resolves when `ready` holds after some output, or the command ends, or `ms` pass, or `signal` aborts.
-function waitOn(j: Bg, ms: number, ready: () => boolean, signal?: AbortSignal) {
-  return new Promise<void>((done) => {
-    const end = () => {
-      clearTimeout(timer);
+export type Wake = { has: () => boolean; listen: (fn: () => void) => () => void } | (() => boolean);
+export interface BgWaitInfo {
+  id: string;
+  command: string;
+  waitMs: number;
+  until?: string;
+}
+
+// Resolves when `ready` holds after some output, or the command ends, or `ms` pass, or `signal` aborts, or `wake` fires.
+function waitOn(j: Bg, ms: number, ready: () => boolean, signal?: AbortSignal, wake?: Wake): Promise<'done' | 'wake'> {
+  const hasWake = typeof wake === 'function' ? wake : wake ? wake.has : () => false;
+  return new Promise<'done' | 'wake'>((done) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let wakeTimer: ReturnType<typeof setInterval> | undefined;
+    let unlisten: (() => void) | undefined;
+    const finish = (why: 'done' | 'wake') => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (wakeTimer) clearInterval(wakeTimer);
+      unlisten?.();
       j.wake.delete(check);
-      signal?.removeEventListener('abort', end);
-      done();
+      signal?.removeEventListener('abort', onAbort);
+      done(why);
     };
-    const check = () => void ((j.code !== null || ready()) && end());
-    const timer = setTimeout(end, ms);
+    const onAbort = () => finish('done');
+    const check = () => {
+      if (j.code !== null || ready() || signal?.aborted) return finish('done');
+      if (hasWake()) return finish('wake');
+    };
+    timer = setTimeout(() => finish('done'), ms);
+    if (typeof wake === 'function') wakeTimer = setInterval(check, 500);
+    else if (wake) unlisten = wake.listen(check);
     j.wake.add(check);
-    signal?.addEventListener('abort', end, { once: true });
+    signal?.addEventListener('abort', onAbort, { once: true });
+    check();
   });
 }
 // `until` (a regular expression): wait for unread output that matches it, not for any new line (a build printing its
@@ -199,13 +223,28 @@ export const untilOf = (until: unknown) => (String(until ?? '').trim() ? new Reg
 
 // What a command printed since the last read and how it stands, waiting up to `waitMs` for something new (or for
 // `until`) or its end. Silent for long while running: it says so, with its last lines again.
-export async function readBackground(dirs: string | string[], id: unknown, waitMs = 0, signal?: AbortSignal, until?: RegExp | null) {
+export async function readBackground(
+  dirs: string | string[],
+  id: unknown,
+  waitMs = 0,
+  signal?: AbortSignal,
+  until?: RegExp | null,
+  opts?: { wake?: Wake; onWait?: (waiting: boolean, info: BgWaitInfo) => void },
+) {
   const j = find(dirs, id);
   pruneFinishedJobs();
   const ready = () => (until ? until.test(j.out.slice(j.seen)) : j.out.length > j.seen);
+  let wokeByUser = false;
   if (waitMs > 0 && j.code === null && !ready()) {
-    await waitOn(j, waitMs, ready, signal);
-    if (j.code === null) await sleep(SETTLE_MS, signal);
+    const info: BgWaitInfo = { id: j.id, command: j.command, waitMs, ...(until ? { until: until.source } : {}) };
+    opts?.onWait?.(true, info);
+    try {
+      const why = await waitOn(j, waitMs, ready, signal, opts?.wake);
+      wokeByUser = why === 'wake';
+      if (!wokeByUser && j.code === null) await sleep(SETTLE_MS, signal);
+    } finally {
+      opts?.onWait?.(false, info);
+    }
   }
   const fresh = j.out.slice(j.seen);
   j.seen = j.out.length;
@@ -215,6 +254,7 @@ export async function readBackground(dirs: string | string[], id: unknown, waitM
   return [
     `[${j.id}] ${state(j)} · ${j.command}`,
     shown.trim() || nothing,
+    wokeByUser && '(The user wrote meanwhile — see their message next.)',
     until && j.code === null && !until.test(fresh) && `(nothing matching "${until.source}" yet)`,
     stalled && !shown.trim() && j.out.trim() && `Its last lines:\n${j.out.slice(-TAIL).trim()}`,
     stalled &&

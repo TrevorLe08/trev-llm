@@ -97,13 +97,16 @@ Trev LLM started from a simple personal need: having a local-first **Chat & Note
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; an optional animated banana cat mascot pet on the chat bar; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides and an in-app **Changelog** modal (`v1.2.3`+) in Vietnamese and English |
 
-## What's new in 1.9.2
+## What's new in 1.9.3
 
-- **Snappier browser cursor & fixed Save screenshot:** replaced multi-step `glide()` sleeps with a time-bounded WAAPI glide (`100–320 ms`), shortened network settle/scroll/typing delays so browser clicks finish around ~1s, hardened `still()` / `cssShot()`, and allowed `blob:` URLs in Tauri's `own(url)` so **Save screenshot** works reliably.
-- **Native Save As dialog for all downloads:** added `pick_save_path` and `.on_download` hooks across Tauri webviews plus `showSaveFilePicker` support and suggested filenames across FileViewer, CreatedFiles, Podcast, Video, and Skill downloads so every download prompts for your target folder instead of saving silently to Downloads.
-- **Preserved draft answers, cleaner `sub_agent` cards & monorepo checks:** keeps rejected plain-text final answers across check continuations and Stop, improves `sub_agent` card wrapping, and strips workspace flags (`pnpm --filter ... build`, `vite build`, `oxlint`) in `isProjectCheck`.
+- **Smarter agent `finish` gate, temp-file cleanup & bounce cap:** deleting newly created temp code files or non-code folders via `ws_delete` no longer re-dirties checks (`ws_move` preserves tracking), edits clear stale `failedCheck`, early-exiting background commands update check state, `maxRejects: 2` caps repeated check-edit-fail bounce loops, and `agentParts` steers agents away from ad-hoc Playwright/Puppeteer scripts when `sub_agent` (`mode: "browser"`) or `browser_*` is available.
+- **Windows PowerShell 5.1 `2>&1` stderr handling & `RUN_ENV` cleanup:** treats `NativeCommandError*` with `$LASTEXITCODE -eq 0` as success across single commands, `&&`, and `||` chains while preserving real failures and cmdlet errors, and strips `FORCE_COLOR` when `NO_COLOR=1` is set to avoid Node.js stderr warnings.
+- **Accurate context usage, image/reasoning pruning & JPEG screenshot compression:** tracks `lastCompletionTokens` for `Last reply` and auto-compact math, counts `reasoning_content` and inline images with `2.5×` static bucket clamping in `splitContext()`, counts total images in `pruneOldImages()` with earlier cloud pruning (`trigger = 4`), strips older `reasoning_content` in `dropOldResults()`, and re-encodes non-GIF local images `> 128 KB` to JPEG in `screenshot` when smaller.
+- **Hardware GPU/WebGL for headless Chromium & full-viewport `ZoomImage`:** enables platform ANGLE/WebGL GPU flags in `headlessArgs()` with automatic software fallback on launch failure, and centers enlarged images in `ZoomImage` across full viewport bounds instead of the `50vw` clamp.
+- **Long background-wait UI (`wait_s >= 120`) & running-task counter:** `command_output` waits of 120s+ enter the quiet waiting UI matching subagents (hiding the live spinner card, unlocking the composer, and waking immediately on user messages), display the combined count of running subagents and background commands (`N task(s) running` + elapsed timer), and show a clickable running-task badge on parked `command_wait` banners.
+- **Clean browser screenshots without Stop button or user-shot cursor:** `withHiddenOverlays` hides `agent-shield` (Stop) in AI screenshots while keeping the cursor visible, user **Save screenshot** (`?clean=1`) hides both Stop and `agent-cursor`/Thinking bubble and restores them afterwards, and `hold` no longer re-injects `agent-shield` mid-action.
 
-*(1.9.1 brought always-on `browser` subagent with execution-model fallback, mid-run Ctrl + Enter chat-turn splitting, `gemini-decision-1`/`2` + dynamic Google discovery, and Kernel32 Windows child-process cleanup.)*
+*(1.9.2 brought snappier browser cursor glide, fixed desktop Save screenshot & `blob:` downloads, native Save As dialogs for all app downloads, preserved draft answers, and monorepo project-check detection.)*
 
 ## Built with
 

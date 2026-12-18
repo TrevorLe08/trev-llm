@@ -1431,3 +1431,123 @@ test('browser subagent falls back to active execution model (not subTarget) when
   const browserCall = calls.find((c) => c.name === 'sub_agent' && c.sub?.mode === 'browser');
   assert.equal(browserCall?.sub?.model, 'main-m');
 });
+
+test('cloud plain-text finish allows temp-file cleanup without bouncing and caps repeated check-edit-fail loops', async () => {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'webgenai-cloud-loop-')));
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node test.js' } }));
+  writeFileSync(path.join(dir, 'test.js'), 'process.exit(0);\n');
+  mkdirSync(path.join(dir, 'shots'));
+  writeFileSync(path.join(dir, 'shots', 'one.png'), 'png');
+  run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'cloud', 'cloud', 'p-main');
+
+  try {
+    // 1. Create temp .spec.ts, pass project check, delete temp file + screenshot folder, finish in plain text with 0 bounces
+    mainSeen.length = 0;
+    let step = 0;
+    let sawNotFinished = false;
+    onMain = (b) => {
+      if (b.messages.some((m) => String(m.content).includes('Not finished:'))) sawNotFinished = true;
+      step++;
+      if (step === 1) return { call: { name: 'ws_write', args: { path: 'temp.spec.ts', content: 'export const t = 1;\n' } } };
+      if (step === 2) return { call: { name: 'run_command', args: { command: 'npm test' } } };
+      if (step === 3) return { call: { name: 'ws_delete', args: { path: 'temp.spec.ts' } } };
+      if (step === 4) return { call: { name: 'ws_delete', args: { path: 'shots', recursive: true } } };
+      return { content: 'All verified and temp test files cleaned up.' };
+    };
+    const conv1 = await apiReq('POST', '/conversations', { agentDir: dir, agent: { approval: 'all' } });
+    assert.equal(conv1.status, 200);
+    const id1 = (conv1.json as { conversation: { id: string } }).conversation.id;
+    const res1 = await sendRun(id1, 'Verify and clean up', 'high', 'reason-m');
+    assert.equal(res1.status, 200);
+    assert.equal(sawNotFinished, false);
+    const view1 = await apiReq('GET', `/conversations/${id1}`);
+    const last1 = (view1.json.messages as { role: string; content: string; stats?: { finishReason?: string } }[]).at(-1)!;
+    assert.equal(last1.content, 'All verified and temp test files cleaned up.');
+    assert.equal(last1.stats?.finishReason, 'stop');
+
+    // 2. Repeatedly edit code + fail check + answer in plain text -> capped at 2 bounces, never infinite-loops
+    writeFileSync(path.join(dir, 'test.js'), 'process.exit(1);\n');
+    mainSeen.length = 0;
+    let round = 0;
+    let bounceCount = 0;
+    let editIdx = 0;
+    onMain = (b) => {
+      const lastMsg = String(b.messages.at(-1)?.content ?? '');
+      if (lastMsg.includes('Not finished:')) bounceCount++;
+      round++;
+      if (round === 1 || lastMsg.includes('Not finished:')) {
+        editIdx++;
+        return { call: { name: 'ws_write', args: { path: 'app.ts', content: `export const v = ${editIdx};\n` } } };
+      }
+      if (b.messages.at(-1)?.role === 'tool' && String(b.messages.at(-1)?.content).includes('app.ts')) {
+        return { call: { name: 'run_command', args: { command: 'npm test' } } };
+      }
+      return { content: 'Done with my final explanation.' };
+    };
+    const conv2 = await apiReq('POST', '/conversations', { agentDir: dir, agent: { approval: 'all' } });
+    assert.equal(conv2.status, 200);
+    const id2 = (conv2.json as { conversation: { id: string } }).conversation.id;
+    const res2 = await sendRun(id2, 'Fix app.ts', 'high', 'reason-m');
+    assert.equal(res2.status, 200);
+    assert.equal(bounceCount, 2);
+    const view2 = await apiReq('GET', `/conversations/${id2}`);
+    const last2 = (view2.json.messages as { role: string; content: string; stats?: { finishReason?: string } }[]).at(-1)!;
+    assert.equal(last2.stats?.finishReason, 'stop');
+    assert.match(last2.content, /Done with my final explanation\./);
+    assert.match(last2.content, /Not checked: `npm test` failed after the last change\./);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    run('UPDATE providers SET location = ?, category = ? WHERE id = ?', 'local', '', 'p-main');
+  }
+});
+
+test('long command_output (wait_s >= 120) emits sub_wait phase with bg info and task count, and POST /messages/:id/say wakes it', async () => {
+  mainSeen.length = 0;
+  let step = 0;
+  let bgId = '';
+  let sawWokeNote = false;
+
+  onMain = (b) => {
+    step++;
+    if (step === 1) return { call: { name: 'run_command', args: { command: 'node -e "setTimeout(() => {}, 15000)"', background: true } } };
+    if (step === 2) {
+      const toolText = String(b.messages.at(-1)?.content ?? '');
+      bgId = /as (bg\d+)/.exec(toolText)?.[1] ?? '';
+      return { call: { name: 'command_output', args: { id: bgId, wait_s: 120, until: 'DONE_MARKER' } } };
+    }
+    if (step === 3) {
+      sawWokeNote =
+        b.messages.some((m) => m.role === 'tool' && String(m.content).includes('The user wrote meanwhile')) &&
+        b.messages.some((m) => m.role === 'user' && String(m.content).includes('stop waiting now'));
+      return { call: { name: 'command_stop', args: { id: bgId } } };
+    }
+    return { call: { name: 'finish', args: { summary: 'Stopped and handled user message.' } } };
+  };
+
+  const conv = await createRun({ approval: 'all' });
+  const running = sendRun(conv.id, 'Start a background command and wait for it');
+  const { getJob } = await import('../../src/core/jobs.ts');
+  let replyId = '';
+  let waitEvent = '';
+  for (let i = 0; i < 150; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    const got = await apiReq('GET', `/conversations/${conv.id}`);
+    replyId = (got.json.active as string) ?? '';
+    const events = replyId ? (getJob(replyId)?.events ?? []) : [];
+    const hit = events.find((ev) => ev.includes('"key":"sub_wait"') && ev.includes('"waiting":"bg"'));
+    if (hit) {
+      waitEvent = hit;
+      break;
+    }
+  }
+  assert.ok(replyId && waitEvent, 'expected sub_wait phase event with waiting=bg');
+  assert.match(waitEvent, new RegExp(`"bgId":"${bgId}"`));
+  assert.match(waitEvent, /"tasks":1/);
+
+  const sayRes = await apiReq('POST', `/messages/${replyId}/say`, { content: 'stop waiting now' });
+  assert.equal(sayRes.status, 200);
+
+  const res = await running;
+  assert.equal(res.status, 200);
+  assert.equal(sawWokeNote, true);
+});

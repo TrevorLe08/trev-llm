@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aboutUser, autoCompactRatio, autoCompactThreshold, estTokens, shouldAutoCompact, splitContext, styleGuide, toolParts, userPrompt } from '../../src/chat/context.ts';
+import { aboutUser, autoCompactRatio, autoCompactThreshold, countMessageImages, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, toolParts, userPrompt } from '../../src/chat/context.ts';
 import { apiParams } from '../../src/chat/schema.ts';
 import type { Toolset } from '../../src/tools/index.ts';
 
@@ -119,4 +119,40 @@ test('autoCompactRatio clamps 10..90, floors small models at 8k, respects custom
   const sent = apiParams({ temperature: 0.7, auto_compact_pct: 20 }, { kind: 'openai', base_url: 'https://api.openai.com/v1' });
   assert.equal('auto_compact_pct' in sent, false);
   assert.equal(sent.temperature, 0.7);
+});
+
+test('estMessages counts reasoning_content, countMessageImages counts image parts, and splitContext clamps static scaling', () => {
+  const msgs = [
+    { role: 'assistant' as const, content: 'abcd', reasoning_content: 'abcdefgh' },
+    {
+      role: 'user' as const,
+      content: [
+        { type: 'text' as const, text: 'abcd' },
+        { type: 'image_url' as const, image_url: { url: 'data:image/jpeg;base64,1' } },
+        { type: 'image_url' as const, image_url: { url: 'data:image/jpeg;base64,2' } },
+      ],
+    },
+  ];
+  assert.equal(estMessages(msgs), 4);
+  assert.equal(countMessageImages(msgs), 2);
+
+  // Even when images === 0 and promptTokens is 10x larger than text estimates, static buckets are capped at 2.5x
+  const s = splitContext(
+    {
+      system: 2000,
+      systemItems: [{ name: 'Agent prompt', tokens: 2000 }],
+      tools: [{ name: 'ws_read', tokens: 10000 }],
+      mcp: [{ name: 'mcp__x__y', tokens: 400 }],
+      skills: [{ name: 'pdf', tokens: 200 }],
+      chat: 10000,
+      files: 0,
+      images: 0,
+    },
+    300_000,
+  );
+  assert.equal(s.system, 5000);
+  assert.equal(s.tools, 25000);
+  assert.equal(s.mcp, 1000);
+  assert.equal(s.skills, 500);
+  assert.equal(s.system + s.tools + s.mcp + s.skills + s.chat + s.files + s.images, 300_000);
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
-import { headless } from '../../src/chat/video-render.ts';
+import { headless, headlessArgs } from '../../src/chat/video-render.ts';
 
 // an Edge or Chrome on this computer stands in for the app's own Chromium (BROWSER_PATH), so tests never download it
 const installed = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
@@ -19,4 +19,11 @@ test('headless: starts under a compatibility layer', { skip: !browser && 'no Edg
   } finally {
     delete process.env.__COMPAT_LAYER;
   }
+});
+
+test('headlessArgs enables platform GPU flags when gpu=true and falls back to base flags when gpu=false', () => {
+  assert.deepEqual(headlessArgs(false, 'win32'), ['--hide-scrollbars', '--mute-audio']);
+  assert.deepEqual(headlessArgs(true, 'win32'), ['--hide-scrollbars', '--mute-audio', '--use-gl=angle', '--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist']);
+  assert.deepEqual(headlessArgs(true, 'darwin'), ['--hide-scrollbars', '--mute-audio', '--use-gl=angle', '--use-angle=metal', '--enable-webgl', '--ignore-gpu-blocklist']);
+  assert.deepEqual(headlessArgs(true, 'linux'), ['--hide-scrollbars', '--mute-audio', '--enable-webgl', '--ignore-gpu-blocklist']);
 });
