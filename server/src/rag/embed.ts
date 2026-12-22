@@ -14,7 +14,7 @@ import { modelId, vendorOf } from '../models/vendors.ts';
 import { ensureIndexed, searchChunks, type Passage } from './chunks.ts';
 
 // Search by meaning beside the keyword search: each passage of rag_fts gets a vector from the embedding model picked on
-// the Models page, a question gets one too, and the passages nearest to it are ranked together with BM25's. A question
+// the Models tab of the provider, a question gets one too, and the passages nearest to it are ranked together with BM25's. A question
 // in Vietnamese then finds the English passage that says the same. Without a model, or while it fails or has not got to
 // a source yet, the keyword search alone answers, as before.
 export const EmbedChoice = ModelChoice; // a provider's model, or one at an endpoint typed on the tab (models/endpoint.ts)
@@ -153,7 +153,7 @@ async function drain() {
     }
   } catch (err) {
     job.error = friendlyError(err, 'Embedding');
-    queue.clear(); // asked again by the next question, or by Build on the Models page
+    queue.clear(); // asked again by the next question, or by Build on the Models tab of the provider
   } finally {
     job.running = false;
   }

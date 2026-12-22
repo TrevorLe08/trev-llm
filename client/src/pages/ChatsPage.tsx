@@ -52,7 +52,7 @@ export default function ChatsPage() {
       </header>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-0.5 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Kind of chat">
+        <div className="flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5" role="tablist" aria-label="Kind of chat">
           {MODES.map(([id, label]) => (
             <button
               key={id}

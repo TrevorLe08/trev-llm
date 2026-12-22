@@ -45,7 +45,7 @@ export type Style = z.infer<typeof Style>;
 export const Settings = z.object({
   providerId: z.string(),
   model: z.string().min(1, 'No model selected'),
-  // Normally empty: the server uses the model's saved settings (Models page). When sent, they override those.
+  // Normally empty: the server uses the model's saved settings (the Models tab of the provider). When sent, they override those.
   systemPrompt: z.string().max(200_000).optional(),
   params: Params.optional(),
   tools: z.boolean().default(false), // offer MCP + skill tools to the model

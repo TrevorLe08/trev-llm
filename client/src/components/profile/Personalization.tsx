@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { DEFAULT_STYLE, setIntelligentUi, setStyle, useStore, type Level, type Style, type Tone } from '@/state/store.ts';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Link } from 'react-router';
+import ModelConfigDialog, { type ConfigTarget } from '@/components/models/ModelConfig.tsx';
 
 const TONES: [Tone, string, string][] = [
   ['default', 'Default', 'The model’s own style'],
@@ -38,6 +39,7 @@ const Row = ({ id, label, help, children }: { id: string; label: string; help: s
 export function PersonalizationSettings() {
   const style = useStore((s) => s.style);
   const ui = useStore((s) => s.intelligentUi);
+  const [config, setConfig] = useState<ConfigTarget | null>(null);
   const changed = JSON.stringify(style) !== JSON.stringify(DEFAULT_STYLE);
 
   return (
@@ -87,11 +89,12 @@ export function PersonalizationSettings() {
       </div>
       <p className="text-xs text-muted-foreground">
         Instructions for every chat go in the system prompt:{' '}
-        <Link to="/models" className="text-primary underline-offset-4 hover:underline">
-          Models → Defaults for all models
-        </Link>{' '}
+        <button type="button" onClick={() => setConfig({ providerId: '*', model: '*', title: 'Defaults for all models', llama: true })} className="cursor-pointer text-primary underline-offset-4 hover:underline">
+          Defaults for all models
+        </button>{' '}
         (or one model's own Settings). It wins over the options above when the two disagree.
       </p>
+      <ModelConfigDialog target={config} onClose={() => setConfig(null)} />
     </section>
   );
 }

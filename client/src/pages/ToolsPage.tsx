@@ -22,7 +22,7 @@ export default function ToolsPage() {
           <h1 className="text-xl font-semibold">Tools</h1>
           <p className="text-sm text-muted-foreground">Reusable skills, MCP servers available when Tools is on, and the engines an agent searches the web with.</p>
         </div>
-        <div role="tablist" className="inline-flex gap-1 rounded-lg bg-muted p-1">
+        <div role="tablist" className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1">
           {TABS.map(([id, label, Icon]) => (
             <NavLink
               key={id}

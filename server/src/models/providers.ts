@@ -34,7 +34,7 @@ export interface ModelInfo {
   loaded: { id: string; contextLength?: number }[];
   state?: string; // llama.cpp: unloaded | loading | loaded | sleeping | downloading | incomplete
   starred?: boolean; // the user's favourites; Auto picks these first
-  hidden?: boolean; // kept off the model pickers (and Auto); still listed on the Models page
+  hidden?: boolean; // kept off the model pickers (and Auto); still listed on the Models tab of the provider
   error?: ModelError; // last error this model answered with
   reasoning?: Effort[]; // reasoning_effort values the model takes; absent = no reasoning control
   price?: { input: number; cached: number | null; output: number }; // USD per million tokens, when the provider lists it (OpenRouter)
@@ -248,7 +248,7 @@ export function effectiveEffort(info: ModelInfo | undefined, effort: Effort | un
 }
 
 // The model list plus what the app knows about each model: starred by the user, its icon, last error. Models the user
-// removed are left out (a router lists hundreds), so the pickers, Auto and the Models page never see them.
+// removed are left out (a router lists hundreds), so the pickers, Auto and the Models tab of the provider never see them.
 export async function listModelsWithState(p: ProviderRow, opts?: { refresh?: boolean }): Promise<ModelInfo[]> {
   const customRows = all<{ model: string; name: string }>('SELECT model, name FROM model_custom WHERE provider_id = ? ORDER BY model', p.id);
   const customMap = new Map(customRows.map((c) => [c.model, c.name]));

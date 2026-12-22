@@ -25,7 +25,8 @@ import { embedAllSources, embedChoice, notebookEmbedStatus } from '../rag/embed.
 import { picturesIn, startImages } from '../rag/images.ts';
 import { resolveOcrTarget, startVisionOcr, stopVisionOcr } from '../rag/ocr-vision.ts';
 import { attachmentIdsOf, contentUploadIdsOf, dropUnusedAttachments, flushDeleted, shotIdsOf } from '../chat/store.ts';
-import { fetchSource, paperSource } from '../chat/web-sources.ts';
+import { fetchSource, paperSource, renderSource } from '../chat/web-sources.ts';
+import { chromiumState } from '../chat/chromium.ts';
 import { academicEmail, SEARCH_KINDS, searchLinks } from '../tools/search.ts';
 import { dropWebResearch, normalUrl, runs, sameRuns, startWebResearch, suggestSearches, thin, webResearchOf } from '../chat/web-research.ts';
 import { ingest, ocrStatusMap } from './uploads.ts';
@@ -116,7 +117,7 @@ notebooks.get('/:id/embedding', (req, res) => {
 notebooks.post('/:id/embedding', async (req, res) => {
   const n = getNotebook(req.params.id);
   const c = embedChoice();
-  if (!c) throw new HttpError(400, 'Pick an embedding model first, on the Models page (Embedding tab)');
+  if (!c) throw new HttpError(400, 'Pick an embedding model first under Roles → Embedding');
   const p = choiceProvider(c);
   assertMayUse(p);
   checkPaidRequest(p, { kind: 'embed', isExplicit: true, peekBypass: true });
@@ -244,21 +245,27 @@ export async function importWebPages(notebookId: string, items: WebItem[], signa
       /* keep fallback */
     }
     const safe = it.title.replace(/[\\/:*?"<>|\s]+/g, ' ').trim().slice(0, 80).trim() || host;
-    return { url: it.url, name: `${safe}.md`, mime: 'text/plain' as const, data: Buffer.from(it.content!, 'utf8'), abstractOnly: false };
+    // said in the source itself: a search engine often gives only the parts of a page that match
+    const text = `[The page itself could not be read: this is the text ${it.engine || 'the search engine'} gave of it, parts may be missing.]\n\n${it.content!}`;
+    return { url: it.url, name: `${safe}.md`, mime: 'text/plain' as const, data: Buffer.from(text, 'utf8'), abstractOnly: false };
   };
   // read four at a time; added one by one (names are checked against those taken)
   const read = async (it: (typeof items)[number]) => {
     if (it.paper) return paperSource(it.paper, academicEmail(), signal);
+    const given = it.content && !thin(it.content);
+    let little: Awaited<ReturnType<typeof fetchSource>> | null = null;
     try {
       const got = await fetchSource(it.url, it.title, signal);
-      if (got.mime !== 'application/pdf' && thin(got.data.toString('utf8')) && it.content && !thin(it.content)) {
-        return contentSource(it);
-      }
-      return { ...got, abstractOnly: false };
+      if (got.mime === 'application/pdf' || !thin(got.data.toString('utf8'))) return { ...got, abstractOnly: false };
+      little = got;
     } catch (err) {
-      if (signal.aborted || !it.content || thin(it.content)) throw err;
-      return contentSource(it);
+      if (signal.aborted || (!given && !(err as { scripted?: boolean }).scripted)) throw err;
     }
+    // nearly no text: what the search engine read of it, else the page once its scripts have run
+    if (given) return contentSource(it);
+    // a page with a few words may be only a menu: not worth asking the user to download the browser for
+    if (little && chromiumState().status !== 'ready') return { ...little, abstractOnly: false };
+    return { ...(await renderSource(it.url, it.title, signal)), abstractOnly: false };
   };
   const pages: PromiseSettledResult<Awaited<ReturnType<typeof read>>>[] = [];
   for (let i = 0; i < todo.length; i += 4) pages.push(...(await Promise.allSettled(todo.slice(i, i + 4).map(read))));

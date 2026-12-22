@@ -69,6 +69,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   // an agent run working here takes messages without being stopped: they go in before its next step
   const runBusy = useStore((s) => chat?.agent_dir != null && !!conversationId && s.streaming?.conversationId === conversationId);
   const subWaiting = useStore((s) => chat?.agent_dir != null && !!conversationId && s.streaming?.conversationId === conversationId && s.streaming?.phase?.key === 'sub_wait');
+  // the thinking effort and the approval mode of an answer stay as it started (a new chat has no id until it answers)
+  const locked = useStore((s) => !!s.streaming && (!s.streaming.conversationId || s.streaming.conversationId === conversationId));
   const [text, setText] = useState('');
   const [userTyping, setUserTyping] = useState(false);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -650,8 +652,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           />
           <ModelPicker />
           <span className="min-w-0 flex-1" />
-          {isAgent && <ApprovalPicker value={approval} onChange={changeApproval} />}
-          <EffortPicker agent={isAgent} />
+          {isAgent && <ApprovalPicker value={approval} onChange={changeApproval} locked={locked} />}
+          <EffortPicker agent={isAgent} locked={locked} />
           {streaming && !subWaiting ? (
             <>
               {runBusy && text.trim() && (

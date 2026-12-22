@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -7,33 +7,22 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Cpu,
-  Download,
   ExternalLink,
-  Eye,
-  EyeOff,
   KeyRound,
-  MessageSquare,
-  MoreHorizontal,
   MoreVertical,
   Play,
-  Plus,
-  RefreshCw,
-  Search,
-  SlidersHorizontal,
   Trash2,
-  Undo2,
   X,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { modelsQuery, providersQuery, queryClient, refreshModels, removedModelsQuery, usageQuery } from '@/api/queries.ts';
-import { loadModels, setHidden, setModel, setProvider, setRemoved } from '@/state/models.ts';
-import { guard as runGuarded, showError, useStore } from '@/state/store.ts';
-import type { ModelInfo, PaidGuard, Provider, ProviderCategory } from '@/types.ts';
+import { loadModels } from '@/state/models.ts';
+import { showError, useStore } from '@/state/store.ts';
+import type { PaidGuard, Provider, ProviderCategory } from '@/types.ts';
 import { guessCategory, isPlainRemote } from '@/lib/location';
 import { providerIconFor } from '@/lib/model-icons.ts';
-import { modelLabel } from '@/lib/model-name.ts';
 import { DEFAULT_PAID_GUARD, dailyQuotaRemaining, formatTokenCount, paidGuardStatus } from '@/lib/paid-guard.ts';
 import { PROVIDER_CATALOG } from '@/lib/provider-presets.ts';
 import { compact } from '@/lib/usage.ts';
@@ -41,8 +30,8 @@ import { cn } from '@/lib/utils';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import IconPicker from '@/components/models/IconPicker.tsx';
-import ModelErrorBadge from '@/components/models/ModelErrorBadge.tsx';
-import ModelIcon, { ProviderIcon } from '@/components/models/ModelIcon.tsx';
+import ProviderModels from '@/components/models/ProviderModels.tsx';
+import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import {
   KIND_URL,
   PaidGuardBadge,
@@ -52,18 +41,12 @@ import {
   displayHost,
   type TestStatus,
 } from '@/components/models/ProvidersSettings.tsx';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import Pager from '@/components/ui/pager.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-
-const PAGE = 20;
 
 const KIND_LABEL: Record<Provider['kind'], string> = {
   openai: 'OpenAI-compatible',
@@ -79,7 +62,6 @@ const CATEGORY_LABEL: Record<ProviderCategory, string> = {
 };
 
 type DetailTab = 'connection' | 'models' | 'guardrails';
-type CatalogFilter = 'all' | 'visible' | 'hidden' | 'custom' | 'removed';
 
 const loadProviders = () => queryClient.invalidateQueries({ queryKey: providersQuery.queryKey });
 
@@ -241,10 +223,10 @@ function ConnectionTab({ provider, onSaved }: { provider: Provider; onSaved: () 
           {kind === 'llamacpp' ? (
             <p className="text-sm text-muted-foreground sm:col-span-2">
               The app starts llama-server when needed. Choose model folders, GPU and load settings on the{' '}
-              <Link to="/models" className="underline">
+              <Link to="?tab=models" className="underline">
                 Models
               </Link>{' '}
-              page.
+              tab.
             </p>
           ) : (
             <>
@@ -558,409 +540,6 @@ function GuardrailsTab({ provider }: { provider: Provider }) {
   );
 }
 
-function ModelsTab({
-  provider,
-  models,
-  removed,
-  modelsError,
-  modelsLoading,
-  refreshCatalog,
-}: {
-  provider: Provider;
-  models: ModelInfo[];
-  removed: string[];
-  modelsError: Error | null;
-  modelsLoading: boolean;
-  refreshCatalog: () => void;
-}) {
-  const navigate = useNavigate();
-  const [q, setQ] = useState('');
-  const [filter, setFilter] = useState<CatalogFilter>('all');
-  const [pg, setPg] = useState({ key: '', n: 0 });
-  const [importing, setImporting] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
-  const [customId, setCustomId] = useState('');
-  const [customName, setCustomName] = useState('');
-  const [addingCustom, setAddingCustom] = useState(false);
-
-  const importAll = async () => {
-    setImporting(true);
-    const res = await runGuarded(() => api<{ ok: boolean; restoredRemoved: number; unhidden: number }>(`/providers/${provider.id}/import-all`, 'POST'));
-    setImporting(false);
-    if (!res) return;
-    refreshCatalog();
-    toast.success(`Imported all models (${res.restoredRemoved} restored, ${res.unhidden} unhidden)`);
-  };
-
-  const addCustomModel = async (e: FormEvent) => {
-    e.preventDefault();
-    const id = customId.trim();
-    if (!id) return;
-    setAddingCustom(true);
-    const ok = await runGuarded(() =>
-      api(`/providers/${provider.id}/custom-models`, 'POST', {
-        model: id,
-        ...(customName.trim() && { name: customName.trim() }),
-      }),
-    );
-    setAddingCustom(false);
-    if (!ok) return;
-    setCustomId('');
-    setCustomName('');
-    setAddOpen(false);
-    refreshCatalog();
-    toast.success(`Added ${id}`);
-  };
-
-  const deleteCustomModel = async (model: string) => {
-    const ok = await runGuarded(() => api(`/providers/${provider.id}/custom-models`, 'DELETE', { model }));
-    if (ok) refreshCatalog();
-  };
-
-  const words = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
-  const matchesQuery = (text: string) => {
-    const hay = text.toLowerCase();
-    return words.every((w) => (w.startsWith('-') && w.length > 1 ? !hay.includes(w.slice(1)) : hay.includes(w)));
-  };
-
-  const visibleModels = useMemo(() => models.filter((m) => !m.hidden), [models]);
-  const hiddenModels = useMemo(() => models.filter((m) => !!m.hidden), [models]);
-  const customModels = useMemo(() => models.filter((m) => !!m.custom), [models]);
-
-  const filteredModels = useMemo(() => {
-    if (filter === 'removed') return [] as ModelInfo[];
-    const base =
-      filter === 'visible' ? visibleModels
-      : filter === 'hidden' ? hiddenModels
-      : filter === 'custom' ? customModels
-      : [...models].sort((a, b) => +!!a.hidden - +!!b.hidden);
-    return base.filter((m) => matchesQuery(`${m.id} ${m.name ?? ''}`));
-  }, [filter, models, visibleModels, hiddenModels, customModels, words]);
-
-  const filteredRemoved = useMemo(
-    () => (filter === 'removed' ? removed.filter((id) => matchesQuery(id)) : []),
-    [filter, removed, words],
-  );
-
-  const filterKey = `${provider.id}\n${q}\n${filter}`;
-  const totalItems = filter === 'removed' ? filteredRemoved.length : filteredModels.length;
-  const pages = Math.max(1, Math.ceil(totalItems / PAGE));
-  const safePage = pg.key === filterKey ? Math.min(pg.n, pages - 1) : 0;
-  const pageModels = filteredModels.slice(safePage * PAGE, (safePage + 1) * PAGE);
-  const pageRemoved = filteredRemoved.slice(safePage * PAGE, (safePage + 1) * PAGE);
-
-  const toHide = filteredModels.filter((m) => !m.hidden).map((m) => m.id);
-  const toShow = filteredModels.filter((m) => m.hidden).map((m) => m.id);
-
-  const filters: [CatalogFilter, string, number][] = [
-    ['all', 'All', models.length],
-    ['visible', 'Not hidden', visibleModels.length],
-    ['hidden', 'Hidden', hiddenModels.length],
-    ...(customModels.length > 0 || filter === 'custom' ? ([['custom', 'Custom', customModels.length]] as [CatalogFilter, string, number][]) : []),
-    ...(removed.length > 0 || filter === 'removed' ? ([['removed', 'Removed', removed.length]] as [CatalogFilter, string, number][]) : []),
-  ];
-
-  return (
-    <>
-      <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
-        <div className="space-y-2.5 border-b bg-muted/20 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-64 sm:w-72">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Filter: words to match, -word to leave out…"
-                aria-label="Filter provider models"
-                className="pl-8"
-              />
-            </div>
-            <Button variant="outline" size="icon" onClick={refreshCatalog} disabled={modelsLoading} aria-label="Reload model catalog" title="Reload model catalog">
-              <RefreshCw className={cn(modelsLoading && 'animate-spin')} />
-            </Button>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => void importAll()} disabled={importing || (!removed.length && !hiddenModels.length)}>
-                {importing ? <Spinner kind="busy" /> : <Download />} Import all
-              </Button>
-              {provider.kind !== 'llamacpp' && (
-                <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
-                  <Plus /> Add model
-                </Button>
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="icon-sm" aria-label="Bulk model actions" title="Bulk model actions">
-                    <MoreHorizontal />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {filter === 'removed' ? (
-                    <DropdownMenuItem disabled={!filteredRemoved.length} onSelect={() => void setRemoved(filteredRemoved, false, provider.id)}>
-                      <Undo2 /> Restore shown ({filteredRemoved.length})
-                    </DropdownMenuItem>
-                  ) : (
-                    <>
-                      <DropdownMenuItem disabled={!toHide.length} onSelect={() => void setHidden(toHide, true, provider.id)}>
-                        <EyeOff /> Hide shown ({toHide.length})
-                      </DropdownMenuItem>
-                      <DropdownMenuItem disabled={!toShow.length} onSelect={() => void setHidden(toShow, false, provider.id)}>
-                        <Eye /> Show hidden ({toShow.length})
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        disabled={!filteredModels.length}
-                        onSelect={async () => {
-                          const ok = await ask({
-                            title: `Remove ${filteredModels.length} model${filteredModels.length === 1 ? '' : 's'}?`,
-                            description: 'They leave every picker and list in this app, Auto included. You can restore them anytime from the Removed filter or with Import all.',
-                            confirm: 'Remove',
-                            destructive: true,
-                          });
-                          if (ok !== null) void setRemoved(filteredModels.map((m) => m.id), true, provider.id);
-                        }}
-                      >
-                        <Trash2 /> Remove shown ({filteredModels.length})
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Catalog filter">
-              {filters.map(([k, label, count]) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="radio"
-                  aria-checked={filter === k}
-                  onClick={() => setFilter(k)}
-                  className={cn(
-                    'filter-pill cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors',
-                    filter === k ? 'border-primary bg-primary/15 text-primary' : 'border-border bg-card text-foreground/80 hover:text-foreground',
-                  )}
-                >
-                  {label} <span className="tabular-nums opacity-80">{count}</span>
-                </button>
-              ))}
-            </div>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {visibleModels.length} visible · {hiddenModels.length} hidden
-              {removed.length > 0 ? ` · ${removed.length} removed` : ''}
-            </span>
-          </div>
-
-          {modelsError && <p className="text-sm text-destructive">{modelsError.message}</p>}
-          {modelsLoading && !models.length && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Spinner className="size-3.5" /> Loading models…
-            </div>
-          )}
-        </div>
-
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-4">Model</TableHead>
-              {filter !== 'removed' && (
-                <>
-                  <TableHead className="text-right">Context</TableHead>
-                  <TableHead>Status</TableHead>
-                </>
-              )}
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filter === 'removed' ? (
-              pageRemoved.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={2} className="py-8 text-center text-muted-foreground">
-                    No removed models{q ? ' matching the filter' : ''}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                pageRemoved.map((id) => (
-                  <TableRow key={id}>
-                    <TableCell className="pl-4">
-                      <div className="flex items-center gap-2.5">
-                        <ModelIcon model={id} className="size-4 shrink-0" />
-                        <span className="truncate font-mono text-xs">{id}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end">
-                        <Button variant="outline" size="sm" onClick={() => void setRemoved([id], false, provider.id)}>
-                          <Undo2 /> Restore
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )
-            ) : pageModels.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
-                  {models.length ? 'No models match the filter' : 'No models'}
-                </TableCell>
-              </TableRow>
-            ) : (
-              pageModels.map((m, i) => {
-                const label = modelLabel(m.id, m.name);
-                return (
-                  <Fragment key={m.id}>
-                    {filter === 'all' && m.hidden && !pageModels[i - 1]?.hidden && (
-                      <TableRow className="hover:bg-transparent">
-                        <TableCell colSpan={4} className="bg-muted/60 py-1.5 pl-4 text-xs font-medium text-muted-foreground">
-                          <EyeOff className="mr-1.5 inline size-3.5" /> Hidden: not offered when you chat, Auto skips them
-                        </TableCell>
-                      </TableRow>
-                    )}
-                    <TableRow className={cn('group', m.hidden && 'text-muted-foreground [&_img]:opacity-50')}>
-                      <TableCell className="pl-4">
-                        <div className="flex items-center gap-2.5">
-                          <ModelIcon model={m.id} icon={m.icon} className="size-4 shrink-0" />
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5 font-medium">
-                              <span>{label}</span>
-                              {m.vision && <Eye className="size-3.5 text-emerald-600" aria-label="Vision" />}
-                              {m.custom && (
-                                <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
-                                  Custom
-                                </Badge>
-                              )}
-                              <ModelErrorBadge error={m.error} />
-                            </div>
-                            {label !== m.id && <div className="truncate font-mono text-xs text-muted-foreground">{m.id}</div>}
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{m.maxContext ? m.maxContext.toLocaleString() : ''}</TableCell>
-                      <TableCell>
-                        {m.hidden ? (
-                          <Badge variant="outline" className="h-5 px-1.5 text-[11px] text-muted-foreground">
-                            Hidden
-                          </Badge>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">Visible</span>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-                            aria-label={m.hidden ? `Show ${m.id}` : `Hide ${m.id}`}
-                            title={m.hidden ? 'Show in model list' : 'Hide from model list'}
-                            onClick={() => void setHidden([m.id], !m.hidden, provider.id)}
-                          >
-                            {m.hidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
-                          </Button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon-sm" aria-label={`More for ${m.id}`}>
-                                <MoreHorizontal />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem
-                                onSelect={() => {
-                                  setProvider(provider.id);
-                                  setModel(m.id);
-                                  navigate('/');
-                                }}
-                              >
-                                <MessageSquare /> Chat with it
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                onSelect={() => {
-                                  setProvider(provider.id);
-                                  navigate('/models');
-                                }}
-                              >
-                                <SlidersHorizontal /> Open in Models
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onSelect={() => void setHidden([m.id], !m.hidden, provider.id)}>
-                                {m.hidden ? <Eye /> : <EyeOff />} {m.hidden ? 'Show in model list' : 'Hide from model list'}
-                              </DropdownMenuItem>
-                              {m.custom ? (
-                                <DropdownMenuItem variant="destructive" onSelect={() => void deleteCustomModel(m.id)}>
-                                  <Trash2 /> Delete custom model
-                                </DropdownMenuItem>
-                              ) : (
-                                <DropdownMenuItem variant="destructive" onSelect={() => void setRemoved([m.id], true, provider.id)}>
-                                  <Trash2 /> Remove from this app
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  </Fragment>
-                );
-              })
-            )}
-          </TableBody>
-        </Table>
-
-        {pages > 1 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-xs text-muted-foreground">
-            <span className="tabular-nums">
-              {safePage * PAGE + 1}–{Math.min((safePage + 1) * PAGE, totalItems)} of {totalItems}
-            </span>
-            <Pager page={safePage} pages={pages} onPage={(n) => setPg({ key: filterKey, n })} label="Provider models pages" />
-          </div>
-        )}
-      </div>
-
-      <Dialog open={addOpen} onOpenChange={(o) => !addingCustom && setAddOpen(o)}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Add custom model</DialogTitle>
-            <DialogDescription>Add a model ID directly to {provider.name} even if it is missing from the upstream catalog.</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={(e) => void addCustomModel(e)} className="space-y-4">
-            <div className="grid gap-2">
-              <Label htmlFor="custom-model-id">Model ID</Label>
-              <Input
-                id="custom-model-id"
-                autoFocus
-                value={customId}
-                onChange={(e) => setCustomId(e.target.value)}
-                placeholder="e.g. gpt-5-mini or vendor/model"
-                className="font-mono text-xs"
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="custom-model-name">Display name (optional)</Label>
-              <Input
-                id="custom-model-name"
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                placeholder="Friendly label shown in pickers"
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setAddOpen(false)} disabled={addingCustom}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={!customId.trim() || addingCustom}>
-                {addingCustom && <Spinner kind="busy" />} Add model
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
 export default function ProviderDetailPage() {
   const { providerId = '' } = useParams();
   const navigate = useNavigate();
@@ -1042,7 +621,8 @@ export default function ProviderDetailPage() {
 
   const cat = categoryOf(provider);
   const rawTab = params.get('tab');
-  const tab: DetailTab = rawTab === 'models' ? 'models' : rawTab === 'guardrails' && cat === 'paid' ? 'guardrails' : 'connection';
+  // opens on its models; a paid one still without a key, on the form that asks for it
+  const tab: DetailTab = rawTab === 'connection' || rawTab === 'models' ? rawTab : rawTab === 'guardrails' && cat === 'paid' ? 'guardrails' : cat === 'paid' && !provider.hasKey ? 'connection' : 'models';
   const guardStatus = cat === 'paid' ? paidGuardStatus(provider) : 'off';
   const guardDotClass =
     guardStatus === 'unrestricted' || guardStatus === 'reduced'
@@ -1052,8 +632,8 @@ export default function ProviderDetailPage() {
         : null;
 
   const tabs: { id: DetailTab; label: string; dotClass?: string | null }[] = [
-    { id: 'connection', label: 'Connection' },
     { id: 'models', label: `Models · ${models.length}` },
+    { id: 'connection', label: 'Connection' },
     ...(cat === 'paid' ? [{ id: 'guardrails' as const, label: 'Guardrails', dotClass: guardDotClass }] : []),
   ];
 
@@ -1061,7 +641,7 @@ export default function ProviderDetailPage() {
 
   return (
     <div className="flex-1 overflow-y-auto p-6">
-      <div className="mx-auto max-w-5xl space-y-5">
+      <div className="mx-auto max-w-6xl space-y-5">
         <Link to="/settings/providers" className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-2.5 py-1 text-sm text-muted-foreground shadow-xs transition-colors hover:text-foreground">
           <ArrowLeft className="size-4" /> Providers
         </Link>
@@ -1087,16 +667,6 @@ export default function ProviderDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => void testConnection()} disabled={status?.kind === 'busy'}>
               {status?.kind === 'busy' ? <Spinner kind="busy" /> : <Play className="size-3.5" />} Test connection
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setProvider(provider.id);
-                navigate('/models');
-              }}
-            >
-              <SlidersHorizontal /> Open in Models
             </Button>
             {showMenu && (
               <DropdownMenu modal={false}>
@@ -1140,14 +710,14 @@ export default function ProviderDetailPage() {
           </div>
         )}
 
-        <div role="tablist" aria-label="Provider sections" className="inline-flex gap-1 rounded-lg bg-muted p-1">
+        <div role="tablist" aria-label="Provider sections" className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1">
           {tabs.map((t) => (
             <button
               key={t.id}
               type="button"
               role="tab"
               aria-selected={tab === t.id}
-              onClick={() => setParams(t.id === 'connection' ? {} : { tab: t.id }, { replace: true })}
+              onClick={() => setParams({ tab: t.id }, { replace: true })}
               className={cn(
                 'inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground',
                 tab === t.id && 'bg-background text-foreground shadow-sm',
@@ -1168,12 +738,13 @@ export default function ProviderDetailPage() {
         ) : tab === 'guardrails' && cat === 'paid' ? (
           <GuardrailsTab key={`${provider.id}:${JSON.stringify(provider.guard ?? null)}`} provider={provider} />
         ) : (
-          <ModelsTab
+          <ProviderModels
+            key={provider.id}
             provider={provider}
             models={models}
             removed={removed}
-            modelsError={modelsError}
-            modelsLoading={modelsLoading}
+            error={modelsError}
+            loading={modelsLoading}
             refreshCatalog={refreshCatalog}
           />
         )}

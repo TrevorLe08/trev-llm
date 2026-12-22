@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 
 // Isolated data dir; must be set before db.ts is loaded.
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
-const { HIDDEN_CODE, NEED_ASK, NEEDS, asksForSubagents, choose, decideAuto, decisionAnswers, decisionModels, decisionRequest, effortOfScore, passagesAnswer, riskyCommand, scriptsRun, secretIn, setDecisionChoice } = await import('../../src/models/decision.ts');
+const { HIDDEN_CODE, NEED_ASK, NEEDS, asksForSubagents, choose, commandRisk, setAskModel, decideAuto, decisionAnswers, decisionModels, decisionRequest, effortOfScore, passagesAnswer, riskyCommand, safeCommand, scriptsRun, secretIn, setDecisionChoice } = await import('../../src/models/decision.ts');
 const { db, run } = await import('../../src/core/db.ts');
 after(() => {
   db.close();
@@ -87,7 +87,8 @@ test('decision: no decision model, nothing is asked and every use falls back', a
   const conv = { id: 'x', notebook_id: null } as never;
   assert.deepEqual(await decideAuto('hi', conv, AbortSignal.timeout(1000)), { need: null, effort: null });
   assert.equal(await passagesAnswer('q', 'p', conv, AbortSignal.timeout(1000)), null);
-  assert.equal(await riskyCommand('rm -rf /', conv, AbortSignal.timeout(1000)), false);
+  assert.equal(await riskyCommand('rm -rf /', conv, AbortSignal.timeout(1000)), true); // by the rules alone
+  assert.equal(await riskyCommand('node a.js', conv, AbortSignal.timeout(1000)), false);
   assert.equal(await secretIn('just a question', AbortSignal.timeout(1000)), null);
   assert.equal(f.mock.callCount(), 0);
 });
@@ -108,7 +109,10 @@ test('decision: with a model, Auto, notebooks and commands ask it; a cloud one n
   answers = { covers: { noul: 0.1 } };
   assert.equal(await passagesAnswer('q', 'p', conv, AbortSignal.timeout(1000)), false);
   answers = { risky: { noul: 0.9 } };
-  assert.equal(await riskyCommand('Remove-Item -Recurse C:/Windows', conv, AbortSignal.timeout(1000)), true);
+  assert.equal(await riskyCommand('node a.js', conv, AbortSignal.timeout(1000)), false); // the model is not asked until turned on
+  setAskModel(true);
+  t.after(() => setAskModel(false));
+  assert.equal(await riskyCommand('node a.js', conv, AbortSignal.timeout(1000)), true);
   const calls = f.mock.callCount();
   run("UPDATE providers SET location = 'cloud' WHERE id = '9router'");
   answers = { secret: { noul: 1 } };
@@ -121,7 +125,7 @@ test('decision: with a model, Auto, notebooks and commands ask it; a cloud one n
 test('decision: a command that runs package scripts is sent with what they run, and told tests and servers are normal', async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-pkg-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node test.js', dev: 'node server.js', clean: 'rimraf dist' } }));
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node test.js', dev: 'node server.js', clean: 'rimraf dist', gen: 'node gen.js' } }));
   assert.equal(scriptsRun('npm test', dir), '"test": node test.js');
   assert.equal(scriptsRun('pnpm run dev; npm.cmd test && yarn clean', dir), '"dev": node server.js\n"test": node test.js\n"clean": rimraf dist');
   for (const none of ['npm install', 'pnpm add left-pad', 'git status', 'node test.js', 'npm run missing']) assert.equal(scriptsRun(none, dir), '', none);
@@ -129,21 +133,22 @@ test('decision: a command that runs package scripts is sent with what they run, 
   assert.equal(scriptsRun('npm test', path.join(dir, 'none')), '');
 
   setDecisionChoice(c);
-  t.after(() => setDecisionChoice(null));
+  setAskModel(true);
+  t.after(() => (setDecisionChoice(null), setAskModel(false)));
   let sent = '';
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     sent = String(init.body);
     return new Response(JSON.stringify({ answers: { risky: { noul: 0.2 } } }));
   });
-  assert.equal(await riskyCommand('npm test', { id: 'x', notebook_id: null, agent_dir: dir } as never, AbortSignal.timeout(1000)), false);
-  assert.match(sent, /The package.json scripts it runs:\\n\\"test\\": node test.js/);
+  assert.equal(await riskyCommand('npm run gen', { id: 'x', notebook_id: null, agent_dir: dir } as never, AbortSignal.timeout(1000)), false);
+  assert.match(sent, /The package.json scripts it runs:\\n\\"gen\\": node gen.js/);
   assert.match(sent, /Running the project's own tests, build or dev server/);
   // a run over several folders: the scripts come from the folder the command runs in, not the first one
   const other = mkdtempSync(path.join(tmpdir(), 'webgenai-pkg-'));
   t.after(() => rmSync(other, { recursive: true, force: true }));
-  writeFileSync(path.join(other, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } }));
-  await riskyCommand('npm test', { id: 'x', notebook_id: null, agent_dir: dir } as never, AbortSignal.timeout(1000), other);
-  assert.match(sent, /\\"test\\": vitest run/);
+  writeFileSync(path.join(other, 'package.json'), JSON.stringify({ scripts: { gen: 'tsx gen.ts' } }));
+  await riskyCommand('npm run gen', { id: 'x', notebook_id: null, agent_dir: dir } as never, AbortSignal.timeout(1000), other);
+  assert.match(sent, /\\"gen\\": tsx gen.ts/);
 });
 
 test('sub providers: decision APIs on the Decision tab only, HeyGen on Voice only', () => {
@@ -174,12 +179,13 @@ test('decision: local conversation skips cloud decision model but still uses a l
   // 1. Cloud decision model is skipped completely on local conversations, while still used on cloud conversations
   run("UPDATE providers SET location = 'cloud' WHERE id = '9router'");
   setDecisionChoice(c);
-  t.after(() => setDecisionChoice(null));
+  setAskModel(true);
+  t.after(() => (setDecisionChoice(null), setAskModel(false)));
 
   assert.deepEqual(await decideAuto('secret local code', localConv, AbortSignal.timeout(1000)), { need: null, effort: null });
   assert.equal(await passagesAnswer('secret question', 'secret passage', localConv, AbortSignal.timeout(1000)), null);
   assert.equal(await asksForSubagents('use subagents for this', localConv, AbortSignal.timeout(1000)), null);
-  assert.equal(await riskyCommand('rm -rf temp', localConv, AbortSignal.timeout(1000)), false);
+  assert.equal(await riskyCommand('node a.js', localConv, AbortSignal.timeout(1000)), false);
   assert.equal(f.mock.callCount(), 0);
 
   assert.deepEqual(await decideAuto('fix bug', cloudConv, AbortSignal.timeout(1000)), { need: 'code', effort: 'medium' });
@@ -190,7 +196,7 @@ test('decision: local conversation skips cloud decision model but still uses a l
   assert.deepEqual(await decideAuto('secret local code', localConv, AbortSignal.timeout(1000)), { need: 'code', effort: 'medium' });
   assert.equal(await passagesAnswer('secret question', 'secret passage', localConv, AbortSignal.timeout(1000)), true);
   assert.equal(await asksForSubagents('use subagents for this', localConv, AbortSignal.timeout(1000)), true);
-  assert.equal(await riskyCommand('rm -rf temp', localConv, AbortSignal.timeout(1000)), true);
+  assert.equal(await riskyCommand('node a.js', localConv, AbortSignal.timeout(1000)), true);
   assert.equal(f.mock.callCount(), 5);
 });
 
@@ -251,4 +257,34 @@ test('decision: Google providers recognize gemini-decision-1 and gemini-decision
     assert.equal(picked, 'code');
     assert.deepEqual(seenUrls.at(-1), { url: 'https://generativelanguage.googleapis.com/v1beta/decisions', key });
   }
+});
+
+test('decision: commandRisk and safeCommand handle hidden code, missing model, and thresholds', async (t) => {
+  const conv = { id: 'x', notebook_id: null, agent_dir: null } as never;
+  const f = t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ answers: { risky: { noul: 0.1 } } })));
+
+  setDecisionChoice(null);
+  assert.equal(await commandRisk('powershell -enc SQBFAFgA', conv, AbortSignal.timeout(1000)), 1);
+  assert.equal(await commandRisk('node -e "console.log(1)"', conv, AbortSignal.timeout(1000)), null);
+  assert.equal(await safeCommand('node -e "console.log(1)"', conv, AbortSignal.timeout(1000)), false);
+  assert.equal(f.mock.callCount(), 0);
+
+  setDecisionChoice(c);
+  assert.equal(await commandRisk('node -e "console.log(1)"', conv, AbortSignal.timeout(1000)), null); // not turned on
+  setAskModel(true);
+  t.after(() => (setDecisionChoice(null), setAskModel(false)));
+  assert.equal(await commandRisk('powershell -enc SQBFAFgA', conv, AbortSignal.timeout(1000)), 1);
+  assert.equal(await safeCommand('powershell -enc SQBFAFgA', conv, AbortSignal.timeout(1000)), false);
+  assert.equal(f.mock.callCount(), 0);
+
+  assert.equal(await safeCommand('node -e "console.log(1)"', conv, AbortSignal.timeout(1000)), true);
+  // the model sees only the start of a long command or script: what is past it is never run unasked
+  assert.equal(await safeCommand(`node a.js ${'a'.repeat(2000)}`, conv, AbortSignal.timeout(1000)), false);
+  const dir = mkdtempSync(path.join(tmpdir(), 'webgenai-long-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { gen: `node a.js ${'a'.repeat(2000)}` } }));
+  assert.equal(await safeCommand('npm run gen', conv, AbortSignal.timeout(1000), dir), false);
+  f.mock.mockImplementation(async () => new Response(JSON.stringify({ answers: { risky: { noul: 0.3 } } })));
+  assert.equal(await safeCommand('node -e "console.log(1)"', conv, AbortSignal.timeout(1000)), false);
+  assert.equal(await riskyCommand('node -e "console.log(1)"', conv, AbortSignal.timeout(1000)), false);
 });

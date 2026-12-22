@@ -84,7 +84,7 @@ export function styleGuide(s?: Style) {
   return rules.length ? `Response style the user chose:\n${rules.map((r) => `- ${r}`).join('\n')}\n${scope}` : '';
 }
 
-// Model-facing: the system prompt the user wrote (Models page), placed after the app's guidance and the style options so
+// Model-facing: the system prompt the user wrote (the Models tab of the provider), placed after the app's guidance and the style options so
 // that it wins where they disagree.
 export const userPrompt = (p: string) => p && `The user's own instructions for every answer (where they disagree with the style options or the app's defaults above, follow these):\n${p}`;
 

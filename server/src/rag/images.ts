@@ -126,14 +126,15 @@ export interface SourcePicture {
   width: number;
   height: number;
   mime: string;
+  about: string; // its caption, else how the text around it starts: '' when there is none
 }
 
 /** Lists extracted pictures belonging to the given source attachments, ordered by source and page. */
 export function sourcePicturesOf(attachmentIds: string[], limit = 30): SourcePicture[] {
   if (!attachmentIds.length) return [];
   const placeholders = attachmentIds.map(() => '?').join(',');
-  return all<SourcePicture>(
-    `SELECT si.image_id AS id, si.attachment_id AS source_id, a.name AS source_name, si.page, si.width, si.height, img.mime
+  const rows = all<Omit<SourcePicture, 'about'> & Pick<Row, 'start_at' | 'end_at'>>(
+    `SELECT si.start_at, si.end_at, si.image_id AS id, si.attachment_id AS source_id, a.name AS source_name, si.page, si.width, si.height, img.mime
      FROM source_images si
      JOIN attachments a ON a.id = si.attachment_id
      JOIN attachments img ON img.id = si.image_id
@@ -143,7 +144,27 @@ export function sourcePicturesOf(attachmentIds: string[], limit = 30): SourcePic
     ...attachmentIds,
     Math.max(1, Math.floor(limit)),
   );
+  const docs = new Map([...new Set(rows.map((r) => r.source_id))].map((id) => {
+    const saved = get<{ starts: string }>('SELECT starts FROM attachment_pages WHERE attachment_id = ?', id);
+    return [id, { text: get<{ text: string | null }>('SELECT text FROM attachments WHERE id = ?', id)?.text ?? '', starts: saved ? (JSON.parse(saved.starts) as number[]) : [] }];
+  }));
+  return rows.map(({ start_at, end_at, ...r }) => {
+    const { text, starts } = docs.get(r.source_id)!;
+    // a page, a slide without its "## Slide n" line, or the lines around a Word picture's place
+    const near =
+      r.page !== null ? (starts.length >= r.page ? text.slice(starts[r.page - 1], starts[r.page]) : '')
+      : end_at! - start_at! > 1 ? text.slice(start_at!, end_at!).replace(/^## Slide \d+\n/, '')
+      : text.slice(start_at!, start_at! + 200).trim() || text.slice(Math.max(0, start_at! - 200), start_at!);
+    return { ...r, about: aboutPicture(near) };
+  });
 }
+
+const CAPTION = /^[ \t]*(?:hình|sơ đồ|biểu đồ|figure|fig\.|chart|diagram)[ \t]*\d.*$/gim;
+// Model-facing, one line: every caption there (which one is whose is not known), else the text's start.
+export const aboutPicture = (text: string) => {
+  const t = text.normalize('NFC');
+  return (t.match(CAPTION)?.join(' / ') ?? t).replace(/\s+/g, ' ').trim().slice(0, 160);
+};
 
 // Model-facing, after a passage: the links of its pictures.
 export function pictureNote(id: string, start: number, length: number) {

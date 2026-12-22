@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, Cloud, Cpu, CreditCard, ExternalLink, Laptop, Play, Plus, Server, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -188,11 +188,7 @@ export function ProviderForm({
         </div>
         {kind === 'llamacpp' ? (
           <p className="text-sm text-muted-foreground sm:col-span-2">
-            The app starts llama-server when needed. Choose model folders, GPU and load settings on the{' '}
-            <Link to="/models" className="underline">
-              Models
-            </Link>{' '}
-            page.
+            The app starts llama-server when needed. Choose model folders, GPU and load settings on its Models tab.
           </p>
         ) : (
           <>

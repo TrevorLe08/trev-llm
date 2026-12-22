@@ -16,7 +16,9 @@ process.env.DATA_DIR = dataDir;
 const { connect, disconnect, finishAuth, getServer, isLocalMcp, status } = await import('../../src/tools/mcp.ts');
 const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
 const { db, run } = await import('../../src/core/db.ts');
-const { PLAN_KEY, approvalKey, buildToolset, MCP_LAZY } = await import('../../src/tools/index.ts');
+const { PLAN_KEY, approvalKey, buildToolset, deferTools, MCP_LAZY, runTool, withEntries } = await import('../../src/tools/index.ts');
+type Toolset = import('../../src/tools/index.ts').Toolset;
+type Entry = import('../../src/tools/index.ts').Entry;
 const { tools: toolsRoutes } = await import('../../src/routes/tools.ts');
 
 // A tiny OAuth-protected MCP server: 401 without the token, discovery, registration, token exchange.
@@ -136,25 +138,56 @@ test('a tool switched off is not offered to the model, and comes back when switc
   assert.deepEqual(await mcpNames(), ['mcp__switch__ping', 'mcp__switch__echo']);
 });
 
-test('past the size limit, MCP tools are sent as a name and a line, and mcp_schema gives their arguments', async () => {
+test('past the size limit, MCP tools are sent as a name and a line, and tool_schema gives their arguments', async () => {
   run("INSERT INTO mcp_servers (id, name, transport, url, oauth_json) VALUES ('s3', 'lazy', 'http', ?, ?)", url, JSON.stringify({ tokens: { access_token: 'tok', token_type: 'Bearer' } }));
   const fns = (ts: Awaited<ReturnType<typeof buildToolset>>) => ts.defs.flatMap((d) => ('function' in d ? [d.function] : []));
-  assert.ok(!(await buildToolset()).entries.has('mcp_schema')); // tiny schemas: sent whole
+  assert.ok(!(await buildToolset()).entries.has('tool_schema')); // tiny schemas: sent whole
   MCP_LAZY.chars = -1;
   const ts = await buildToolset().finally(() => (MCP_LAZY.chars = 4000));
   after(() => Promise.all(['s1', 's2', 's3', 's4'].map((id) => disconnect(id)))); // buildToolset connected every server again
   const ping = fns(ts).find((f) => f.name === 'mcp__lazy__ping')!;
-  assert.equal(ping.description, '[MCP lazy] answers pong Arguments: call mcp_schema first.');
-  assert.deepEqual(ping.parameters, { type: 'object', properties: {} });
-  assert.ok(fns(ts).some((f) => f.name === 'mcp_schema'));
-  const schema = ts.entries.get('mcp_schema')!;
+  assert.equal(ping.description, '[MCP lazy] answers pong Arguments: call tool_schema first.');
+  assert.deepEqual(ping.parameters, { type: 'object', properties: {}, additionalProperties: true });
+  assert.ok(fns(ts).some((f) => f.name === 'tool_schema'));
+  const schema = ts.entries.get('tool_schema')!;
   const r = await schema.run({ tools: ['mcp__lazy__echo', 'mcp__nope'] }, new AbortController().signal);
   assert.equal(r.ok, true);
   assert.match(r.text, /^mcp__lazy__echo: \[MCP lazy\] says it back\nArguments \(JSON schema\): \{/);
-  assert.match(r.text, /No MCP tool named mcp__nope\.$/);
+  assert.match(r.text, /No tool named mcp__nope\.$/);
   assert.equal((await schema.run({ tools: ['x'] }, new AbortController().signal)).ok, false);
   // the call itself still runs, against the full schema kept on the entry
   assert.equal((await ts.entries.get('mcp__lazy__ping')!.run({}, new AbortController().signal)).text, 'pong');
+});
+
+test('the app\'s own heavy tools are sent as a line until their arguments are read', async () => {
+  const entry = (name: string, about: string): [string, Entry] => [
+    name,
+    { def: { type: 'function', function: { name, description: about, parameters: { type: 'object', properties: { kind: { type: 'string' } }, required: ['kind'] } } }, approvalKey: () => name, run: async (a) => ({ ok: true, text: `made ${String(a.kind)}` }) },
+  ];
+  const make = (about: string) => withEntries(null, [entry('ws_read', about), entry('studio_create', about)])!;
+  const names = (ts: Toolset) => ts.defs.map((d) => ('function' in d ? d.function.name : ''));
+  const signal = new AbortController().signal;
+
+  const small = make('Makes a thing.');
+  deferTools(small);
+  assert.deepEqual(names(small), ['ws_read', 'studio_create']); // too little to save
+
+  const ts = make(`Makes a thing. ${'More rules about it. '.repeat(200)}`);
+  const [read] = ts.defs;
+  deferTools(ts);
+  assert.deepEqual(names(ts), ['ws_read', 'studio_create', 'tool_schema']);
+  assert.equal(ts.defs[0], read); // reading files is never deferred
+  assert.ok(JSON.stringify(ts.defs[1]).length < 500);
+
+  // called blind: nobody is asked to approve it, and the refusal brings the arguments; then it runs
+  const c = (name: string, args: object) => ({ id: '1', name, args: JSON.stringify(args), status: 'pending' as const });
+  assert.equal(approvalKey(ts, c('studio_create', {})), null);
+  const blind = await runTool(ts, c('studio_create', {}), signal);
+  assert.equal(blind.ok, false);
+  assert.match(blind.text, /Missing kind[\s\S]*More rules about it[\s\S]*Arguments \(JSON schema\): .*"kind"/);
+  assert.match((await runTool(ts, c('tool_schema', { tools: ['studio_create'] }), signal)).text, /^studio_create: Makes a thing[\s\S]*"required":\["kind"\]/);
+  assert.equal(approvalKey(ts, c('studio_create', { kind: 'quiz' })), 'studio_create');
+  assert.equal((await runTool(ts, c('studio_create', { kind: 'quiz' }), signal)).text, 'made quiz');
 });
 
 test('localOnly blocks remote HTTP MCP servers in connect and buildToolset while keeping local ones', async (t) => {

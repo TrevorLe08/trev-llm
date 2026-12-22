@@ -22,7 +22,7 @@ const { agentOptions, agentParts, agentTools, ultraOptions, dropOldResults, agen
 const { browserTools } = await import('../../src/agent/browser.ts');
 const { webTools } = await import('../../src/agent/web.ts');
 const { canonicalCall, normalizeToolResult } = await import('../../src/agent/repair.ts');
-const { MIDRUN, OLD_RESULT, toApiMessages } = await import('../../src/chat/history.ts');
+const { MIDRUN, OLD_RESULT, OLD_THOUGHT, toApiMessages } = await import('../../src/chat/history.ts');
 const { appAgentTools } = await import('../../src/agent/app.ts');
 const { notebookAgentTools } = await import('../../src/agent/notebooks.ts');
 
@@ -1272,6 +1272,26 @@ test('prefix-cache: keepFullTools preserves same-provider tool outputs and agent
   assert.ok(!context.includes('big450.txt'));
 });
 
+test("an earlier reply's long thinking is sent as its end once the chat fills half the window, its short thinking whole, and finish's summary not three times", () => {
+  const long = `${'maybe this way\n'.repeat(5000)}So: write the file.`;
+  const call = (name: string, result: string) => ({ id: name, name, args: JSON.stringify({ summary: 'All done.' }), status: 'done', result });
+  const steps = [
+    { content: '', reasoning: long, calls: [call('ws_list', 'a.ts')] },
+    { content: '', reasoning: 'Short.', calls: [call('finish', 'All done.')] },
+    { content: 'All done.', calls: [] },
+  ];
+  const msg = { id: 'm', conversation_id: 'c', parent_id: null, role: 'assistant' as const, content: 'All done.', reasoning: '', attachments_json: '[]', stats_json: JSON.stringify({ providerId: 'p1' }), steps_json: JSON.stringify(steps), model: 'm', auto: 0, created_at: 1 };
+  const send = (window?: number) => toApiMessages([msg], '', true, false, true, true, { currentId: 'p1', keepFullTools: true, window }) as { role: string; content: string | null; reasoning_content?: string }[];
+  for (const roomy of [undefined, 1_000_000]) assert.equal(send(roomy)[0].reasoning_content, long); // as it was sent before: cached
+  const sent = send(20_000);
+  const [first, , second] = sent;
+  assert.ok(first.reasoning_content!.length <= OLD_THOUGHT);
+  assert.ok(first.reasoning_content!.startsWith('maybe') && first.reasoning_content!.endsWith('So: write the file.'));
+  assert.equal(second.reasoning_content, 'Short.');
+  assert.deepEqual(sent.filter((m) => m.role === 'tool').map((m) => m.content), ['a.ts', 'Shown to the user.']);
+  assert.equal(sent.at(-1)!.content, 'All done.');
+});
+
 test('canonicalCall and loop detection catch description-tweaked repeats and A-B-A-B cycles', async () => {
   assert.equal(canonicalCall('browser_click', '{"ref":3,"description":"step 1"}'), canonicalCall('browser_click', '{"description":"step 2","ref":3}'));
   assert.equal(normalizeToolResult('command_output', '[bg1] running for 3 s · npm\n(nothing new)'), normalizeToolResult('command_output', '[bg1] running for 17 s · npm\n(nothing new)'));
@@ -1614,7 +1634,7 @@ test('the browser opens a site of the web only once the user says yes to it, als
   const tool = (name: string) => JSON.stringify(seen[0].tools!.find((t) => t.function.name === name));
   reply = (b) => (b.messages.at(-1)?.role === 'tool' ? { call: { name: 'finish', args: { summary: 'ok' } } } : { call: { name: 'browser_open', args: { url: 'https://example.com/' } } });
   seen.length = 0;
-  const running = ask(conv.id, 'Open https://example.com in the browser');
+  const running = ask(conv.id, '/browser open https://example.com');
   let replyId = '';
   for (let i = 0; i < 50 && !replyId; i++) {
     await new Promise((r) => setTimeout(r, 50));
@@ -1630,7 +1650,7 @@ test('the browser opens a site of the web only once the user says yes to it, als
   setLocalOnlyMode(true);
   try {
     seen.length = 0;
-    await ask(conv.id, 'Open https://example.com in the browser'); // nothing to ask: refused when run
+    await ask(conv.id, '/browser open https://example.com'); // nothing to ask: refused when run
     assert.match(tool('browser_open'), /LOCALHOST AND WORKSPACE FILES ONLY \(the web is off: Local only mode\)/);
     assert.doesNotMatch(tool('screenshot'), /page of the web/);
     assert.ok(!seen[0].tools!.some((t) => t.function.name === 'web_fetch'));
@@ -1735,7 +1755,7 @@ test('cloud agent preserves a rejected plain-text final answer across check cont
         phase = 2;
         return { content: longAnswer };
       }
-      return { call: { name: 'run_command', args: { command: 'npm test' } } };
+      return { call: { name: 'run_command', args: { command: 'node test.js' } } }; // npm test would run unasked in Auto edits
     };
     const running = post(`/conversations/${conv.id}/messages`, { providerId: 'cloud-draft', model: 'small', content: 'update app3' });
     let replyId = '';
@@ -1946,4 +1966,120 @@ test('command_output triggers onCommandWait only for wait_s >= 120 when waiting,
     for (const id of ids) await call('command_stop', { id }).catch(() => undefined);
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('Auto edits auto-approves low-risk commands by the rules, and unclear ones via the decision model when turned on; it still asks when unclear, disabled, or in Ask mode', async (t) => {
+  const { decide } = await import('../../src/tools/index.ts');
+  const { setAskModel, setAutoSafeCommands, setDecisionChoice } = await import('../../src/models/decision.ts');
+  const decUrl = 'http://127.0.0.1:9999/v1';
+  run("INSERT OR REPLACE INTO providers (id, name, kind, base_url, api_key, location, category) VALUES ('dec-test', 'Dec Test', 'openai', ?, '', 'local', 'local')", decUrl);
+  setDecisionChoice({ providerId: 'dec-test', model: 'jev-test' });
+  setAutoSafeCommands(true);
+  setAskModel(true);
+
+  let riskScore = 0.05;
+  let decCalls = 0;
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).includes('127.0.0.1:9999')) {
+      decCalls++;
+      return new Response(JSON.stringify({ answers: { risky: { noul: riskScore } } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return realFetch(url as never, init);
+  });
+  t.after(() => {
+    setDecisionChoice(null);
+    setAskModel(false);
+    setAutoSafeCommands(true);
+    run("DELETE FROM providers WHERE id = 'dec-test'");
+  });
+
+  const runCmd = (id: string, command = 'node -e "console.log(1)"') => {
+    let called = false;
+    reply = () => {
+      if (called) return { call: { name: 'finish', args: { summary: 'done' } } };
+      called = true;
+      return { sameId: id, call: { name: 'run_command', args: { command } } };
+    };
+  };
+  const activeOf = async (id: string) => {
+    let replyId = '';
+    for (let i = 0; i < 50 && !replyId; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      replyId = (await (await realFetch(`${base}/conversations/${id}`)).json()).active ?? '';
+    }
+    return replyId;
+  };
+
+  // (a) Low risk (0.05) in Auto edits runs without a card and sets autoApproved
+  const editsConv = await newRun({ agentDir: work, agent: { approval: 'edits' } });
+  decCalls = 0;
+  riskScore = 0.05;
+  runCmd('cmd_a');
+  await ask(editsConv.id, 'Run a harmless script');
+  const lowCall = (await lastReply(editsConv.id)).steps[0].calls[0];
+  assert.equal(lowCall.status, 'done');
+  assert.equal(lowCall.autoApproved, true);
+  assert.ok(decCalls >= 1);
+
+  // the rules answer without the model: a check runs, a deletion asks even in Never ask
+  decCalls = 0;
+  runCmd('cmd_r', 'git --version');
+  await ask(editsConv.id, 'Look');
+  assert.equal((await lastReply(editsConv.id)).steps[0].calls[0].autoApproved, true);
+  const allConv = await newRun({ agentDir: work, agent: { approval: 'all' } });
+  runCmd('cmd_d', 'rm -rf src');
+  const runningRm = ask(allConv.id, 'Clean');
+  const ridRm = await activeOf(allConv.id);
+  await untilAsked(ridRm);
+  decide(`${ridRm}/cmd_d`, 'deny');
+  await runningRm;
+  const dCall = (await lastReply(allConv.id)).steps[0].calls[0];
+  assert.deepEqual([dCall.status, dCall.risky], ['denied', true]);
+  assert.equal(decCalls, 0);
+
+  // (b) Unclear risk (0.4) in Auto edits still asks for approval
+  decCalls = 0;
+  riskScore = 0.4;
+  runCmd('cmd_b');
+  const runningB = ask(editsConv.id, 'Run a script with unclear risk');
+  const ridB = await activeOf(editsConv.id);
+  await untilAsked(ridB);
+  decide(`${ridB}/cmd_b`, 'deny');
+  await runningB;
+  const midCall = (await lastReply(editsConv.id)).steps[0].calls[0];
+  assert.equal(midCall.status, 'denied');
+  assert.ok(!midCall.autoApproved);
+  assert.ok(decCalls >= 1);
+
+  // (c) Setting off still asks even when risk is low
+  setAutoSafeCommands(false);
+  decCalls = 0;
+  riskScore = 0.05;
+  runCmd('cmd_c');
+  const runningC = ask(editsConv.id, 'Run with auto-safe disabled');
+  const ridC = await activeOf(editsConv.id);
+  await untilAsked(ridC);
+  decide(`${ridC}/cmd_c`, 'deny');
+  await runningC;
+  const offCall = (await lastReply(editsConv.id)).steps[0].calls[0];
+  assert.equal(offCall.status, 'denied');
+  assert.ok(!offCall.autoApproved);
+  assert.equal(decCalls, 0);
+
+  // (d) Ask mode still asks and never calls the decision model for that command
+  setAutoSafeCommands(true);
+  const askConv = await newRun({ agentDir: work, agent: { approval: 'ask' } });
+  decCalls = 0;
+  riskScore = 0.05;
+  runCmd('cmd_d');
+  const runningD = ask(askConv.id, 'Run in ask mode');
+  const ridD = await activeOf(askConv.id);
+  await untilAsked(ridD);
+  decide(`${ridD}/cmd_d`, 'deny');
+  await runningD;
+  const askCall = (await lastReply(askConv.id)).steps[0].calls[0];
+  assert.equal(askCall.status, 'denied');
+  assert.ok(!askCall.autoApproved);
+  assert.equal(decCalls, 0);
 });

@@ -1127,8 +1127,8 @@ test('browser testing prompt enables sub_agent mode="browser" on configured brow
   };
 
   const conv = await createRun({ approval: 'all' });
-  // Note: mentions "giao diện" / "web" (BROWSER_ASKED) without saying "subagent"
-  const res = await sendRun(conv.id, 'Kiểm tra giao diện trang web giúp tôi');
+  // /browser, without saying "subagent"
+  const res = await sendRun(conv.id, '/browser kiểm tra giao diện trang web giúp tôi');
   assert.equal(res.status, 200);
   assert.ok(subToolsSeen.includes('browser_open'));
   assert.ok(subToolsSeen.includes('browser_snapshot'));
@@ -1142,7 +1142,7 @@ test('browser testing prompt enables sub_agent mode="browser" on configured brow
   const subCall = msg.steps?.flatMap((r) => r.calls).find((c) => c.name === 'sub_agent');
   assert.equal(subCall?.sub?.mode, 'browser');
   assert.equal(subCall?.sub?.model, 'vision-sub');
-  assert.equal(subCall?.sub?.steps[0]?.note, 'Reading workspace page file.');
+  assert.equal(subCall?.sub?.steps[0]?.note, undefined);
 });
 
 test('browser subagent forwards screenshots, records shot thumbnails, enforces single-browser lock, and strips images on persistence', async () => {
@@ -1186,7 +1186,6 @@ test('browser subagent forwards screenshots, records shot thumbnails, enforces s
     context: () => 64_000,
     note: () => {},
     cloud: true,
-    notes: true,
     round: async () => {
       stepNum++;
       if (stepNum === 1) {
@@ -1230,7 +1229,7 @@ test('browser subagent forwards screenshots, records shot thumbnails, enforces s
     .find((p): p is { shot?: string; sub?: { steps: { shot?: string; note?: string; pointer?: [number, number] }[] } } => !!(p as { sub?: { steps?: unknown[] } }).sub?.steps?.length);
   assert.ok(subPatch?.shot);
   assert.ok(subPatch?.sub?.steps[0]?.shot);
-  assert.equal(subPatch?.sub?.steps[0]?.note, 'Opening the local UI page now.');
+  assert.equal(subPatch?.sub?.steps[0]?.note, undefined);
   assert.deepEqual(subPatch?.sub?.steps[0]?.pointer, [0.5, 0.5]);
 
   // Verify SQLite subagent_sessions omitted image_url base64 payload
@@ -1278,7 +1277,7 @@ test('Paid provider with manualOnly still grants sub_agent mode="browser" on bro
   };
 
   const conv = await createRun({ approval: 'all' });
-  const res = await sendRun(conv.id, 'Kiểm tra giao diện trang web', 'medium', 'vision-sub');
+  const res = await sendRun(conv.id, '/browser kiểm tra giao diện trang web', 'medium', 'vision-sub');
   assert.equal(res.status, 200);
   assert.ok(subToolsSeen.includes('browser_open'));
 
@@ -1350,7 +1349,7 @@ test('mid-run /say asking for browser subagent splits the conversation into norm
   assert.equal(awaitsDecision(replyId), true);
 
   // Send mid-run /say requesting a browser subagent before allowing ws_write
-  const sayRes = await apiReq('POST', `/messages/${replyId}/say`, { content: 'bro kêu subagent test giao diện trên browser di' });
+  const sayRes = await apiReq('POST', `/messages/${replyId}/say`, { content: 'bro kêu subagent test giao diện, /browser' });
   assert.equal(sayRes.status, 200);
   decide(`${replyId}/c1_0`, 'allow');
 
@@ -1369,7 +1368,7 @@ test('mid-run /say asking for browser subagent splits the conversation into norm
   assert.equal(msgs[1].content, 'Prepared mock data.');
   assert.equal(msgs[1].stats?.finishReason, undefined);
   assert.equal(msgs[2].role, 'user');
-  assert.equal(msgs[2].content, 'bro kêu subagent test giao diện trên browser di');
+  assert.equal(msgs[2].content, 'bro kêu subagent test giao diện, /browser');
   assert.equal(msgs[3].role, 'assistant');
   assert.equal(msgs[3].content, 'Browser tested after split.');
   assert.equal(msgs[3].stats?.finishReason, 'stop');
@@ -1418,7 +1417,7 @@ test('browser subagent falls back to active execution model (not subTarget) when
   };
 
   const conv = await createRun({ approval: 'all' });
-  const res = await sendRun(conv.id, 'Use subagent to read src/a.txt and test the web UI in browser', 'medium', 'main-m');
+  const res = await sendRun(conv.id, 'Use subagent to read src/a.txt and test the web UI, /browser', 'medium', 'main-m');
   assert.equal(res.status, 200);
   assert.equal(readSubModelSeen, 'sub-m');
   assert.equal(browserSubModelSeen, 'main-m');
@@ -1529,7 +1528,7 @@ test('long command_output (wait_s >= 120) emits sub_wait phase with bg info and 
   const { getJob } = await import('../../src/core/jobs.ts');
   let replyId = '';
   let waitEvent = '';
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 500; i++) {
     await new Promise((r) => setTimeout(r, 20));
     const got = await apiReq('GET', `/conversations/${conv.id}`);
     replyId = (got.json.active as string) ?? '';

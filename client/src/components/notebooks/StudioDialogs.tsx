@@ -186,7 +186,7 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
   const modelInfo = useSelectedModel();
   const prices = usePrices();
   const chosen = sources.filter((s) => picked.includes(s.id));
-  const hasVisualSources = chosen.some((s) => s.mime === 'application/pdf' || /\.(docx|pptx)$/i.test(s.name));
+  const hasVisualSources = chosen.some((s) => s.mime === 'application/pdf' || s.mime.startsWith('image/') || /\.(docx|pptx)$/i.test(s.name));
   const est = estimateStudioRun({
     sources: chosen,
     overview: !!k.reads,
@@ -506,7 +506,7 @@ export function CreateDialog({ k, sources, topic: start = '', onCreate, onClose 
                   {image?.choice
                     ? `${hasVisualSources ? 'Embeds source figures/PDF diagrams and draws' : 'Drawn by'} ${image.choice.model}: up to 6 slides by default, up to 12 with More (AI illustrations may cost money).`
                     : hasVisualSources
-                      ? 'No image model picked: slides will still embed real figures and PDF diagrams from your sources. Pick an image model on Models → Image to also draw custom illustrations.'
+                      ? 'No image model picked: slides will still embed real figures and PDF diagrams from your sources. Pick an image model on Roles → Image to also draw custom illustrations.'
                       : 'No image model yet: the slides come without pictures. Pick one on Models, Image tab.'}
                 </p>
               </div>

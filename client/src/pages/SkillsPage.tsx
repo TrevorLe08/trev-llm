@@ -217,7 +217,7 @@ export default function SkillSettings({ embedded = false }: { embedded?: boolean
                 <h2 className="px-2.5 text-sm font-medium text-muted-foreground">
                   {title} ({list.length})
                 </h2>
-                <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+                <ul className="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
                   {list.map((s) => (
                     <Card key={s.dir} s={s} />
                   ))}
@@ -229,7 +229,7 @@ export default function SkillSettings({ embedded = false }: { embedded?: boolean
       {offered.length > 0 && (
         <div className="space-y-1.5">
           <h2 className="px-2.5 text-sm font-medium text-muted-foreground">Suggested ({offered.length})</h2>
-          <ul className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
             {offered.map((s) => (
               <Suggestion key={s.folder} s={s} />
             ))}

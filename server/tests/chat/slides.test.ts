@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { strFromU8, unzipSync } from 'fflate';
 import { markdownDeck } from '../../src/chat/office.ts';
 import { attachment, deckLook, deckPptx, fileName, layoutDeck, LOOK_COLOURS, LOOKS, slidePng, type Deck, type SlideLayout } from '../../src/chat/slides.ts';
@@ -281,4 +281,22 @@ test('layouts: each one lays out in every look with its text inside its box and 
   const xml = Object.entries(parts).filter(([n]) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map(([, x]) => strFromU8(x)).join('');
   assert.ok(xml.includes('prst="line"') && xml.includes('<a:tailEnd type="triangle"') && xml.includes('prst="roundRect"'));
   assert.ok(Object.keys(parts).filter((n) => n.startsWith('ppt/media/') && /\.jpe?g$/.test(n)).length >= 3);
+});
+
+test('a figure taken from a source is shown whole, a drawn picture fills its box', async () => {
+  const wide = createCanvas(400, 50);
+  const g = wide.getContext('2d');
+  g.fillStyle = '#ff0000';
+  g.fillRect(0, 0, 400, 50);
+  const png = wide.toBuffer('image/png');
+  const redAt = async (image: string, x: number, y: number) => {
+    const [, s] = layoutDeck({ title: 'T', slides: [{ title: 'Hình', bullets: ['Một ý'], notes: '', layout: 'picture', image, picture: 'png' }] }, () => png);
+    const c = createCanvas(1280, 720).getContext('2d');
+    c.drawImage(await loadImage(await slidePng(s)), 0, 0, 1280, 720);
+    const [r, green] = c.getImageData(x, y, 1, 1).data;
+    return r > 200 && green < 60;
+  };
+  assert.equal(await redAt('a red bar', 640, 20), true); // cut to fill
+  assert.equal(await redAt('source:x', 640, 20), false); // white above it
+  assert.equal(await redAt('page:x:1', 4, 245), true); // its left edge is there
 });

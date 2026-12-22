@@ -17,7 +17,7 @@ import { checkPaidRequest } from './paid-guard.ts';
 import { addProjectFile, fn, projectFiles, projectPath } from './projects.ts';
 import { allMessages, attachmentIdsOf } from './store.ts';
 
-// Making pictures: the model picked on the Models page's Image tab draws what a chat, a Trev or an agent run asks
+// Making pictures: the model picked on the Roles page's Image view draws what a chat, a Trev or an agent run asks
 // image_create for. Google's models through its own API and SDK (its OpenAI-compatible one cannot make pictures with
 // these models), everything else (9Router, OpenAI, a local image server) through the OpenAI images API.
 export const ImageChoice = ModelChoice; // a provider's model, or one at an endpoint typed on the tab (models/endpoint.ts)

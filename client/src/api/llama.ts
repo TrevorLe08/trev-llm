@@ -28,7 +28,7 @@ export async function saveLoadConfig(model: string, config: LlamaLoadConfig) {
   }
 }
 
-// Load progress per model (0..100) from the router's events while the Models page / top bar shows llama.cpp;
+// Load progress per model (0..100) from the router's events while the provider's Models tab / top bar shows llama.cpp;
 // the model list is refreshed whenever a model finishes loading, unloads, or a download ends.
 export function useLlamaProgress(active: boolean) {
   const [progress, setProgress] = useState<Record<string, number>>({});

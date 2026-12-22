@@ -43,6 +43,7 @@ test('cacheHitRate and fmtPct handle zero, normal, and clamped ratios', () => {
   assert.equal(cacheHitRate(1000, 842), 0.842);
   assert.equal(cacheHitRate(1000, 1200), 1);
   assert.equal(fmtPct(0.846), '85%');
+  assert.deepEqual([0.994, 7467776 / 7502659, 0.99999, 1].map(fmtPct), ['99%', '99.5%', '99.9%', '100%']); // all of it, or nearly
 });
 
 test('replyCacheSaved prefers server savedUsd and falls back to model prices when cached < input', () => {

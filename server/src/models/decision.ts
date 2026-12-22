@@ -1,3 +1,4 @@
+import { readCommand } from '../agent/command-risk.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ConversationRow, ProviderRow } from '../core/db.ts';
@@ -10,7 +11,7 @@ import { googleBase } from './gemini.ts';
 import { listModels, type Effort } from './providers.ts';
 import { vendorOf } from './vendors.ts';
 
-// The decision model (Models page, Decision tab): a "System One" model such as TypeSafe's Jev, asked at a router's
+// The decision model (Roles page, Decision): a "System One" model such as TypeSafe's Jev, asked at a router's
 // /systemone endpoint (9Router: POST {base}/systemone). It writes no text: it answers typed questions about a state
 // (choice: one label of a set; noul: how likely a statement is true; score: a level of an ordered scale). Without one,
 // every use below falls back to what Trev did before (regexes, the model's own judgement, the approval mode).
@@ -255,16 +256,30 @@ export function scriptsRun(command: string, dir: string | null) {
     .join('\n');
 }
 
-// true when the decision model thinks the command may delete, overwrite or reach beyond the project: it is then asked
-// even when the approval mode or an "Always" would let it run. Never the other way: a safe one still asks if it would.
-// A command that hides what it runs (encoded PowerShell under any prefix of -EncodedCommand, base64 decoded and run, a
-// string run as code, a download piped into a shell) cannot be judged from its text: always asked, decision model or not.
+// A command that may delete, overwrite or reach beyond the project is asked even when the approval mode or an "Always"
+// would let it run. In Auto edits, a score below SAFE_RISK runs without asking (autoSafeCommands). The rules of
+// agent/command-risk.ts say so at once; only what they cannot tell goes to the decision model, and only when the user
+// turned that on (askModel): it takes up to 3 s for each command. A command that hides what it runs (encoded PowerShell under any prefix of -EncodedCommand,
+// base64 decoded and run, a string run as code, a download piped into a shell) cannot be judged from its text: always
+// rated 1, decision model or not.
 export const HIDDEN_CODE =
   /\b(powershell|pwsh)(\.exe)?\b[^|;&\n]*\s[-/]e(c|n[a-z]*)?\b|FromBase64String|\biex\b|Invoke-Expression|\bbase64\s+(-d|--decode)\b|\|\s*(sh|bash|zsh|pwsh|powershell)(\.exe)?\b/i;
 
+export const RISKY = 0.5;
+export const SAFE_RISK = 0.2;
+
+export const autoSafeCommands = () => getSetting('agent_auto_safe') !== '0';
+export const setAutoSafeCommands = (on: boolean) => setSetting('agent_auto_safe', on ? null : '0');
+
+export const askModel = () => getSetting('agent_risk_model') === '1';
+export const setAskModel = (on: boolean) => setSetting('agent_risk_model', on ? '1' : null);
+
 // `cwd`: the folder the command runs in (a run over several folders), for the package.json whose scripts it runs.
-export async function riskyCommand(command: string, conv: ConversationRow, signal: AbortSignal, cwd?: string) {
-  if (HIDDEN_CODE.test(command)) return true;
+export async function commandRisk(command: string, conv: ConversationRow, signal: AbortSignal, cwd?: string): Promise<number | null> {
+  if (HIDDEN_CODE.test(command)) return 1;
+  const verdict = readCommand(command, cwd || conv.agent_dir || process.cwd());
+  if (verdict !== 'unclear') return verdict === 'danger' ? 1 : 0;
+  if (!askModel()) return null;
   const scripts = scriptsRun(command, cwd ?? conv.agent_dir);
   const a = await tryAsk(
     `${process.platform === 'win32' ? 'PowerShell' : 'Shell'} command an AI agent wants to run in a project folder:\n${command.slice(0, CLIP)}${scripts ? `\n\nThe package.json scripts it runs:\n${scripts.slice(0, CLIP)}` : ''}`,
@@ -279,5 +294,16 @@ export async function riskyCommand(command: string, conv: ConversationRow, signa
     signal,
     conv,
   );
-  return ((a?.risky as number | null) ?? 0) > 0.5;
+  if (typeof a?.risky !== 'number') return null;
+  // only part of it was judged: never low enough to run without asking
+  return command.length > CLIP || scripts.length > CLIP ? Math.max(a.risky, SAFE_RISK) : a.risky;
+}
+
+export async function riskyCommand(command: string, conv: ConversationRow, signal: AbortSignal, cwd?: string) {
+  return ((await commandRisk(command, conv, signal, cwd)) ?? 0) > RISKY;
+}
+
+export async function safeCommand(command: string, conv: ConversationRow, signal: AbortSignal, cwd?: string) {
+  const r = await commandRisk(command, conv, signal, cwd);
+  return r !== null && r < SAFE_RISK;
 }

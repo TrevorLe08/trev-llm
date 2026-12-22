@@ -204,16 +204,17 @@ test('web_fetch refreshes content on from: 0 while still paging from cache when 
   assert.match(fresh.text, /^v2:/);
 });
 
-test('the prompt lists only the top level, and browser tools come only with a task that asks for a page', async () => {
+test('the prompt lists only the top level, and the browser comes only with /browser', async () => {
   const { mkdirSync } = await import('node:fs');
   mkdirSync(path.join(work, 'deep', 'er'), { recursive: true });
   writeFileSync(path.join(work, 'deep', 'er', 'hidden.txt'), 'x');
   const p = agentPrompt(work);
   assert.match(p, /^deep\/$/m);
   assert.doesNotMatch(p, /hidden\.txt/);
-  const { BROWSER_ASKED } = await import('../../src/chat/generate.ts');
-  for (const yes of ['open localhost:5173 and click Save', 'kiểm tra giao diện trang chủ', 'fix the login form', 'Chạy bản demo để xem đủ các màn hình', 'preview trên 127.0.0.1:5173']) assert.match(yes, BROWSER_ASKED);
-  for (const no of ['rename this function', 'sửa lỗi build', 'build the uiux module']) assert.doesNotMatch(no, BROWSER_ASKED);
+  assert.match(p, /made with \/browser: only then do you have the browser_ tools/);
+  const { BROWSER_COMMAND } = await import('../../src/agent/commands.ts');
+  for (const yes of ['/browser kiểm tra trang chủ', '/verify the cart, /browser', 'sửa form rồi /browser.']) assert.match(yes, BROWSER_COMMAND);
+  for (const no of ['open localhost:5173 and click Save', 'kiểm tra giao diện trên browser', 'fix /browser/view.ts', 'src/browser']) assert.doesNotMatch(no, BROWSER_COMMAND);
 });
 
 test('subagents are given when the message asks to use them, not when they are the topic (no decision model)', async () => {

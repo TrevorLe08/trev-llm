@@ -236,6 +236,11 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
             </span>
           )}
           {waiting && <span className="shrink-0 text-amber-600 dark:text-amber-400">· awaiting approval above the chat box</span>}
+          {!failed && !waiting && call.autoApproved && (
+            <span className="shrink-0 text-[10px] text-muted-foreground" title="A low-risk command, so Auto edits ran it without asking">
+              auto-approved
+            </span>
+          )}
           {failed && <span className="shrink-0">· {call.status === 'denied' ? 'denied' : 'failed'}</span>}
           <ChevronRight className={cn('size-3.5 shrink-0 transition-[transform,opacity] pointer-fine:opacity-0 pointer-fine:group-hover/call:opacity-100', shown && 'rotate-90 pointer-fine:opacity-100')} />
         </button>
@@ -253,11 +258,17 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
               </button>
             )}
           </div>
-          {parts.map(({ failed: bad, label, ...p }, i) => {
+          {parts.map(({ failed: bad, label, plain, ...p }, i) => {
+            if (plain)
+              return (
+                <pre key={i} tabIndex={0} aria-label="Output" className={cn('max-h-72 overflow-y-auto px-1 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground', bad && 'text-destructive')}>
+                  {p.text}
+                </pre>
+              );
             // a change that failed: its diff is what it tried, not what the file now holds
             const tried = failed && !bad && /^ws_(write|edit)$/.test(call.name);
             return (
-              <div key={i} className={cn(tried && 'opacity-50')}>
+              <div key={i} className={cn(tried && 'opacity-50', (act.kind === 'run' || p.lang === 'json') && 'code-wrap')}>
                 {(label || tried) && <div className="mb-1 truncate font-mono text-xs text-muted-foreground">{tried ? 'Not applied: what it tried' : label}</div>}
                 <Code {...p} bare className={cn('my-0 text-xs [&_pre]:max-h-72 [&_pre]:overflow-y-auto [&_pre]:py-3', bad && 'border-destructive/50 dark:border-destructive/50')} />
               </div>

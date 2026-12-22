@@ -653,14 +653,14 @@ code,
   background-color: color-mix(in oklab, var(--background) 55%, transparent);
   backdrop-filter: none;
 }
-.has-app-image .filter-pill[aria-checked='true'],
-.has-app-image .bg-card .filter-pill[aria-checked='true'] {
+.has-app-image .filter-pill:is([aria-checked='true'], [aria-pressed='true']),
+.has-app-image .bg-card .filter-pill:is([aria-checked='true'], [aria-pressed='true']) {
   background-color: color-mix(in oklab, var(--primary) 26%, color-mix(in oklab, var(--background) 82%, transparent));
   border-color: var(--primary);
   color: var(--primary);
 }
-.dark.has-app-image .filter-pill[aria-checked='true'],
-.dark.has-app-image .bg-card .filter-pill[aria-checked='true'] {
+.dark.has-app-image .filter-pill:is([aria-checked='true'], [aria-pressed='true']),
+.dark.has-app-image .bg-card .filter-pill:is([aria-checked='true'], [aria-pressed='true']) {
   color: color-mix(in oklab, var(--primary) 82%, #ffffff);
 }
 .has-app-image [role='tablist'].bg-muted {

@@ -5,12 +5,12 @@ import { all, get, run, type ConversationRow, type ProviderRow } from '../core/d
 import { HttpError, friendlyError, transient } from '../core/http.ts';
 import { activeJob, emit, endJob, rekeyJob, startJob, watch } from '../core/jobs.ts';
 import { AUTO, MAX_AUTO_TRIES, coolDown, needOf, rankModels } from '../models/auto.ts';
-import { asksForSubagents, decideAuto, passagesAnswer, riskyCommand } from '../models/decision.ts';
+import { RISKY, SAFE_RISK, asksForSubagents, autoSafeCommands, commandRisk, decideAuto, passagesAnswer, riskyCommand, safeCommand } from '../models/decision.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { settingsFor } from '../models/model-settings.ts';
 import { EFFORTS, effectiveEffort, effortParams, getProvider, oneLower, listModels, listModelsWithState, type Effort, type ModelInfo } from '../models/providers.ts';
 import { ThinkSplitter, isMisroutedProgressNote } from '../models/reasoning.ts';
-import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deniedText, isAlwaysAllowed, runTool, waitDecision, withEntries, type Entry, type Round, type ToolCall, type Toolset } from '../tools/index.ts';
+import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deferTools, deniedText, isAlwaysAllowed, lazyTools, runTool, waitDecision, withEntries, type Entry, type Round, type ToolCall, type Toolset } from '../tools/index.ts';
 import { SKILL_TOKEN } from '../tools/skills.ts';
 import { AUTO_COMPACT_RATIO, aboutUser, autoCompactRatio, countMessageImages, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
@@ -34,8 +34,9 @@ import { searchQueries } from '../rag/queries.ts';
 import { UI_NOTEBOOK, UI_PROJECT, UI_PROMPT, UI_PROMPT_LAZY, uiFormatTool } from './ui-blocks.ts';
 import { screenshotTool } from '../agent/screenshot.ts';
 import { browserTools } from '../agent/browser.ts';
-import { PLAN_COMMAND } from '../agent/commands.ts';
-import { AFTER_DROP, AGENT_SUMMARY, CLOUD_DROP_KEEP, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, folderRuleItems, pruneOldImages, readOnlyGit, reminder, resolveCommandCwd, today, topLevelFiles, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
+import { BROWSER_COMMAND, PLAN_COMMAND } from '../agent/commands.ts';
+import { FIRST_TEST_COMMAND, FIRST_TEST_KEY, testFirstFrom } from '../agent/test-first.ts';
+import { AFTER_DROP, AGENT_SUMMARY, CLOUD_DROP_KEEP, ENDS_RUN, SUMMARY_LEAD, TODO_NUDGE, ULTRA_PROMPT, ULTRA_SPLIT, agentBudget, agentOptions, agentParts, agentTools, dropOldResults, isCheck, folderRuleItems, pruneOldImages, readOnlyGit, reminder, resolveCommandCwd, today, topLevelFiles, workspaceRoots, todoList, todoNudge, ultraOptions, type SelfCheck, type Todo } from '../agent/tools.ts';
 import { mightBlockTool, runPostToolHooks, runPreToolHooks } from '../agent/hooks.ts';
 import { NO_NOTEBOOKS, notebookAgentTools, notebooksPrompt } from '../agent/notebooks.ts';
 import { findSourcesTool } from './web-research.ts';
@@ -152,7 +153,7 @@ const PLAN_READ_ONLY_TOOLS = new Set([
   'app_help',
   'skill_read',
   'ui_format',
-  'mcp_schema',
+  'tool_schema',
   'web_search',
   'web_fetch',
   'browser_open',
@@ -263,11 +264,6 @@ export function namesModel(text: string, sub: string, main: string) {
 }
 export const SUBAGENT_ASKED =
   /(?:\b(?:use|using|spawn|launch|with|via|delegate(?: to)?|ask|tell|have|open|run|start|send|get)|dùng|xài|sử dụng|gọi|giao(?: việc)?(?: cho)?|chia(?: việc)?(?: cho)?|nhờ|bằng|kêu|mở|bật|bảo|cho|tạo|chạy|khởi chạy|kích hoạt)\s+(?:(?:các|những|nhiều|vài|mấy|\d+|a|some|several|multiple|parallel)\s+){0,2}sub[\s_-]?agents?/i;
-// A task about pages, sites or a UI: only then does the agent get the browser_ tools (~1.5k tokens on every round).
-// shortcut: a task that needs a browser without saying so gets none; widen the words if runs miss it.
-// Kimi asked to "làm web game" got no browser_ tools: "web", "html" and "game" alone now count too.
-export const BROWSER_ASKED =
-  /\b(browser|web|website|web ?page|web ?site|web ?app|html|css|game|localhost|127\.0\.0\.1|https?:\/\/|url|click|log ?in|sign ?in|form|ui|frontend|front-end|dev server|playwright|preview|demo)\b|trình duyệt|trang web|giao diện|màn hình|đăng nhập|trò chơi|bấm|nhấn|xem thử/i;
 // A task about the app itself (its Trevs, notebooks, MCP, skills, Help): only then, or with no folder, does a run get
 // app_overview and app_help; a task about skills gets skill_create and skill_write. Their defs go with every round of a run.
 // The message is about Trev LLM itself: it names the app, a Trev or MCP. Plain "app", "help" or "settings" are left out:
@@ -528,11 +524,16 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let planApproved = false;
     let planPending: { proceedOption?: string; rejectOption?: string } | null = null;
     let todo: Todo[] = [];
+    // /browser and /first-test hold for their task too: until a reply that finished it
+    let browserTask = false;
+    let testTask: Round[] | null = null;
     // every tool call id this chat used: a gateway (DeepSeek through 9Router) sends the same id again in later rounds and
     // replies, and an approval or a saved plan keyed by it then belongs to two calls
     const usedIds = new Set<string>();
     for (const m of history) {
       if (m.role === 'user') {
+        if (BROWSER_COMMAND.test(m.content)) browserTask = true;
+        if (FIRST_TEST_COMMAND.test(m.content)) testTask = [];
         if (PLAN_COMMAND.test(m.content)) (planTask = true), (planApproved = false), (planPending = null);
         else if (planTask && planPending) {
           const trimmed = m.content.trim();
@@ -549,7 +550,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         }
       }
       if (m.role !== 'assistant') continue;
-      for (const c of (m.steps_json ? (JSON.parse(m.steps_json) as Round[]) : []).flatMap((r) => r.calls)) {
+      const done = m.steps_json ? (JSON.parse(m.steps_json) as Round[]) : [];
+      testTask?.push(...done);
+      for (const c of done.flatMap((r) => r.calls)) {
         usedIds.add(c.id);
         if (c.name === 'todo_write' && c.status === 'done' && parses(c.args)) todo = todoList(JSON.parse(c.args || '{}'), todo) ?? todo;
         if (c.name === 'ask_user' && c.status === 'done' && parses(c.args)) {
@@ -564,6 +567,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       }
       const end = m.stats_json ? JSON.parse(m.stats_json).finishReason : undefined;
       if (end === 'stop') {
+        browserTask = false;
+        testTask = null;
         planTask = planApproved = false;
         planPending = null;
         todo = [];
@@ -604,7 +609,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // like the browser's: on when the task asks, or once a run of this chat used them
     const usedBefore = (re: RegExp) => history.some((m) => !!m.steps_json && re.test(m.steps_json));
     const appUse = { app: !hasFolders || APP_ASKED.test(lastUserText) || usedBefore(/"app_(overview|help)"/), skill: SKILL_ASKED.test(lastUserText) || usedBefore(/"skill_(create|write)"/) };
-    const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed' && i.status !== 'cancelled').length, rejects: 0, maxRejects: 2 }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
+    const check: SelfCheck = { note: '', todo, todoLeft: todo.filter((i) => i.status !== 'completed' && i.status !== 'cancelled').length, rejects: 0, maxRejects: 2, ...(agent && testTask && { testFirst: testFirstFrom(testTask, isCheck) }) }; // a note the agent wrote, not yet checked against the sources (agent/tools.ts SelfCheck)
     let trackNbUsage: ((usage: { prompt_tokens: number; completion_tokens: number; cached?: number } | undefined, providerId: string, model: string) => void) | undefined;
     let subRound!: SubRound; // a helper's model request (agent/sub.ts): set below, once the model and its price are known
     const subJobs = new SubJobs(); // this run's subagents working in the background
@@ -629,7 +634,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     let dualPhase = false;
     let phase: 'plan' | 'execute' = 'execute';
     let replanCount = 0;
-    // Subagents run on the per-run subModel or Models → Agent's subagent model (a cheaper one can do the work the run
+    // Subagents run on the per-run subModel or Roles → Agent's subagent model (a cheaper one can do the work the run
     // hands out, edits too), else on the run's own model.
     const subTarget = agent ? (agent.subModel ? { provider, model: agent.subModel } : resolveAgentModel(subChoice(), conv)) : null;
     // the other subagent models set there: the agent picks one of them all for each job (sub_agent's `model`)
@@ -650,17 +655,6 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         (SUBAGENT_NAMED.test(lastUserText) && ((await asksForSubagents(lastUserText, conv, ac.signal)) ?? SUBAGENT_ASKED.test(lastUserText))));
     const implicitSubagents = !!agent && hasFolders && effort === 'ultra';
     const explicitBrowserTarget = agent ? resolveAgentModel(browserChoice(), conv) : null;
-    const browserNeeded =
-      !!agent &&
-      history.some(
-        (m) =>
-          (m.role === 'user' && BROWSER_ASKED.test(m.content)) ||
-          m.steps_json?.includes('"browser_') ||
-          m.steps_json?.includes('"mode":"browser"') ||
-          m.steps_json?.includes('\\"mode\\":\\"browser\\"') ||
-          m.steps_json?.includes('"screenshot"') ||
-          /(?:localhost|127\.0\.0\.1):\d{2,5}/.test(m.steps_json ?? ''),
-      );
     const paidGuard = guardOf(provider);
     const allowImplicitSubagents = !paidGuard || paidGuard.unrestricted || !paidGuard.manualOnly || !!subTarget || !!explicitBrowserTarget;
     const applyPaidAgentDefaults = !!agent && !!paidGuard && !paidGuard.unrestricted && !agent.unlimited;
@@ -779,7 +773,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               },
             }),
             ...planModeTools(),
-            screenshotTool(folders, () => info?.vision !== false, web, liveApproval), // to see the pages it made (and of the web)
+            screenshotTool(folders, () => info?.vision !== false, web, liveApproval, false), // the folder's pictures; pages too with /browser
             // every run reads the notebooks; the My notebooks switch lets it change them
             ...(nbTools ? notebookAgentTools({ dir: folders, approval: liveApproval, mustPlan: mustPlan, conversationId: conv.id, conv, who: () => ({ provider, model }), ui: false, check, write: agent.notebooks, web, cites, onUsage: (u, pid, m) => trackNbUsage?.(u, pid, m) }) : []),
             ...appAgentTools({ approval: liveApproval, mustPlan: mustPlan, ...appUse }),
@@ -799,6 +793,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           ...(APP_ASKED.test(lastUserText) ? [appHelpTool()] : []), // a question about the app: its Help, not a guess
         ],
     );
+    if (toolset && lazyTools()) deferTools(toolset);
     // Adds or updates tool entries on `toolset` without duplicating function definitions in `toolset.defs`.
     const upsertEntries = (ts: Toolset, extra: [string, Entry][]) => {
       for (const [name, e] of extra) {
@@ -825,7 +820,6 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         allowBrowser,
         browserTools: (visionFn) => [...browserTools(folders, liveApproval, mustPlan, visionFn, conv.id, web), screenshotTool(folders, visionFn, web, liveApproval)],
         browserModelName: explicitBrowserTarget?.model,
-        notes: !!agent?.notes && providerCapabilities(provider).supportsAgentNotes,
         onBrowserChecked: () => {
           check.tried = (check.tried ?? 0) + 1;
         },
@@ -947,6 +941,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           return d;
         },
         risky: (command, cwd) => riskyCommand(command, conv, ac.signal, cwd),
+        safe: (command, cwd) => (liveApproval() === 'edits' && autoSafeCommands() ? safeCommand(command, conv, ac.signal, cwd) : Promise.resolve(false)),
       }),
       subAgentCloseTool(conv.id, {
         listHelpers: () => collectConversationHelpers(conv.id, { excludeReplyId: assistantId, extraCalls: liveCalls() }),
@@ -970,12 +965,13 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       if (!agent || !toolset) return;
       if (!browserEnabled) {
         browserEnabled = true;
-        upsertEntries(toolset, browserTools(folders, liveApproval, mustPlan, () => info?.vision !== false, conv.id, web));
+        const sees = () => info?.vision !== false;
+        upsertEntries(toolset, [...browserTools(folders, liveApproval, mustPlan, sees, conv.id, web), screenshotTool(folders, sees, web, liveApproval)]);
         if (parts) parts.tools = toolParts(toolset).tools;
       }
       ensureSubAgentTools(true);
     };
-    if (browserNeeded) ensureBrowserTools();
+    if (browserTask) ensureBrowserTools();
     else if (explicitSubagentsAsked || (allowImplicitSubagents && implicitSubagents)) ensureSubAgentTools(false);
     const useTools = !!toolset?.defs.length;
     // tools that only show a picture, left out for a model that cannot see one: known only once the model is (Auto picks
@@ -993,7 +989,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // thinking goes back only where tools are on (DeepSeek ignores it otherwise) and the provider accepts it
     // (OpenAI/strict gateways like Groq, Mistral, xAI, NIM refuse it, and Claude/Gemini send their own parts in `extra`)
     const thoughts = useTools && caps.sendAssistantThoughts;
-    const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id, thoughts, !!agent, { currentId: provider.id, switched: switchedProvider, keepFullTools: isCloud && !!agent });
+    const picked = cachedInfos?.find((m) => m.id === s.model); // not with Auto, whose model is picked later: nothing is cut then
+    const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id, thoughts, !!agent, { currentId: provider.id, switched: switchedProvider, keepFullTools: isCloud && !!agent, window: picked?.loaded[0]?.contextLength ?? picked?.maxContext ?? undefined });
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
     const ui = s.ui && !compact && conv.agent_dir === null;
@@ -1311,15 +1308,15 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const need = needOf(lastUser, { images: parts.images > 0, promptTokens, maxTokens: cfg.params.max_tokens, reasoningEffort: cfg.params.reasoning_effort, label });
           const sticky = history.findLast((m) => m.role === 'assistant' && m.auto && m.content)?.model;
           infos = await listModelsWithState(provider);
-          // prices typed on the Models page win over the ones the provider lists
+          // prices typed on the Models tab of the provider win over the ones the provider lists
           const typed = new Map(all<{ model: string } & NonNullable<ModelInfo['price']>>('SELECT model, input, cached, output FROM model_prices WHERE provider_id = ?', provider.id).map((p) => [p.model, p]));
           candidates = rankModels(infos.map((m) => (typed.has(m.id) ? { ...m, price: typed.get(m.id) } : m)), need, provider, sticky);
           if (!candidates.length)
             throw new HttpError(
               400,
               provider.kind === 'llamacpp'
-                ? `Auto only picks models already loaded in ${provider.name} (with vision when sending images). Load a model on the Models page first.`
-                : 'Auto found no suitable model (needs vision for images and enough context for the chat; models reporting errors are skipped — press Test on the Models page to retry them).',
+                ? `Auto only picks models already loaded in ${provider.name} (with vision when sending images). Load a model on the Models tab of the provider first.`
+                : 'Auto found no suitable model (needs vision for images and enough context for the chat; models reporting errors are skipped — press Test on the Models tab of the provider to retry them).',
             );
           useModel(candidates[0]);
         }
@@ -1351,7 +1348,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         const failStreaks = new Map<string, number>(); // consecutive failures per tool name
         const recentWindow: { sig: string; norm: string }[] = []; // sliding window to catch A -> B -> A -> B cycles
         const maxRounds = effectiveMaxSteps;
-        // an agent run's money limit, at each model's price typed on the Models page, else the one the provider lists
+        // an agent run's money limit, at each model's price typed on the Models tab of the provider, else the one the provider lists
         const priceOf = (pid: string, m: string, fallbackInfo?: ModelInfo) =>
           get<NonNullable<ModelInfo['price']>>('SELECT input, cached, output FROM model_prices WHERE provider_id = ? AND model = ?', pid, m) ??
           (pid === provider.id ? infos : pid === planTarget?.provider.id ? planInfos : pid === subTarget?.provider.id ? subInfos : pid === explicitBrowserTarget?.provider.id ? browserInfos : undefined)?.find((i) => i.id === m)?.price ??
@@ -1387,7 +1384,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           const subParams = subProvider.id === provider.id && subModel === model ? cfg.params : settingsFor(subProvider.id, subModel).params;
           const r = await streamRound(
             subProvider,
-            { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(subParams, subProvider), ...effortParams(subTargetInfo, subEffort, subProvider.kind), tools, ...(target?.allowText && tools.length > 1 ? {} : { tool_choice: 'required' }) } as ChatCompletionCreateParamsStreaming,
+            { model: subModel, messages, stream: true, stream_options: { include_usage: true }, ...apiParams(subParams, subProvider), ...effortParams(subTargetInfo, subEffort, subProvider.kind), tools, tool_choice: 'required' } as ChatCompletionCreateParamsStreaming,
             own ? AbortSignal.any([ac.signal, own]) : ac.signal,
             () => {},
             said.add,
@@ -1426,7 +1423,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             const k = `${pid}:${m}`;
             if (checked.has(k)) continue;
             checked.add(k);
-            if (!priceOf(pid, m)) send('error', { message: `No price is known for ${m}, so the $${agent.maxUsd} limit does not count it: set its price on the Models page.` });
+            if (!priceOf(pid, m)) send('error', { message: `No price is known for ${m}, so the $${agent.maxUsd} limit does not count it: set its price on the Models tab of the provider.` });
           }
         }
         const splitOnMidRun = async (said: string[]) => {
@@ -1493,7 +1490,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           ]);
           send('split', { view: nextView, said, model: model !== AUTO ? model : undefined, effort: splitEffort });
           apiMessages.push(...midRun(said));
-          if (BROWSER_ASKED.test(userText)) ensureBrowserTools();
+          if (BROWSER_COMMAND.test(userText)) ensureBrowserTools();
           else if (
             hasFolders &&
             ([subTarget, ...moreSubs].some((t) => !!t && namesModel(userText, t.model, model)) ||
@@ -1618,7 +1615,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             messages: stepMessages,
             stream: true,
             stream_options: { include_usage: true },
-            ...apiParams(compact ? { ...stepParams, json_schema: undefined } : stepParams, stepProvider), // the plan model's own settings (Models page)
+            ...apiParams(compact ? { ...stepParams, json_schema: undefined } : stepParams, stepProvider), // the plan model's own settings (the Models tab of the provider)
             ...(planning && stepProvider.kind === 'llamacpp' ? { chat_template_kwargs: { enable_thinking: true } } : effortParams(stepInfo, planning ? 'low' : stepEffort, stepProvider.kind)),
             // an agent must answer with a tool call (its answer is finish's summary): llama.cpp then cannot write the call as text
             // (not with notes: Claude and Gemini forced to call write no words before it; a reply without one is nudged)
@@ -1832,15 +1829,24 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             }
             let toModel: string | undefined; // a background subagent's "started": its call stays running for its report
             let key = approvalKey(toolset!, c);
-            // a command the approval mode or an "Always" lets through is still asked, this once, when the decision model
-            // rates it risky (models/decision.ts); never the other way round
-            if (agent && (c.name === 'run_command' || c.name === 'app_smoke_run') && commandOf(c).trim() && (!key || isAlwaysAllowed(key)) && (await riskyCommand(commandOf(c), conv, ac.signal, commandCwd(c, folders)))) {
-              key = `${PLAN_KEY}risky:${c.args}`;
-              c.risky = true;
+            const isCmd = !!agent && (c.name === 'run_command' || c.name === 'app_smoke_run') && !!commandOf(c).trim();
+            const passes = !key || isAlwaysAllowed(key);
+            // Auto edits: a command the decision model rates low risk runs without the card (never a /plan or outward-git key)
+            const mayAuto = isCmd && !passes && !key!.startsWith(PLAN_KEY) && liveApproval() === 'edits' && autoSafeCommands();
+            if (isCmd && (passes || mayAuto)) {
+              const r = await commandRisk(commandOf(c), conv, ac.signal, commandCwd(c, folders));
+              if (passes && r !== null && r > RISKY) {
+                key = `${PLAN_KEY}risky:${c.args}`;
+                c.risky = true;
+              } else if (mayAuto && r !== null && r < SAFE_RISK) {
+                key = null;
+                c.autoApproved = true;
+              }
             }
             if (ac.signal.aborted) break;
             if (key && !isAlwaysAllowed(key)) {
               if (key.startsWith(PLAN_KEY)) c.once = true;
+              if (key.startsWith(PLAN_KEY + FIRST_TEST_KEY)) c.firstTest = key.endsWith('locked') ? 'locked' : 'early';
               send('tool', c); // pending: the client shows Allow / Deny
               const d = await waitDecision(`${assistantId}/${c.id}`, ac.signal);
               if (ac.signal.aborted) break; // Stop, not a No: the call stays as it was, unrun

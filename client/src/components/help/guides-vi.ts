@@ -112,7 +112,7 @@ Gõ \`/\` ở đầu ô cho lệnh và skill (hoặc sau dấu cách cho skill);
 - **/compact** tóm tắt chat để giải phóng context, có thể thêm yêu cầu: \`/compact giữ lại các quyết định về code\`. Xem [Token và context](/help/context).
 - **/tutor** *(chỉ trong chat notebook)* dạy một chủ đề từ nguồn của notebook theo kiểu vấn đáp từng câu, có đánh giá đầu vào, bản đồ kỹ năng và bài kiểm tra cuối: \`/tutor chương 2 bộ nhớ đệm\`. Xem [Notebooks](/help/notebooks).
 - **/guide** *(chỉ trong chat notebook)* dẫn bạn tự giải một bài tập hay một câu hỏi, từng bước một, có gợi ý từ nguồn: \`/guide bài 2.3\`.
-- **/init**, **/review**, **/plan**, **/debug**, **/verify**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, tìm lỗi bằng dòng log, chạy thử để chứng minh thay đổi chạy đúng, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
+- **/init**, **/review**, **/plan**, **/debug**, **/verify**, **/first-test**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, tìm lỗi bằng dòng log, chạy thử để chứng minh thay đổi chạy đúng, viết test trước khi viết code, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
 - **/tên-skill** gọi một skill, xem [Skills](/help/skills).
 
 ## Sửa, nhánh, trả lời lại, xoá
@@ -147,7 +147,7 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 
 ## Tạo ảnh và video
 
-1. Chọn model vẽ ở **Models → Image** (9Router, Google Gemini, hoặc server ảnh kiểu OpenAI trên máy), bấm **Use** ở dòng của nó. **⋯ → Test** vẽ thử một ảnh, không lưu; với Google bạn chọn luôn độ phân giải ở đó (1K, 2K, 4K, 8K).
+1. Chọn model vẽ ở **Roles → Image** (9Router, Google Gemini, hoặc server ảnh kiểu OpenAI trên máy), bấm **Use** ở dòng của nó. **⋯ → Test** vẽ thử một ảnh, không lưu; với Google bạn chọn luôn độ phân giải ở đó (1K, 2K, 4K, 8K).
 2. Nhờ trong chat: "vẽ con cáo trong tuyết". AI gọi \`image_create\`; lần đầu app hỏi vì mỗi ảnh có thể tốn tiền.
 3. Sửa ảnh: nói ảnh nào và sửa gì ("đổi nền ảnh fox.png thành màu xanh"). Chỉ model nhận ảnh đầu vào mới sửa đúng ảnh cũ; model chỉ vẽ từ chữ sẽ vẽ ảnh mới.
 
@@ -155,7 +155,7 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 
 ![Vai trò Image: model đang dùng, giá và ảnh vẽ thử](help:image-tab)
 
-**Video** làm giống vậy ở **Models → Video**: Gemini Omni với key Google, hoặc model video của 9Router mà bạn gõ tên (ví dụ \`xai/grok-imagine-video\`). Nhờ "làm video 5 giây con cáo chạy trong tuyết": AI gọi \`video_create\`, mặc định 5 giây, 720p, khung ngang (3 đến 15 giây; 360p, 480p, 720p, 1080p hoặc 4K; 16:9, 9:16 hoặc 1:1), hoặc làm từ một ảnh ("biến fox.png thành video"). Một clip mất từ vài giây đến vài phút và phát ở đúng chỗ ảnh hiện. Video tính giá theo giây: có sẵn giá Omni của Google (720p: khoảng $0,07 một giây), model khác thì nhập giá mỗi giây ở **Price** của model; **Usage** liệt kê ở mục **Videos**.
+**Video** làm giống vậy ở **Roles → Video**: Gemini Omni với key Google, hoặc model video của 9Router mà bạn gõ tên (ví dụ \`xai/grok-imagine-video\`). Nhờ "làm video 5 giây con cáo chạy trong tuyết": AI gọi \`video_create\`, mặc định 5 giây, 720p, khung ngang (3 đến 15 giây; 360p, 480p, 720p, 1080p hoặc 4K; 16:9, 9:16 hoặc 1:1), hoặc làm từ một ảnh ("biến fox.png thành video"). Một clip mất từ vài giây đến vài phút và phát ở đúng chỗ ảnh hiện. Video tính giá theo giây: có sẵn giá Omni của Google (720p: khoảng $0,07 một giây), model khác thì nhập giá mỗi giây ở **Price** của model; **Usage** liệt kê ở mục **Videos**.
 
 ![Vai trò Video: clip thử 360p, 3 giây](help:video-tab)
 
@@ -211,7 +211,7 @@ Gõ **/compact** (có thể thêm yêu cầu). Model đang dùng của chính ph
 - **Biểu đồ theo thời gian:** **Split by** theo loại token, model, provider hoặc việc; **Drawn as** vùng xếp chồng, cột hoặc đường; **Charts show** token, số lần gọi hoặc tiền, áp cho mọi biểu đồ trên trang. Rê chuột để thấy đường dóng và tổng.
 - **By provider**, **By use** và **Top models** dạng thanh. Câu trả lời chat được tách theo nơi của chat: **Agent mode**, **Notebook chats**, **Trev chats**, **Ordinary chats** (giữ cả khi chat đã xoá).
 - **By model** gom các id của cùng một model ở nhiều provider; mở rộng từng dòng, sắp theo cột bất kỳ. **Latest calls** chia trang.
-- Tiền chỉ có khi model có giá (cột **Price** ở trang Models, hoặc provider tự báo như OpenRouter); model tính giá theo ảnh thì tính theo số lần gọi. Đây là ước tính, không phải hoá đơn.
+- Tiền chỉ có khi model có giá (cột **Price** ở tab Models của provider, hoặc provider tự báo như OpenRouter); model tính giá theo ảnh thì tính theo số lần gọi. Đây là ước tính, không phải hoá đơn.
 - Xoá chat thì số liệu vẫn còn.
 - **Ô tìm** lọc theo model, provider hoặc tên chat. **Show filters** mở các tag *What for*, *Provider*, *Model*: bấm một lần để chỉ lấy (xanh), lần hai để loại (đỏ), lần ba để bỏ. Cùng nhóm là "một trong số đó", khác nhóm là "khớp tất cả".
 
@@ -356,7 +356,7 @@ Kéo mép cột để đổi độ rộng (bấm đúp để về mặc định)
 
 - Chọn tìm gì: **Web**, **News** hay **Academic** (bài báo từ Semantic Scholar, arXiv, OpenAlex, Crossref và PubMed, kèm PDF mở nếu có; bài không có PDF mở thì chỉ lấy phần tóm tắt). Chọn cách tìm: **Search** tìm khoảng mười nguồn trong chưa tới một phút, dùng được với **Auto**; **Deep research** lên kế hoạch, tìm, đọc các trang rồi viết báo cáo, mất vài phút, dùng model chọn ở thanh trên.
 - Việc tìm chạy ở nền. Xong thì hiện thẻ **Search complete!**: **Import** thêm những gì tìm được, hoặc bấm vào thẻ để mở **Discover sources** và tick những nguồn muốn thêm (cả báo cáo của Deep research, thành một ghi chú). Các lượt tìm đã gửi được liệt kê ở đó.
-- Trang chỉ có menu hay trang đăng nhập, trang trùng nội dung với trang khác hoặc với nguồn đã có đều bị bỏ qua. PDF được thêm dưới dạng file, trang web dưới dạng văn bản.
+- Trang chỉ có menu hay trang đăng nhập, trang trùng nội dung với trang khác hoặc với nguồn đã có đều bị bỏ qua. PDF được thêm dưới dạng file, trang web dưới dạng văn bản. Trang chặn việc đọc hoặc gần như không có chữ thì lấy phần chữ mà engine (Tavily, Exa) trả về, có ghi rõ ở đầu nguồn; không có phần đó thì trang dựng bằng JavaScript được mở ẩn trong Chromium của app để lấy chữ.
 - Hộp **Add sources** cũng có ô này, kèm **Suggest searches** (model đọc tên các nguồn rồi gợi ý tìm phần còn thiếu; hỏi trước khi gửi lên cloud), cùng file, link website và văn bản dán vào.
 - Hoặc hỏi trong chat: "tìm thêm nguồn về cache coherence". Các trang hiện dưới câu trả lời để tick và import; chưa tick thì chưa thêm gì.
 - **Xuất trích dẫn (BibTeX / APA 7th):** nguồn học thuật và trang web nhập về giữ lại metadata (\`authors\`, \`year\`, \`venue\`, \`doi\`, \`arxiv\`, \`title\`, \`url\`). Bấm biểu tượng dấu ngoặc kép trên đầu cột **Sources** để mở **Export Citations** (chọn định dạng **BibTeX \`.bib\`** hoặc **APA 7th**, lọc theo nguồn học thuật / đã tick / tất cả, sao chép hoặc tải file), hoặc dùng nút copy BibTeX/APA nhanh ngay khi mở nguồn trong **SourceView**.
@@ -422,11 +422,11 @@ Studio làm tài liệu học từ các nguồn đã tick, bằng model đang ch
 | **Flashcards** | Thẻ lật, đánh dấu biết hay chưa, tính điểm; sửa, thêm, xoá, xáo |
 | **Quiz** | Từng câu (trắc nghiệm, chọn nhiều, điền khuyết, ghép cặp), có gợi ý, giải thích và phím tắt; **Explain** hỏi tiếp trong chat; làm lại câu sai hoặc bỏ qua. Thoát ra vẫn làm tiếp được. **Extend mode**: câu hỏi mới phát triển từ nguồn |
 | **Mind map** | Mở gập từng nhánh, kéo, **Ctrl + cuộn** để zoom; tải SVG/PNG; dấu **?** để hỏi về một ý |
-| **Slides** | Xem từng trang (\`←\`/\`→\`) kèm ghi chú người nói và LaTeX; chọn **Visual style** (10 kiểu: Whiteboard, Warm, Fresh, Pastel, Earthy, Bold, Swiss, Neon, Blueprint, Chalk — hoặc Auto), **Format** (Standard; **Presenter**: ít chữ, phần giải thích nằm trong ghi chú, để thuyết trình; **Detailed**: câu đầy đủ, để tự đọc) và **Pictures** (Default tối đa 6 / More tối đa 12): hỗ trợ nhúng hình thật tách từ PDF/Word/PPTX và dùng vision tự nhận diện tọa độ để crop gọn sơ đồ/flowchart vẽ bằng shape trên trang PDF (fallback qua **Vision OCR** nếu model chính không có vision) ngay cả khi chưa chọn model **Image**; **Revise slide** viết lại riêng slide đang xem theo yêu cầu ("ngắn hơn", "thành bảng so sánh A và B", hỗ trợ gắn/đổi ảnh thật từ nguồn) bằng model đã tạo deck, **Undo** để trả lại như cũ; đổi style sau khi tạo ngay trên thanh công cụ (ảnh giữ kiểu cũ); **Present** (hoặc **F**) trình chiếu toàn màn hình, Space hoặc bấm chuột sang slide tiếp, Esc để thoát; tải PDF, PNG hoặc .zip. **Review the slides first** (trong More options) dừng lại khi chữ vừa viết xong: mục đó ghi *waiting for your review*, **Review** mở slide dạng Markdown (mỗi dòng \`##\` là một slide, \`Note:\` là lời người nói) để sửa, rồi **Make it** mới vẽ ảnh |
+| **Slides** | Xem từng trang (\`←\`/\`→\`) kèm ghi chú người nói và LaTeX; chọn **Visual style** (10 kiểu: Whiteboard, Warm, Fresh, Pastel, Earthy, Bold, Swiss, Neon, Blueprint, Chalk — hoặc Auto), **Format** (Standard; **Presenter**: ít chữ, phần giải thích nằm trong ghi chú, để thuyết trình; **Detailed**: câu đầy đủ, để tự đọc) và **Pictures** (Default tối đa 6 / More tối đa 12): hỗ trợ nhúng hình thật tách từ PDF/Word/PPTX hoặc nguồn là ảnh, chọn theo chú thích và hiện đủ không cắt mép, và dùng vision tự nhận diện tọa độ để crop gọn sơ đồ/flowchart vẽ bằng shape trên trang PDF (fallback qua **Vision OCR** nếu model chính không có vision) ngay cả khi chưa chọn model **Image**; **Revise slide** viết lại riêng slide đang xem theo yêu cầu ("ngắn hơn", "thành bảng so sánh A và B", hỗ trợ gắn/đổi ảnh thật từ nguồn) bằng model đã tạo deck, **Undo** để trả lại như cũ; đổi style sau khi tạo ngay trên thanh công cụ (ảnh giữ kiểu cũ); **Present** (hoặc **F**) trình chiếu toàn màn hình, Space hoặc bấm chuột sang slide tiếp, Esc để thoát; tải PDF, PNG hoặc .zip. **Review the slides first** (trong More options) dừng lại khi chữ vừa viết xong: mục đó ghi *waiting for your review*, **Review** mở slide dạng Markdown (mỗi dòng \`##\` là một slide, \`Note:\` là lời người nói) để sửa, rồi **Make it** mới vẽ ảnh |
 | **Infographic** | Một poster dài kết hợp bố cục riêng và thẻ AntV bằng chính font của app (nhúng sẵn trong file SVG/PNG tải về), theo 10 style của slide hoặc Auto (Whiteboard, Warm, Fresh, Pastel, Earthy, Bold, Swiss, Neon, Blueprint, Chalk), đổi được sau khi tạo trên thanh công cụ; **Detail level** Concise / Standard / Detailed (gọn / vừa / chi tiết) và **Aspect ratio** **Portrait / Landscape (16:9) / Square (1:1)** chọn được cả lúc tạo lẫn trực tiếp trên thanh công cụ; có nút **Revise** ngay trên thanh công cụ để chỉnh nội dung (giữ style và trích dẫn, kèm **Undo** một bước). Rê chuột vào dấu **!** màu vàng để xem đoạn trích chưa đối chiếu được |
 | **Podcast** | 6 định dạng: **Deep Dive** (2–4 người), **Brief** (1 người), **Critique** (2–3), **Debate** (2–4), **Talk Show** (2–4), **Lesson** (1–2 giáo viên); chọn **Voices** cho từng người hoặc Automatic; ngắn ~3 phút, vừa ~6, dài ~11. Sóng âm để tua, tốc độ 0,5×–2×, kịch bản tô sáng câu đang đọc |
 | **Video** | Slide có thuyết minh thành file **MP4** kết thúc bằng cảnh logo, hỗ trợ nhúng ảnh/sơ đồ thật từ nguồn (tự crop sơ đồ PDF bằng vision) lẫn ảnh vẽ. Chọn **Visual style** (10 kiểu hoặc Auto), **Pictures** (Default / More), giọng **Narrator** và **Length** (Brief ~1 phút, ngắn ~3–4 phút, vừa ~5 phút, dài ~8–9 phút); các slide chuyển cảnh mờ dần sang nhau. Thanh chọn slide ngay dưới trình phát đồng bộ theo thời gian phát và có **Revise slide** (chỉ thu lại voice cho slide vừa sửa rồi dựng lại MP4, kèm **Undo** khôi phục cả slide lẫn audio cũ). **Review the slides first** cho bạn sửa slide và lời thuyết minh trước khi vẽ ảnh và thu giọng. Phím Space/K, ←/→ (±10 giây), F, C (phụ đề) |
-| **Compare table** | Mỗi nguồn một hàng (tối đa 20), mỗi câu hỏi một cột (2–8 cột, hoặc **Suggest columns**). Đọc trước 3 nguồn để bạn xem các cột có ổn không, rồi **Run all**. Bấm một ô để xem đoạn nguồn mà câu trả lời dựa vào. Nút sắp xếp của mỗi cột chia các câu trả lời thành **Agree**, **May conflict**, **Different conditions** và **Only one source**, các đoạn nguồn đặt cạnh nhau. **Columns** sửa cột, **Add** thêm nguồn; xuất **CSV**, **Markdown** hoặc **Save as note** |
+| **Compare table** | Mỗi nguồn một hàng (tối đa 20), mỗi câu hỏi một cột (2–8 cột, hoặc **Suggest columns**). Đọc trước 3 nguồn để bạn xem các cột có ổn không, rồi **Run all**. Bấm một ô để xem đoạn nguồn mà câu trả lời dựa vào. Với PDF và model xem được ảnh, tối đa 4 trang có bảng hoặc hình được gửi kèm dưới dạng ảnh (tốn thêm token); số chỉ đọc được từ ảnh thì ô có dấu cảnh báo và số trang để bạn đối chiếu. Nút sắp xếp của mỗi cột chia các câu trả lời thành **Agree**, **May conflict**, **Different conditions** và **Only one source**, các đoạn nguồn đặt cạnh nhau. **Columns** sửa cột, **Add** thêm nguồn; xuất **CSV**, **Markdown** hoặc **Save as note** |
 | **Research report** | Một câu hỏi nghiên cứu (**Suggest questions** đọc các nguồn đã chọn), một kiểu (**Briefing**, **Literature review**, **Compare the sources**, **Custom**) và mức **Detail**: **Standard**, **Detailed** hoặc **Interactive** (biểu đồ, bảng ngay trong bài, kèm gợi ý sơ đồ tư duy, quiz hay flashcard ở chỗ cần). **Suggest outline** đưa ra 2–10 mục để sửa, rồi **Write the report**: mỗi mục viết từ các đoạn nguồn gần nhất, trích dẫn được đối chiếu, trình bày như một tài liệu có mục lục, đề mục đánh số và danh sách nguồn. Báo cáo lưu thành ghi chú chưa tick (**Open note**); mục nào lỗi thì viết lại được |
 
 Các ô được chia nhóm **Study**, **Present** và **Analyse**; danh sách những gì đã tạo có bộ lọc theo loại, và thẻ Studio trong chat hay báo cáo thu gọn được.
@@ -446,7 +446,7 @@ Bấm một loại để mở hộp tuỳ chọn: số lượng (**Fewer / Stand
 
 ### Podcast, video và giọng đọc
 
-- Chọn model đọc ở **Models → Voice**. **edge-tts** của 9Router miễn phí, có Hoài My (nữ) và Nam Minh (nam). Gemini TTS có 30 giọng. **⋯ → Test** để nghe thử.
+- Chọn model đọc ở **Roles → Voice**. **edge-tts** của 9Router miễn phí, có Hoài My (nữ) và Nam Minh (nam). Gemini TTS có 30 giọng. **⋯ → Test** để nghe thử.
 - Cần key riêng? Ở vai trò Embedding, Image, Voice chọn **Add a sub provider…**: đặt tên, chọn **OpenAI-compatible** hoặc **Google SDK**, nhập địa chỉ và key.
 - AI viết kịch bản trước rồi đọc từng câu (*Recording 12/40*). Lỗi giữa chừng hay chưa chọn giọng thì kịch bản vẫn giữ: menu **⋮** → **Record again**.
 - Video: đọc xong, app tự làm MP4 (*Making the video…*, khoảng 10–20 giây) bằng trình duyệt riêng của app chạy ngầm (Chromium, khoảng 200 MB, chỉ tải khi bạn đồng ý: app hỏi lần đầu cần tới, hoặc **Settings → Storage**). Khi chưa có nó thì video không có cảnh logo cuối.
@@ -508,13 +508,13 @@ Trang nhớ project và lựa chọn của lần trước.
 
 ## Approval và Run settings
 
-**Approval** chọn ngay trong ô nhập (cả trước khi chạy lẫn trong lượt chạy): **Ask before each change** hỏi trước mỗi lần sửa và mỗi lệnh; **Ask only for commands** tự sửa file, ghi chú, chỉ hỏi lệnh và mục Studio; **Never ask** không hỏi gì (hiện màu đỏ). Lệnh Git chỉ đọc (\`git status\`, \`diff\`, \`log\`, \`show\`, \`blame\`…) không bao giờ hỏi, trừ khi config của repo có thể chạy chương trình. Khi đã đặt model **Decision**, lệnh nào nó chấm là nguy hiểm (xoá ngoài project, xoá phần chưa commit hay lịch sử Git, gửi dữ liệu ra ngoài) vẫn hỏi dù mức duyệt hay nút **Always** cho chạy.
+**Approval** chọn ngay trong ô nhập (trước khi chạy): **Ask before each change** hỏi trước mỗi lần sửa và mỗi lệnh; **Ask only for commands** tự sửa file, ghi chú, chỉ hỏi lệnh và mục Studio; **Never ask** không hỏi gì (hiện màu đỏ). Lệnh Git chỉ đọc (\`git status\`, \`diff\`, \`log\`, \`show\`, \`blame\`…) không bao giờ hỏi, trừ khi config của repo có thể chạy chương trình. Lệnh nguy hiểm (xoá cả thư mục, đụng ra ngoài project, bỏ phần chưa commit hay lịch sử Git, đổi hệ thống, gửi dữ liệu ra ngoài) luôn hỏi dù mức duyệt hay nút **Always** cho chạy; app nhận ra bằng luật có sẵn nên không phải chờ model. Trong lúc AI chạy, mức duyệt, mức suy luận và mốc **Auto-compact** bị khoá; bấm **Stop** nếu cần đổi.
 
 **Run settings** (nút **Settings** trên thẻ) giữ phần còn lại, cho các lượt chạy sau từ trang này:
 
 | Mục | Ý nghĩa |
 |---|---|
-| **Models** | Model **Plan** (lập kế hoạch 2 pha — chỉ kích hoạt trong chế độ Agent — & gỡ lỗi, kèm **Planning effort** độc lập với Execute effort), **Subagents** và model **Browser** tuỳ chọn (cho subagent kiểm tra giao diện) mà lượt chạy dùng, kèm **Configure in Models** (**Manage → Models → Agent**); chat local tự bỏ qua mặc định cloud |
+| **Models** | Model **Plan** (lập kế hoạch 2 pha — chỉ kích hoạt trong chế độ Agent — & gỡ lỗi, kèm **Planning effort** độc lập với Execute effort), **Subagents** và model **Browser** tuỳ chọn (cho subagent kiểm tra giao diện) mà lượt chạy dùng, kèm **Configure in Models** (**Manage → Roles → Agent**); chat local tự bỏ qua mặc định cloud |
 | **Limits** | **Steps** (tối đa 100), **Tokens** (từ 10.000, không tính cache), **Money** ($). Để trống hoặc 0 là **không giới hạn**. Chạm giới hạn thì agent dừng và tóm tắt |
 | **Progress notes** | Trước mỗi nhóm bước, agent nói một dòng nó sắp làm gì. Không dùng với model chạy trên máy (Ollama, llama.cpp): model nhỏ được phép viết thì hay quên gọi tool |
 | **Worktree** | Với folder project là kho Git: lượt chạy làm trong một **git worktree** riêng, trên nhánh mới đặt theo tên task (tiền tố mặc định \`trev/\`), tách từ nhánh bạn chọn cho từng folder (nhánh đang checkout, một nhánh local khác, hoặc nhánh mặc định của origin). Bản checkout của bạn giữ nguyên; Undo và tab Files làm việc trong worktree. File \`.worktreeinclude\` liệt kê các file bị ignore cần chép vào (như \`.env\`). Xoá chat thì phần còn lại được commit thành WIP trên nhánh và worktree bị gỡ |
@@ -538,7 +538,7 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 | **Files** | File đã đổi, diff, Undo, cây folder |
 | **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output; lệnh đã xong có thể xoá khỏi danh sách |
 | **Terminal** | Shell tương tác (PTY) ngay trong thư mục dự án, mở được nhiều tab với **Copy output** và **+ New terminal** để bạn tự gõ lệnh song song với agent |
-| **Subagents** | Agent có subagent khi tin nhắn của bạn bảo nó dùng ("dùng subagent", "use subagents"; tin nhắn chỉ lấy subagent làm chủ đề, như "làm tính năng subagent cho harness", không tính khi đã đặt model Decision), khi tin nhắn gọi tên Subagent model ("cho DeepSeek code phần client", trừ khi model của lượt chạy cũng cùng họ đó), khi chạy kiểm tra giao diện/web/game (\`mode: "browser"\` — tự bật nóng \`sub_agent\` kể cả khi nhắn xen bằng **Ctrl + Enter** hay đang bật **Manual pick only**; mặc định giao cho subagent riêng ở context độc lập, dùng model **Browser** nếu đã ghim hoặc fallback thẳng về **model thực thi** đang chạy), và luôn có ở **Ultracode**. Agent giao việc đọc, giao việc kiểm tra giao diện trực tiếp lên tab **Browser**, hoặc giao việc sửa cho subagent: khi đó nó sửa file và chạy lệnh chỉ trong vùng/thư mục được giao, có khoá ghi theo file và đi qua cùng thẻ duyệt (gắn nhãn \`[tên helper]\`), kèm nhãn **Changes files**. Subagent không sửa gì nếu agent không giao việc sửa. Subagent thường dùng **Subagent model** đặt ở Models → Agent (để model rẻ hoặc miễn phí làm việc, còn model của lượt chạy lên kế hoạch và kiểm tra; đặt nhiều model bằng **Add as another one** thì agent chọn một cho mỗi việc), nếu không đặt thì dùng model của lượt chạy, thấp hơn một mức effort khi đọc, giữ nguyên khi sửa; riêng \`mode: "browser"\` dùng model **Browser** nếu đã ghim, còn không sẽ fallback thẳng về model thực thi của lượt chạy; danh sách model cấu hình dùng ID gắn theo provider để model trùng tên ở các provider khác nhau không bị gọi nhầm, và trang của subagent hiện model của lượt chạy là **Parent**, kèm logo; ghi tên model trong tin nhắn ("dùng gemini flash cho subagent") thì agent chạy chúng bằng model đó, ở bất kỳ provider nào bạn được dùng. Mỗi subagent mở thành một tab ở dải trên khung chat; riêng subagent \`browser\` phát trực tiếp lên tab **Browser** và bung sẵn từng bước, ghi chú + ảnh thu nhỏ ngay trong khung chat. Subagent làm việc ngầm trong lúc agent tiếp tục các việc độc lập khác; khi không còn việc gì (hoặc agent định kết thúc sớm), nó tạm chờ gọn gàng (\`sub_agent_wait\`) tới khi có báo cáo — hoặc tỉnh dậy ngay nếu bạn gửi tin bằng **Ctrl + Enter**. Subagent đã báo cáo có thể được agent **giao thêm việc**: nó vẫn nhớ những gì đã đọc, và các việc hiện thành một cuộc trò chuyện (việc dài được thu gọn, **Show all** để mở). Agent hoặc bạn có thể đóng và xoá các subagent cũ hoặc bị lỗi (subagent đã đóng gom vào **Closed by the agent**); **Stop this subagent** ở trang của nó hiện **Stopping…** và huỷ ngay lập tức (kể cả bước đang chờ duyệt) trong khi lượt chạy vẫn tiếp tục. Mỗi dòng và trang hiện token, tiền theo giá model của chính nó, tỉ lệ cache hit cùng trạng thái ấm của cache, và context đầy bao nhiêu. Phiên subagent được lưu trong SQLite nên vẫn giao thêm việc được sau khi app khởi động lại (dọn bất cứ lúc nào ở **Settings → Storage**) |
+| **Subagents** | Agent có subagent khi tin nhắn của bạn bảo nó dùng ("dùng subagent", "use subagents"; tin nhắn chỉ lấy subagent làm chủ đề, như "làm tính năng subagent cho harness", không tính khi đã đặt model Decision), khi tin nhắn gọi tên Subagent model ("cho DeepSeek code phần client", trừ khi model của lượt chạy cũng cùng họ đó), khi chạy kiểm tra giao diện/web/game (\`mode: "browser"\` — tự bật nóng \`sub_agent\` kể cả khi nhắn xen bằng **Ctrl + Enter** hay đang bật **Manual pick only**; mặc định giao cho subagent riêng ở context độc lập, dùng model **Browser** nếu đã ghim hoặc fallback thẳng về **model thực thi** đang chạy), và luôn có ở **Ultracode**. Agent giao việc đọc, giao việc kiểm tra giao diện trực tiếp lên tab **Browser**, hoặc giao việc sửa cho subagent: khi đó nó sửa file và chạy lệnh chỉ trong vùng/thư mục được giao, có khoá ghi theo file và đi qua cùng thẻ duyệt (gắn nhãn \`[tên helper]\`), kèm nhãn **Changes files**. Subagent không sửa gì nếu agent không giao việc sửa. Subagent thường dùng **Subagent model** đặt ở Roles → Agent (để model rẻ hoặc miễn phí làm việc, còn model của lượt chạy lên kế hoạch và kiểm tra; đặt nhiều model bằng **Add as another one** thì agent chọn một cho mỗi việc), nếu không đặt thì dùng model của lượt chạy, thấp hơn một mức effort khi đọc, giữ nguyên khi sửa; riêng \`mode: "browser"\` dùng model **Browser** nếu đã ghim, còn không sẽ fallback thẳng về model thực thi của lượt chạy; danh sách model cấu hình dùng ID gắn theo provider để model trùng tên ở các provider khác nhau không bị gọi nhầm, và trang của subagent hiện model của lượt chạy là **Parent**, kèm logo; ghi tên model trong tin nhắn ("dùng gemini flash cho subagent") thì agent chạy chúng bằng model đó, ở bất kỳ provider nào bạn được dùng. Mỗi subagent mở thành một tab ở dải trên khung chat; riêng subagent \`browser\` phát trực tiếp lên tab **Browser** và bung sẵn từng bước, ghi chú + ảnh thu nhỏ ngay trong khung chat. Subagent làm việc ngầm trong lúc agent tiếp tục các việc độc lập khác; khi không còn việc gì (hoặc agent định kết thúc sớm), nó tạm chờ gọn gàng (\`sub_agent_wait\`) tới khi có báo cáo — hoặc tỉnh dậy ngay nếu bạn gửi tin bằng **Ctrl + Enter**. Subagent đã báo cáo có thể được agent **giao thêm việc**: nó vẫn nhớ những gì đã đọc, và các việc hiện thành một cuộc trò chuyện (việc dài được thu gọn, **Show all** để mở). Agent hoặc bạn có thể đóng và xoá các subagent cũ hoặc bị lỗi (subagent đã đóng gom vào **Closed by the agent**); **Stop this subagent** ở trang của nó hiện **Stopping…** và huỷ ngay lập tức (kể cả bước đang chờ duyệt) trong khi lượt chạy vẫn tiếp tục. Mỗi dòng và trang hiện token, tiền theo giá model của chính nó, tỉ lệ cache hit cùng trạng thái ấm của cache, và context đầy bao nhiêu. Phiên subagent được lưu trong SQLite nên vẫn giao thêm việc được sau khi app khởi động lại (dọn bất cứ lúc nào ở **Settings → Storage**) |
 | **Git** | Dùng được cả trong **worktree** lẫn bất kỳ folder **kho Git thường** nào: số dòng thêm, bớt và các file đã đổi (hiển thị cả trạng thái detached HEAD nếu có), **Commit all** (app soạn sẵn message), **Push**, **Create PR** (bằng GitHub CLI, hoặc mở trang của GitHub khi không có) và **Squash into** nhánh gốc khi đang ở trong worktree (gộp thành một commit; có xung đột thì không đổi gì). Chỉ bạn bấm được những nút này: push, \`gh pr\`, \`reset --hard\`, \`clean\` và \`branch -D\` do agent chạy luôn hỏi, không có **Always** |
 | **Cost** | Token, tỉ lệ prompt-cache hit, tiền tiết kiệm ước tính, trạng thái ấm của cache và tiền tổng của từng lượt (mặc định ở bảng Run và tab Info), thêm mục dropdown **Cost by role** đóng sẵn tách số request, input/cached, output và USD giữa **Planner**, **Execute** và **Subagents**, giới hạn, và **Export report (Markdown)**: các task, bước đã làm, câu trả lời và file đã đổi trong một file |
 | **Info** | Như panel của chat thường, kèm trạng thái tin cậy và nút bật tắt khi thư mục có \`.trev/hooks.json\` |
@@ -565,7 +565,7 @@ Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, n
 ## Lệnh nền, web và tài liệu
 
 - **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Lệnh nào chạy quá 2 phút cũng chuyển sang nền thay vì bị dừng (trừ khi agent đặt giới hạn thời gian cho nó). Tối đa 5 lệnh nền mỗi folder; mã ID (\`bg1\`, \`bg2\`, …) tiếp tục tăng đều qua các lần khởi động lại app. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
-- **Trình duyệt trực tiếp dùng chung (và subagent \`browser\`):** khi cần kiểm tra web, UI hay game, tác vụ mặc định được giao cho subagent \`browser\` (\`mode: "browser"\`, có thể ghim model riêng ở **Models → Agent → Browser**, nếu không ghim sẽ fallback thẳng về **model thực thi** đang chạy) chạy trong context cô lập nhưng vẫn dùng chung trình duyệt live với bạn — mọi thao tác, ghi chú và ảnh thu nhỏ đều hiện trực tiếp cả trong khung **Browser** lẫn ngay dưới câu trả lời chat. Agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file \`.html\` / \`.svg\` trong folder) hoặc một trang web trong trình duyệt dùng chung với bạn, đọc trang theo đúng thứ tự (tiêu đề, danh sách, bảng) và đánh số từng nút, link, ô nhập ngay tại chỗ của nó (\`browser_find\` tìm một từ cùng các số bên cạnh), rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm; nhiều bước như vậy (điền rồi gửi một form) gộp được vào một lần gọi, nên lượt chạy tốn ít vòng hơn. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D); model chỉ có chữ cũng dùng được. Mở và đọc trang trên máy này thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. **Mỗi trang web đều được hỏi trước**, kể cả ở **Ask only for commands** (chỉ **Never ask** mới không hỏi), dùng chung **Always allow** với \`web_fetch\` cho trang đó; link dẫn sang trang khác bị chặn và trang ở yên chỗ cũ, còn địa chỉ bạn tự gõ vào khung trình duyệt thì được đi. Tab hay cửa sổ do trang mở ra (popup đăng nhập) thành một tab để agent làm tiếp; tab của trang chưa được hỏi thì bị đóng trước khi tải. Chế độ **Local only** giữ trình duyệt trong máy này. Không mở được trang của chính app. Trình duyệt là Chromium riêng của app (khoảng 200 MB, chỉ tải một lần khi bạn đồng ý, hoặc ở **Settings → Storage**). Bấm nút **Browser** trên dải trên khung chat (hoặc nút quả cầu ở file \`.html\` / \`.svg\` trong tab **Files**) để mở khung trình duyệt cạnh chat — khung không tự bật lên; khi agent đang dùng trình duyệt lúc khung đóng, nút **Browser** có chấm đỏ nhấp nháy. Khung có **nhiều tab** (**+** mở tab mới; đóng tab cuối sẽ tắt trình duyệt), **Back / Forward / Reload** và **thanh địa chỉ** (gõ \`localhost:5173\` không cần \`http://\`, hoặc file trong folder như \`index.html\`). Giữa các lượt chạy bạn có thể bấm, gõ, dán, cuộn và đi lại trực tiếp trên trang, và lượt kế tiếp của agent sẽ biết bạn vừa thao tác gì; trong lúc agent đang chạy thì bạn không chạm vào trang được, chỉ theo dõi nhãn **Live**, con trỏ lướt, vòng bấm chuột, bước hiện tại hoặc dòng **Thinking** và nút **Stop**. Ở **app desktop**, mỗi tab là một webview thật của hệ thống; ở bản web và \`pnpm dev\`, trang được phát trực tiếp khớp cỡ khung. Kéo mép để đổi độ rộng; nút ẩn chỉ giấu khung đi còn trình duyệt vẫn mở ngầm. Thu gọn sidebar trái ở chế độ Agent sẽ ẩn hẳn nó để lấy chỗ (mở lại từ góc trên bên trái hoặc Ctrl + B).
+- **Trình duyệt trực tiếp dùng chung (và subagent \`browser\`):** chỉ mở khi bạn dùng **/browser**; khi đó việc kiểm tra web, UI hay game mặc định được giao cho subagent \`browser\` (\`mode: "browser"\`, có thể ghim model riêng ở **Roles → Agent → Browser**, nếu không ghim sẽ fallback thẳng về **model thực thi** đang chạy) chạy trong context cô lập nhưng vẫn dùng chung trình duyệt live với bạn — mọi thao tác, ghi chú và ảnh thu nhỏ đều hiện trực tiếp cả trong khung **Browser** lẫn ngay dưới câu trả lời chat. Agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file \`.html\` / \`.svg\` trong folder) hoặc một trang web trong trình duyệt dùng chung với bạn, đọc trang theo đúng thứ tự (tiêu đề, danh sách, bảng) và đánh số từng nút, link, ô nhập ngay tại chỗ của nó (\`browser_find\` tìm một từ cùng các số bên cạnh), rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm; nhiều bước như vậy (điền rồi gửi một form) gộp được vào một lần gọi, nên lượt chạy tốn ít vòng hơn. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D); model chỉ có chữ cũng dùng được. Mở và đọc trang trên máy này thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. **Mỗi trang web đều được hỏi trước**, kể cả ở **Ask only for commands** (chỉ **Never ask** mới không hỏi), dùng chung **Always allow** với \`web_fetch\` cho trang đó; link dẫn sang trang khác bị chặn và trang ở yên chỗ cũ, còn địa chỉ bạn tự gõ vào khung trình duyệt thì được đi. Tab hay cửa sổ do trang mở ra (popup đăng nhập) thành một tab để agent làm tiếp; tab của trang chưa được hỏi thì bị đóng trước khi tải. Chế độ **Local only** giữ trình duyệt trong máy này. Không mở được trang của chính app. Trình duyệt là Chromium riêng của app (khoảng 200 MB, chỉ tải một lần khi bạn đồng ý, hoặc ở **Settings → Storage**). Bấm nút **Browser** trên dải trên khung chat (hoặc nút quả cầu ở file \`.html\` / \`.svg\` trong tab **Files**) để mở khung trình duyệt cạnh chat — khung không tự bật lên; khi agent đang dùng trình duyệt lúc khung đóng, nút **Browser** có chấm đỏ nhấp nháy. Khung có **nhiều tab** (**+** mở tab mới; đóng tab cuối sẽ tắt trình duyệt), **Back / Forward / Reload** và **thanh địa chỉ** (gõ \`localhost:5173\` không cần \`http://\`, hoặc file trong folder như \`index.html\`). Giữa các lượt chạy bạn có thể bấm, gõ, dán, cuộn và đi lại trực tiếp trên trang, và lượt kế tiếp của agent sẽ biết bạn vừa thao tác gì; trong lúc agent đang chạy thì bạn không chạm vào trang được, chỉ theo dõi nhãn **Live**, con trỏ lướt, vòng bấm chuột, bước hiện tại hoặc dòng **Thinking** và nút **Stop**. Ở **app desktop**, mỗi tab là một webview thật của hệ thống; ở bản web và \`pnpm dev\`, trang được phát trực tiếp khớp cỡ khung. Kéo mép để đổi độ rộng; nút ẩn chỉ giấu khung đi còn trình duyệt vẫn mở ngầm. Thu gọn sidebar trái ở chế độ Agent sẽ ẩn hẳn nó để lấy chỗ (mở lại từ góc trên bên trái hoặc Ctrl + B).
 - **Lượt chạy dài và lúc kết thúc:** khi lượt chạy dài, kết quả tool cũ bị bỏ khỏi phần model đọc; khi cần, agent gọi lại tool đó (đọc lại file). Trước khi được kết thúc, agent bị trả về một lần nếu plan còn bước chưa tick, nếu code nó sửa chưa từng được chạy, hoặc (sau 3 lần gọi tool lỗi) để ghi điều đã học vào file rules của folder, dưới mục "Lessons". File JSON hay YAML không còn parse được thì được báo ngay khi ghi.
 - **Web:** \`web_search\` tìm bằng các engine trong **Manage → Tools → Web search**, theo thứ tự đã xếp (DuckDuckGo nếu bạn chưa thêm engine nào), \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
 - **Tài liệu trong folder:** agent đọc được chữ của **PDF, Word, PowerPoint, Excel** (tối đa 50 MB), từng đoạn; file scan thì thêm vào notebook để OCR.
@@ -607,7 +607,8 @@ Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (gi
 ## Các lệnh agent khác
 
 - **/plan** kèm việc cần làm: agent xem trước, hỏi điều chưa rõ (thẻ có lựa chọn), viết plan rồi chờ bạn OK mới sửa. Tới khi bạn OK, mọi thay đổi, lệnh chạy và thao tác trên trang đều hỏi bạn trước, bất kể chế độ duyệt (không có **Always allow**).
-- **/browser** kèm việc cần làm: agent mở trang trong trình duyệt (bật dev server trước nếu cần), dùng thử và kể lại những gì thấy: \`/browser kiểm tra form đăng nhập\`. Không có lệnh này thì tool trình duyệt chỉ bật khi tin nhắn nói tới trang web, localhost hay giao diện.
+- **/browser** kèm việc cần làm: agent mở trang trong trình duyệt (bật dev server trước nếu cần), dùng thử và kể lại những gì thấy: \`/browser kiểm tra form đăng nhập\`. Lệnh đặt ở đâu trong tin nhắn cũng được, gõ giữa lượt chạy cũng được. Không có lệnh này thì agent không mở trình duyệt: nó kiểm bằng test, build và request, rồi nói phần nào chưa nhìn tận mắt.
+- **/first-test** kèm việc cần làm: agent viết test trước, chạy cho thấy test trượt, rồi mới viết code. Viết code trước khi có test thì bị chặn; viết code khi chưa thấy test trượt, hoặc sửa test đã chốt, thì phải hỏi bạn, kể cả ở **Never ask**. Lệnh shell có thể sửa file mà không qua chốt này; nếu test bị đổi như vậy, agent phải báo khi kết thúc. Hãy đọc bảng ca test. Test trượt chỉ vì thiếu file hay thiếu hàm thì chưa tính: agent tạo khung hàm rỗng rồi chạy lại. Khi code đã qua test, agent phải cố ý làm hỏng code để thấy test bắt được lỗi, rồi trả code về như cũ: \`/first-test giảm giá theo số lượng\`.
 - **/debug** kèm mô tả lỗi: agent làm lỗi xảy ra, viết 3 tới 5 giả thuyết về nguyên nhân, thêm vài dòng log để kiểm, chạy lại và chỉ sửa điều mà dòng log chứng minh. Xong thì gỡ dòng log và chạy kiểm lại: \`/debug tổng tiền sai sau khi hoàn tiền\`.
 - **/verify**: agent chạy phần đã đổi (các thay đổi chưa commit, hoặc phần bạn ghi sau lệnh) đúng như cách nó chạy thật, thử thêm với dữ liệu sai hoặc rỗng, rồi kết luận **PASS**, **FAIL** hoặc **BLOCKED** kèm bảng những gì đã kiểm. Agent không sửa gì: \`/verify luồng hoàn tiền\`.
 - **/learn**: agent xem lại cuộc chat (chỗ bạn sửa nó, lệnh hỏng rồi mới được) và ghi thành bài học ngắn trong AGENTS.md để các lượt sau không lặp lại.
@@ -636,7 +637,7 @@ Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (gi
 
 ## Bật lên
 
-1. **Manage → Models → Roles**, thẻ **Embedding**.
+1. **Manage → Roles**, thẻ **Embedding**.
 2. Chọn **provider** phía trên bảng model (gợi ý bên dưới). Không có trong danh sách thì gõ tên ở ô **Not listed?** dưới bảng.
 3. Bấm **Use** ở dòng của model (hoặc **⋯ → Use this model**). App thử model ngay; lỗi thì báo và không lưu. Provider **cloud** hỏi xác nhận trước, vì **toàn bộ chữ của mọi nguồn** sẽ được gửi lên một lần, và mỗi câu hỏi cũng vậy.
 
@@ -783,14 +784,12 @@ Mỗi tin nhắn kèm khoảng 1.000 token hướng dẫn vẽ. Không cần th�
 - Số liệu do AI đưa ra có thể chỉ là ví dụ: kiểm trước khi dùng.
 `,
 
-  models: `Trang **Models** (**Manage → Models**) là nơi xem, thử và chỉnh model của từng provider.
+  models: `Model được quản lý ở hai chỗ:
 
-![Trang Models](help:models)
+- **Tab Models của provider** (**Settings → Providers**, bấm vào provider): xem, thử, đặt giá, gắn sao, ẩn và thêm model của nó. Mở provider ở đây không đổi provider đang chat.
+- **Roles** (**Manage → Roles**, kèm số như **5/9** vai trò đã đặt): mỗi việc ngoài chat mà model làm được là một thẻ, ghi model đang dùng, provider và giá, hoặc **Off**. Bấm thẻ để mở vai trò đó; các nút tròn ở trên chuyển vai trò, **All roles** để quay lại.
 
-Trang có hai chế độ xem, đổi ở góc trên bên phải:
-
-- **Chat models:** các model để chat của một provider (chọn provider phía trên bảng).
-- **Roles** (kèm số như **5/9** vai trò đã đặt): mỗi việc ngoài chat mà model làm được là một thẻ, ghi model đang dùng, provider và giá, hoặc **Off**. Bấm thẻ để mở vai trò đó; các nút tròn ở trên chuyển vai trò, **All roles** để quay lại.
+![Tab Models của provider](help:models)
 
 | Vai trò | Dùng cho |
 |---|---|
@@ -804,29 +803,29 @@ Trang có hai chế độ xem, đổi ở góc trên bên phải:
 | **Agent · Plan** | Pha lập kế hoạch chỉ-đọc và gỡ lỗi trong chế độ 2 pha **Plan → Execute** (\`exit_plan_mode\` / \`enter_plan_mode\`), chỉ kích hoạt ở chế độ Agent và có tuỳ chọn **Planning effort** riêng (chỉnh ngay tại đây hoặc trong \`EffortPicker\`). Mặc định **Same model** (hoặc khi trùng model với khung chat, chạy một mạch để giữ nguyên prefix cache) |
 | **Agent · Subagent** | Các subagent agent giao việc, cả subagent đọc lẫn subagent sửa file, kèm tab **Browser** để ghim riêng model cho subagent kiểm tra giao diện (\`mode: "browser"\`, nếu không ghim thì fallback thẳng về model thực thi đang chạy). Subagent thường mặc định **Same as chat model** (subagent đọc thấp hơn một mức effort); **⋯ → Add as another one** đặt thêm model, agent chọn một cho mỗi việc; model bạn ghi trong việc giao được ưu tiên |
 
-Trang của một vai trò có bảng giống Chat models (icon, tên, context, giá, test, nút **Use**, và menu **⋯** với **Use this model**, **Test**, **Settings** và, ở model đang dùng, **Turn off**). Ô provider có thêm **sub provider**: một địa chỉ và key riêng lưu sẵn (**OpenAI-compatible** hoặc **Google SDK**; Voice có thêm **HeyGen**; Decision chỉ có các API quyết định bên dưới). Model provider không liệt kê thì gõ tên ở dưới bảng.
+Trang của một vai trò có bảng giống tab Models của provider (icon, tên, context, giá, test, nút **Use**, và menu **⋯** với **Use this model**, **Test**, **Settings** và, ở model đang dùng, **Turn off**). Ô provider có thêm **sub provider**: một địa chỉ và key riêng lưu sẵn (**OpenAI-compatible** hoặc **Google SDK**; Voice có thêm **HeyGen**; Decision chỉ có các API quyết định bên dưới). Model provider không liệt kê thì gõ tên ở dưới bảng.
 
-![Chế độ Roles trong Models](help:models-agent)
+![Trang Roles](help:models-agent)
 
-## Mỗi dòng (Chat models)
+## Mỗi dòng trong tab Models của provider
 
 - **⭐** đánh dấu model tin dùng: lên đầu danh sách, **Auto** chọn trước.
 - **Context:** toàn bộ giới hạn context của model ([Token và context](/help/context)).
 - **Price in / out:** bấm để gõ giá, xem dưới.
 - Cột **Test:** kết quả lần thử gần nhất.
 - **Menu ⋯:** **Chat with it** (chat mới), **Test** (gửi thử một tin ngắn), **Settings** (system prompt và tham số riêng: temperature, top_p, độ dài tối đa…), **Load settings** (llama.cpp), **Hide from the model list** (giữ lại nhưng không hiện khi chat, Auto cũng bỏ qua; model ẩn nằm cuối bảng, nhãn **hidden**) và **Remove from this app**.
-- Phía trên bảng: **Reload** tải lại danh sách, **Defaults** đặt system prompt và tham số khởi đầu cho mọi model, **Test all** thử cả danh sách (llama.cpp: **Test loaded**).
+- Phía trên bảng: **Reload** tải lại danh sách, **Test all** thử cả danh sách (llama.cpp: **Test loaded**), **Add model** thêm ID mà provider không liệt kê. Nút **⋯** bên cạnh có **Defaults for all models** (system prompt và tham số khởi đầu cho mọi model của mọi provider) và **Import all** (đem lại model đã gỡ và hiện model đang ẩn).
 
 ## Tìm, lọc và gỡ
 
 - **Ô lọc:** nhiều từ theo thứ tự bất kỳ (\`chat mini\`), thêm \`-từ\` để loại (\`cloud -free\`).
-- **Nút lọc nhanh:** **Starred**, **Not hidden**, **Hidden**, **Vision**, **Free**, **Customized**, **Failed**, mỗi nút kèm số model.
-- Nút **⋯** cạnh **Test all** ẩn, hiện hoặc gỡ **mọi model đang lọc**, cả các trang khác. Bảng hiện 20 model mỗi trang.
-- **Ẩn** khác **gỡ**: model gỡ biến khỏi mọi nơi, **Reload** không đem lại. **Removed models** cuối trang để đem lại, hoặc **Bring all back**.
+- **Thẻ lọc:** **Starred**, **Hidden**, **Vision**, **Free**, **Customized**, **Added by hand**, **Failed**, mỗi thẻ kèm số model. Bấm một lần để lấy, lần nữa để loại, lần nữa để bỏ. Các thẻ kết hợp được: lấy **Vision** và **Free**, loại **Hidden** thì ra các model free đọc được ảnh mà bạn không ẩn. **All** bỏ hết.
+- Nút **⋯** phía trên bảng cũng ẩn, hiện hoặc gỡ **mọi model đang lọc**, cả các trang khác. Bảng hiện 20 model mỗi trang.
+- **Ẩn** khác **gỡ**: model gỡ biến khỏi mọi nơi, **Reload** không đem lại. Nút **Removed** phía trên bảng liệt kê chúng: **Restore** từng model, hoặc **Bring all back**.
 
 ## Giá và Auto
 
-Bấm vào giá của model (hoặc **Add a price**) ở cột **Price**, trên bảng Chat models hay bảng của một vai trò: **Input**, **Cached**, **Output** tính USD cho 1M token, model vẽ ảnh có thêm giá **Each** cho mỗi ảnh. **Save** để lưu; để trống là xoá giá. Số mờ là giá provider tự báo, giá bạn gõ sẽ thay nó. Trang Usage tính tiền theo các giá này.
+Bấm vào giá của model (hoặc **Add a price**) ở cột **Price**, trên tab Models của provider hay bảng của một vai trò: **Input**, **Cached**, **Output** tính USD cho 1M token, model vẽ ảnh có thêm giá **Each** cho mỗi ảnh. **Save** để lưu; để trống là xoá giá. Số mờ là giá provider tự báo, giá bạn gõ sẽ thay nó. Trang Usage tính tiền theo các giá này.
 
 **Auto** chọn model cho từng tin theo thứ tự:
 
@@ -838,7 +837,7 @@ Bấm vào giá của model (hoặc **Add a price**) ở cột **Price**, trên 
 
 ## Model quyết định
 
-**Model quyết định** (*Jev* của TypeSafe, *gemini-decision-1* / *gemini-decision-2* và các model Decision Google mới tự cập nhật qua \`models.list()\`, hoặc model tải về Ollama) không viết chữ: nó trả lời một câu hỏi bằng một lựa chọn, một xác suất hoặc một mức, trong khoảng một giây và rất rẻ. Chọn ở **Models → Decision**. Khi lưu, app hỏi thử một câu mẫu, nên model nào không trả lời được sẽ bị từ chối ngay.
+**Model quyết định** (*Jev* của TypeSafe, *gemini-decision-1* / *gemini-decision-2* và các model Decision Google mới tự cập nhật qua \`models.list()\`, hoặc model tải về Ollama) không viết chữ: nó trả lời một câu hỏi bằng một lựa chọn, một xác suất hoặc một mức, trong khoảng một giây và rất rẻ. Chọn ở **Roles → Decision**. Khi lưu, app hỏi thử một câu mẫu, nên model nào không trả lời được sẽ bị từ chối ngay.
 
 | Chạy ở đâu | Chọn gì |
 |---|---|
@@ -854,7 +853,7 @@ Nó làm gì:
 
 - **Auto:** tin nhắn cần gì (code, suy luận, trả lời nhanh, việc khác) quyết định model; tin nhắn khó cỡ nào quyết định mức suy luận khi bạn chưa chọn (*chào bạn* → tắt, chứng minh toán → high). Cả hai trong một lần hỏi.
 - **Notebook:** khi nó thấy các đoạn tìm được không trả lời câu hỏi, AI tìm lại bằng từ khác trước khi nói nguồn không đề cập.
-- **Agent:** lệnh nó cho là rủi ro (xoá, ghi đè, đụng ra ngoài thư mục, gửi dữ liệu ra ngoài) hỏi bạn **một lần**, kể cả khi đã **Always allow** hay **Never ask**. Nó không bao giờ cho qua lệnh lẽ ra phải hỏi.
+- **Agent (mặc định tắt):** luật có sẵn xét lệnh trước, không cần model: lệnh nguy hiểm luôn hỏi; lệnh chỉ xem, test, build và dev server của project tự chạy ở **Ask only for commands** với nhãn *auto-approved* (công tắc **Run low-risk commands without asking** ở **Settings → Tool permissions**). Bật **Ask the Decision model about unclear commands** ở cùng chỗ thì lệnh mà luật không rõ sẽ hỏi thêm model này, chậm thêm tối đa 3 giây mỗi lệnh.
 - **Secret:** trước khi gửi tin lên model cloud, tin có API key, private key hay mật khẩu gõ ra sẽ hỏi **Send what looks like a secret?** trước. Key được nhận ra theo dạng; có model quyết định trên máy (Ollama) thì nó kiểm tra thêm phần còn lại. Model quyết định trên cloud không bao giờ được gửi tin để kiểm tra việc này.
 
 Nếu nó lỗi hoặc quá 3 giây, mỗi việc trên làm như khi không có nó. Token của nó hiện ở trang **Usage** là **Decisions (Auto)**. Khi đã chọn, tin nhắn Auto và notebook chậm thêm khoảng một giây. Các cuộc chat chạy bằng **provider local** sẽ tự động bỏ qua gọi Decision (và các tác vụ phụ khác) ra cloud, trừ khi chính model phụ đó cũng chạy ở local.
@@ -872,7 +871,7 @@ Bấm icon cạnh ngôi sao → tab **Logos** (logo các hãng, có ô tìm) ho�
 Chọn provider **llama.cpp** để chạy file \`.gguf\`. App tự bật \`llama-server\` khi cần và tắt cùng app.
 
 1. Cài llama.cpp (ví dụ \`winget install ggml.llamacpp\`). Bản cài desktop thì đặt llama.cpp vào thư mục \`bin\` của folder llama chọn lúc cài (xem Settings → **Storage**).
-2. Trang Models, provider llama.cpp: **Add folder…** chọn thư mục chứa \`.gguf\`, chọn **GPU**, lưu. Đường dẫn \`llama-server.exe\` chọn bằng **Browse…**.
+2. Tab Models của llama.cpp: **Add folder…** chọn thư mục chứa \`.gguf\`, chọn **GPU**, lưu. Đường dẫn \`llama-server.exe\` chọn bằng **Browse…**.
 3. Model được nạp khi chat hoặc bấm **Load** (có %). Dải trên khung chat có **Load / Unload** và nút **Load settings**.
 4. **Load settings:** context, GPU offload, batch, Flash Attention, KV cache…
 5. Card NVIDIA thì dùng bản CUDA cho nhanh.
@@ -883,7 +882,7 @@ Nhóm tham số **llama.cpp only** (Top K, Min P, Repeat penalty) chỉ llama.cp
 
 - Gắn sao 2–3 model hay dùng, thường ngày cứ để **Auto**.
 - Đổi model giữa chừng được trong cùng provider; model mới nhận toàn bộ lịch sử.
-- Model lỗi? Bấm **Test** ở trang Models để xem lý do ([Xử lý sự cố](/help/troubleshooting)).
+- Model lỗi? Bấm **Test** ở tab Models của provider để xem lý do ([Xử lý sự cố](/help/troubleshooting)).
 `,
 
   privacy: `Trev LLM cho bạn biết **tin nhắn đi đâu** và cho bạn chặn khi cần.
@@ -964,7 +963,7 @@ Tên, ảnh đại diện, email và **bio** (nghề, sở thích, cách muốn 
 
 **Reset** đưa về mặc định.
 
-> Muốn dặn bằng lời (xưng hô, cách trả lời), viết vào **system prompt**: Models → **Defaults for all models**, hoặc Settings của một model. Khi mâu thuẫn với các lựa chọn trên thì **system prompt thắng**.
+> Muốn dặn bằng lời (xưng hô, cách trả lời), viết vào **system prompt**: **Defaults for all models** (có link ở cuối tab này), hoặc Settings của một model. Khi mâu thuẫn với các lựa chọn trên thì **system prompt thắng**.
 
 ## Appearance
 
@@ -1038,6 +1037,7 @@ Mỗi lần AI gọi một công cụ MCP, thẻ hỏi hiện trên ô chat (b�
 - Máy chủ stdio chạy **với quyền của bạn**. Chỉ thêm máy chủ tin được, cấp thư mục tối thiểu.
 - Nội dung công cụ trả về có thể chứa chỉ dẫn nhằm lừa AI. Đọc kỹ thẻ hỏi trước khi bấm Always allow.
 - Danh sách công cụ gửi kèm mỗi tin nên **tốn context** (dòng *MCP tools*). Tắt **Tools** khi không cần, hoặc mở danh sách tool trên thẻ server và tắt những tool không dùng (**All on** / **All off** cho cả server): tool đã tắt không còn được gửi.
+- **Load tools when needed** (**Settings → Tool permissions**, mặc định bật) chỉ gửi tên và một dòng cho các tool lớn của app (Studio, ghi vào notebook, tạo file, tạo ảnh); AI đọc tham số khi cần dùng (bước **Loaded tools**). Tắt đi nếu model nhỏ chạy trên máy bị rối. Tool MCP có tham số dài thì luôn gửi kiểu này.
 
 ## Engine tìm kiếm web
 
@@ -1126,17 +1126,17 @@ Trong trang của skill, hoặc mục **Available in** ở menu **⋯** của n�
 
 ## Model không trả lời hoặc báo lỗi
 
-1. Bấm **Test** ở trang Models để xem lý do.
+1. Bấm **Test** ở tab Models của provider để xem lý do.
 2. Thường gặp: **key sai hoặc hết hạn** (Settings → Providers, dán lại, **Save**, **Test connection**); **hết quota hoặc hết tiền** (xem trang của hãng); **mất mạng** (dải trên khung chat không còn chấm **Online**, provider cloud bị khoá).
 3. Thử model khác cùng provider, hoặc để **Auto**.
 
 ## Không thấy model nào
 
-- Bấm **Reload** ở trang Models.
+- Bấm **Reload** ở tab Models của provider.
 - Kiểm tra **Base URL** (thường kết thúc bằng \`/v1\`), rồi **Test connection**.
 - 9Router hay Ollama phải **đang chạy**. llama.cpp cần thêm thư mục chứa \`.gguf\`.
 - Danh sách của OpenAI và Gemini đã bỏ các model không chat được.
-- Model đã bị gỡ? Xem **Removed models** cuối trang Models.
+- Model đã bị gỡ? Bấm **Removed** phía trên bảng ở tab Models của provider.
 
 ## Câu trả lời dừng ngang
 
@@ -1191,7 +1191,7 @@ AI viết giao diện sai dạng. Nhờ "vẽ lại giao diện", dùng model m�
 
 ## Podcast không đọc được
 
-- **"No voice model is picked":** chọn model ở **Models → Voice**, rồi menu **⋮** → **Record again** (kịch bản vẫn giữ).
+- **"No voice model is picked":** chọn model ở **Roles → Voice**, rồi menu **⋮** → **Record again** (kịch bản vẫn giữ).
 - **Gemini báo "should only be used for TTS":** câu quá ngắn; thử lại hoặc dùng **edge-tts**.
 - **Lỗi 429:** app tự chờ rồi thử lại. Gói miễn phí của Gemini ít lượt; edge-tts của 9Router miễn phí.
 

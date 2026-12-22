@@ -13,6 +13,7 @@ export interface ToolPart {
   gutter?: string[]; // each line's own number, when they do not just count up
   marks?: string; // per line: '+' added, '-' removed, ' ' kept
   failed?: boolean;
+  plain?: boolean; // what a tool gave back: text under its call, not a block of its own
 }
 
 // Terminal colour codes ("ESC[36m") a command printed: the server takes them out, replies from before it kept them.
@@ -85,7 +86,7 @@ export function toolParts(c: ToolCall): ToolPart[] {
   const act = toolAction(c);
   const failed = c.status === 'error' || c.status === 'denied';
   const lang = act.noun === 'note' ? 'md' : langOf(act.target); // of the file or note the call is about
-  const result = (): ToolPart[] => (c.result ? [{ lang: 'text', text: noAnsi(c.result), failed }] : []);
+  const result = (): ToolPart[] => (c.result ? [{ lang: 'text', text: noAnsi(c.result), failed, plain: true }] : []);
   // an edit (a file's or a note's): its result repeats the lines, so it shows only when the edit failed
   if (typeof a.old_str === 'string' && typeof a.new_str === 'string') {
     const at = c.status === 'done' ? Number(/\blines? (\d+)/.exec(c.result ?? '')?.[1]) || undefined : undefined;
@@ -101,7 +102,7 @@ export function toolParts(c: ToolCall): ToolPart[] {
       }));
     return [...parts, ...(c.status === 'done' ? [] : result())];
   }
-  if (act.kind === 'run') return [{ lang: shell(), text: act.target }, ...result()];
+  if (act.kind === 'run') return [{ lang: shell(), text: act.target, gutter: lines(act.target).map((_, i) => (i ? '' : '$')) }, ...result()];
   if (act.kind === 'edit' && typeof a.content === 'string') return [{ lang, text: a.content.replace(/\r?\n$/, ''), start: 1 }, ...result()];
   const read = act.kind === 'read' && c.status === 'done' ? numbered(c.result ?? '') : null;
   if (read) return [{ ...(read.note && { label: read.note }), lang, text: read.text, start: read.start }];

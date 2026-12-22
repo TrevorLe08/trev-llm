@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Browser, computeExecutablePath, getInstalledBrowsers, install, uninstall } from '@puppeteer/browsers';
 import { PUPPETEER_REVISIONS } from 'puppeteer-core/internal/revisions.js';
 import { DATA_DIR } from '../core/db.ts';
+import { getSetting, setSetting } from '../core/settings.ts';
 
 // The app's own Chromium: Chrome for Testing at the build puppeteer-core was made for, kept in the data folder like
 // llama.cpp. Never the Edge or Chrome installed on this computer, so their profiles, cookies and updates stay out of it.
@@ -10,7 +11,11 @@ import { DATA_DIR } from '../core/db.ts';
 // the shell for a bot more often. It is downloaded only when the user says so (about 200 MB): a feature that needs it
 // first asks, through the app's prompt (client ChromiumPrompt.tsx, on /settings/chromium/events) or Settings → Storage.
 export const CHROMIUM_DIR = path.join(DATA_DIR, 'chromium');
+export const PROFILE_DIR = path.join(DATA_DIR, 'chromium-profile');
 export const CHROMIUM_BUILD = PUPPETEER_REVISIONS.chrome;
+
+export const keepProfile = () => getSetting('browser_keep_profile') === '1';
+export const setKeepProfile = (on: boolean) => setSetting('browser_keep_profile', on ? '1' : null);
 
 // `wanted`: the feature that last needed it while it was missing, for the prompt to name
 export type ChromiumState =

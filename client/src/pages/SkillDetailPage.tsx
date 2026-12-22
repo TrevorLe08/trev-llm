@@ -88,7 +88,7 @@ function SkillPage({ skill }: { skill: Skill }) {
         <SkillMenu skill={skill} onDeleted={() => navigate('/tools/skills')} />
       </div>
 
-      <div role="tablist" className="inline-flex gap-1 rounded-lg bg-muted p-1">
+      <div role="tablist" className="inline-flex max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1">
         {(
           [
             ['overview', 'Overview'],

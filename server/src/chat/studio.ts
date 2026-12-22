@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { all, DATA_DIR, get, run, UPLOAD_DIR, type ConversationRow, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { pageAt } from '../core/documents.ts';
 import { friendlyError, HttpError, isSafeId, outOfCredit, transient } from '../core/http.ts';
-import { defaultVoices, heygenVoicesOf, speak, speechMarksAny, speechText, voiceChoice, voiceOf, voicesFor, type Sound, type SpeechMarks } from './speech.ts';
+import { defaultVoices, heygenVoicesOf, speak, speechMarksAny, spokenLanguage, speechText, voiceChoice, voiceOf, voicesFor, type Sound, type SpeechMarks } from './speech.ts';
 import { imageChoice, makeImage } from './images.ts';
 import { choiceProvider } from '../models/endpoint.ts';
 import { settingsFor } from '../models/model-settings.ts';
@@ -16,7 +16,7 @@ import { assertMayUse } from './privacy.ts';
 import { ensureIndexed, sourceChunks, type Passage } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
 import { CLIP_RENDER, cropImagePng, parseClipBox } from '../rag/clip.ts';
-import { sourcePicturesOf } from '../rag/images.ts';
+import { aboutPicture, sourcePicturesOf } from '../rag/images.ts';
 import { ocrModelChoice } from '../rag/ocr-vision.ts';
 import { pagePng } from '../rag/ocr.ts';
 import { pageStarts } from '../routes/uploads.ts';
@@ -805,12 +805,21 @@ export const EditedCard = z.object({
   verified: z.boolean().default(false),
 });
 
+// A deck may also show picture sources with no text in them, which the other kinds cannot read.
+const withPictures = (notebookId: string, o: StudioOptions, docs: Source[]) => [
+  ...docs,
+  ...notebookSources(notebookId).filter((s) => s.text === null && s.mime.startsWith('image/') && (o.sources?.length ? o.sources.includes(s.id) : s.selected)),
+];
+
 function sourceVisualsAsk(docs: Source[], o: StudioOptions): string {
   const pics = sourcePicturesOf(docs.map((d) => d.id), 30);
   const pdfs = docs.filter((d) => d.mime === 'application/pdf').slice(0, 10);
-  if (!pics.length && !pdfs.length) return '';
+  const images = docs.filter((d) => d.mime.startsWith('image/')).slice(0, 30);
+  if (!pics.length && !pdfs.length && !images.length) return '';
+  const about = (text: string) => (text ? `: "${text}"` : '');
   const lines = [
-    ...pics.map((p) => `- source:${p.id} (${p.source_name}${p.page ? `, p.${p.page}` : ''}, ${p.width}x${p.height})`),
+    ...pics.map((p) => `- source:${p.id} (${p.source_name}${p.page ? `, p.${p.page}` : ''}, ${p.width}x${p.height})${about(p.about)}`),
+    ...images.map((d) => `- source:${d.id} (${d.name}, a picture)${about(aboutPicture(d.text ?? ''))}`),
     ...pdfs.map((d) => {
       const saved = get<{ starts: string }>('SELECT starts FROM attachment_pages WHERE attachment_id = ?', d.id);
       const count = saved ? (JSON.parse(saved.starts) as number[]).length : 0;
@@ -822,7 +831,7 @@ function sourceVisualsAsk(docs: Source[], o: StudioOptions): string {
     ? `You may use up to ${cap} \`Image:\` lines across the deck, mixing \`Image: source:…\` / \`Image: page:…\` from the list above with English \`Image: …\` illustration descriptions.`
     : `You may use up to ${cap} \`Image:\` lines across the deck. Do NOT invent free-text \`Image:\` descriptions: ONLY use exact \`Image: source:<id>\` or \`Image: page:<sourceId>:<pageNumber>\` entries from the list above.`;
   return (
-    `Source visuals available (exact figures extracted from these sources, or full PDF pages with vector diagrams/flowcharts):\n${lines.join('\n')}\n` +
+    `Source visuals available (exact figures extracted from these sources, or full PDF pages with vector diagrams/flowcharts; the quoted text is the caption or what stands around it, so pick one only when that fits the slide):\n${lines.join('\n')}\n` +
     `When a slide explains a figure, diagram, chart or flowchart present in a source, copy its \`Image: source:<id>\` (or \`Image: page:<sourceId>:<pageNumber>\` for vector-drawn PDF slides) verbatim as the slide's \`Image:\` line (using layout \`picture\`, \`pictures\`, or a normal slide). ${modeRule}`
   );
 }
@@ -1026,9 +1035,9 @@ export const convOf = (conversationId: string | null | undefined) =>
 // Reads every line aloud with the Voice tab's model, each speaker with their voice, and says how far it has got.
 export async function recordPodcast(id: string, p: Podcast, o: StudioOptions, signal: AbortSignal): Promise<Podcast> {
   const choice = voiceChoice();
-  if (!choice) throw new Error('no voice model is picked: pick one on the Models page, Voice tab, then press Record again');
+  if (!choice) throw new Error('no voice model is picked: pick one under Roles → Voice, then press Record again');
   await heygenVoicesOf(choice); // after a restart HeyGen's voices are not known yet: the speakers' defaults need them
-  const auto = defaultVoices(choice.model, p.speakers.length, o.language);
+  const auto = defaultVoices(choice.model, p.speakers.length, spokenLanguage(o.language, p.lines.map((l) => l.text).join(' ')));
   const voices = p.speakers.map((_, i) => voiceOf(choice.model, o.voices?.[i]) || auto[i]);
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
   const conv = convOf(row?.conversation_id);
@@ -1061,9 +1070,9 @@ export const narrationOf = (v: Deck) => [v.title, ...v.slides.map((s) => s.notes
 // Reads the title and every slide's note aloud with the Voice tab's model, in one voice.
 export async function narrateVideo(id: string, v: Video, o: StudioOptions, signal: AbortSignal): Promise<Video> {
   const choice = voiceChoice();
-  if (!choice) throw new Error('no voice model is picked: pick one on the Models page, Voice tab, then press Record again');
+  if (!choice) throw new Error('no voice model is picked: pick one under Roles → Voice, then press Record again');
   await heygenVoicesOf(choice);
-  const voice = voiceOf(choice.model, o.voices?.[0]) || defaultVoices(choice.model, 1, o.language)[0] || '';
+  const voice = voiceOf(choice.model, o.voices?.[0]) || defaultVoices(choice.model, 1, spokenLanguage(o.language, narrationOf(v).join(' ')))[0] || '';
   const row = get<{ notebook_id: string; conversation_id: string | null }>('SELECT notebook_id, conversation_id FROM studio_outputs WHERE id = ?', id);
   const conv = convOf(row?.conversation_id);
   const use = { kind: 'speech' as const, notebookId: row?.notebook_id, conversationId: row?.conversation_id, explicit: true, bypassScope: id, studioId: id };
@@ -1231,7 +1240,9 @@ export async function illustrate<T extends Deck>(id: string, deck: T, o: StudioO
     const srcMatch = /^source:([\w-]+)$/i.exec(trimmed);
     if (srcMatch) {
       const imgId = srcMatch[1];
-      const pic = isSafeId(imgId) ? picById.get(imgId) : undefined;
+      // a figure taken out of a source, or a source that is itself a picture
+      const own = sourceById.get(imgId);
+      const pic = isSafeId(imgId) ? (picById.get(imgId) ?? (own?.mime.startsWith('image/') ? own : undefined)) : undefined;
       if (!pic || !existsSync(path.join(UPLOAD_DIR, imgId))) continue;
       run('UPDATE studio_outputs SET progress = ?, updated_at = ? WHERE id = ?', `Placing visual ${n + 1}/${want.length}`, Date.now(), id);
       try {
@@ -1419,7 +1430,7 @@ export async function reviseSlide(id: string, index: number, instruction: string
     const docs = o.sources?.length ? notebookSources(row.notebook_id).filter((s) => o.sources!.includes(s.id) && s.text !== null) : readable(row.notebook_id);
     const sources = docs.length ? (await studioSample(docs, REVISE_ROOM, `${old.title} ${instruction}`)).text : '';
     const { picture: _p, image: _i, images: _im, more: _m, ...shown } = old;
-    const visuals = docs.length ? sourceVisualsAsk(docs, o) : '';
+    const visuals = docs.length ? sourceVisualsAsk(withPictures(row.notebook_id, o, docs), o) : '';
     const shape = z.object({ markdown: z.string().trim().min(1) }).transform((v, ctx) => {
       try {
         const slides = markdownDeck(v.markdown).slides;
@@ -1491,12 +1502,12 @@ export async function reviseSlide(id: string, index: number, instruction: string
           const needsSpeech = p.value.notes.trim() !== old.notes.trim() || !existsSync(clipFile);
           if (needsSpeech) {
             const vc = voiceChoice();
-            if (!vc) throw new HttpError(400, 'Pick a voice model on Models → Voice to re-record this slide.');
+            if (!vc) throw new HttpError(400, 'Pick a voice model on Roles → Voice to re-record this slide.');
             const vp = choiceProvider(vc);
             assertMayUse(vp, conv);
             checkPaidRequest(vp, { kind: 'speech', conversationId: row.conversation_id, isExplicit: true, peekBypass: true });
             await heygenVoicesOf(vc);
-            const voice = vid.voice || voiceOf(vc.model, o.voices?.[0]) || defaultVoices(vc.model, 1, o.language)[0] || '';
+            const voice = vid.voice || voiceOf(vc.model, o.voices?.[0]) || defaultVoices(vc.model, 1, spokenLanguage(o.language, narrationOf(vid).join(' ')))[0] || '';
             const speechUse = { kind: 'speech' as const, notebookId: row.notebook_id, conversationId: row.conversation_id, explicit: true, bypassScope: id, studioId: id };
             const s = await speak(vc, voice, speechText(p.value.notes, o.language), ac.signal, speechUse, conv);
             const ext = s.mime === 'audio/wav' ? 'wav' : 'mp3';
@@ -1837,7 +1848,7 @@ export function studioTool(
         if (kind === 'podcast' || kind === 'video') {
           // said before a script is written for nothing: it is read aloud with the Voice tab's model
           const vc = voiceChoice();
-          if (!vc) return { ok: false, text: 'No voice model is picked yet: ask the user to pick one on the Models page, Voice tab, then try again.' };
+          if (!vc) return { ok: false, text: 'No voice model is picked yet: ask the user to pick one under Roles → Voice, then try again.' };
           const known = voicesFor(vc.model);
           if (o.data.voices && known.length) {
             // a voice as the user said it ("Hoài My", "kore") becomes its id; '' keeps that speaker's default
@@ -1921,7 +1932,7 @@ async function make(id: string, notebookId: string, kind: Kind, o: StudioOptions
     { role: 'system', content: STUDIO_SYSTEM },
     {
       role: 'user',
-      content: `${input.text}\n\n---\n\n${request(kind, o, docs)}\nWrite in ${o.language ?? 'the language of the sources'}. Reply with one JSON object and nothing else, in this shape:\n${example}`,
+      content: `${input.text}\n\n---\n\n${request(kind, o, withPictures(notebookId, o, docs))}\nWrite in ${o.language ?? 'the language of the sources'}. Reply with one JSON object and nothing else, in this shape:\n${example}`,
     },
   ];
   // Low reasoning unless asked for more: left to its default a thinking model spent 120k tokens thinking over one quiz

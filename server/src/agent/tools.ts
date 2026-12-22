@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { DATA_DIR } from '../core/db.ts';
 import { HttpError } from '../core/http.ts';
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
+import { FIRST_TEST_KEY, isStub, isTestFile, sumOf, sumOfText, testRan, type TestFirst } from './test-first.ts';
 import type { ChatCompletionContentPart, ChatCompletionMessageParam, ChatCompletionToolMessageParam } from 'openai/resources/chat/completions';
 import { fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
@@ -24,7 +25,7 @@ export const AgentOptions = z.object({
   approval: z.enum(['ask', 'edits', 'all']).default('ask'),
   maxSteps: z.number().int().min(0).max(100).default(0),
   maxTokens: z.number().int().min(0).max(10_000_000).refine((n) => n === 0 || n >= 10_000, 'at least 10,000, or 0 for no limit').default(0),
-  maxUsd: z.number().positive().max(1000).optional(), // at the model's price (Models page, or the one the provider lists)
+  maxUsd: z.number().positive().max(1000).optional(), // at the model's price (the Models tab of the provider, or the one the provider lists)
   planModel: z.string().trim().min(1).max(300).optional(), // the same provider's model for the planning rounds
   subModel: z.string().trim().min(1).max(300).optional(), // the same provider's model for the helpers (agent/sub.ts)
   notebooks: z.boolean().default(false), // it may change the user's notebooks; every run may read them (agent/notebooks.ts)
@@ -215,7 +216,7 @@ const LOOKS = new Set([
   'ren', 'rename-item', 'touch', 'chmod', 'chown', 'clear', 'cls', 'sleep', 'start-sleep', 'winget', 'choco', 'scoop', 'apt', 'apt-get', 'brew',
 ]);
 const INSTALLS = /^(?:(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?(?:\s+(?:i|install|add|ci|remove|rm|uninstall|un|update|up|upgrade|outdated|ls|list|view|info|init|config|link|dedupe|prune|audit)\b.*)?|(?:pip|pip3|uv|poetry|pipenv|conda)\s+(?:install|uninstall|add|remove|list|show|freeze|lock|sync|create|env)\b.*|(?:python|python3|py)(?:\.exe)?\s+-m\s+(?:pip|venv)\b.*|cargo\s+(?:add|install|new|init|fetch|update)\b.*|go\s+(?:get|mod|install)\b.*|dotnet\s+(?:add|new|restore|tool)\b.*|composer\s+(?:require|install|update)\b.*|(?:gem|bundle)\s+install\b.*)$/;
-const VERSION_ONLY = /^\S+(?:\s+(?:--version|-version|-V|version|--help|-h|help|\/\?))+$/i;
+export const VERSION_ONLY = /^\S+(?:\s+(?:--version|-version|-V|version|--help|-h|help|\/\?))+$/i;
 // Statements that only set or say something: `exit 0`, a bare string PowerShell prints
 const NO_OP = /^(?:exit(?:\s+0)?|true|:|rem\b.*|printf\b.*|print\b.*|\$true|\$null|(["'])[^"'\\/]*\1)$/i;
 // Code given inline (node -e, python -c…) checks the project only when it loads or calls something of it: a module, a
@@ -240,12 +241,12 @@ export function isCheck(command: string) {
 // folders right under it (a server/ and a client/). A project that has them must pass one of them after a change before
 // finish: running one file, or opening the page, does not show the rest still builds. A folder with none of them keeps
 // isCheck's looser rule. `scripts`: package.json script names that are checks; `names`: the commands, to suggest.
-const CHECK_SCRIPT = /^(?:test|tests|build|typecheck|type-check|types|tsc|check|lint|verify|ci)(?::[\w:-]+)?$/i;
-const CHECK_TOOL =
+export const CHECK_SCRIPT = /^(?:test|tests|build|typecheck|type-check|types|tsc|check|lint|verify|ci)(?::[\w:-]+)?$/i;
+export const CHECK_TOOL =
   /^(?:tsc|vue-tsc|svelte-check|vitest|jest|mocha|ava|playwright\s+test|eslint|oxlint|biome\s+(?:check|ci|lint)|vite\s+build|next\s+build|pytest|py\.test|mypy|pyright|ruff\s+check|tox|nox|(?:python3?|py)(?:\.exe)?\s+-m\s+(?:pytest|unittest|mypy)|(?:node|tsx|bun|deno)(?:\.exe)?\s+(?:--test|test|check)|cargo\s+(?:test|build|check|clippy)|go\s+(?:test|build|vet)|dotnet\s+(?:build|test)|(?:\.[\\/])?(?:mvnw?|gradlew?)(?:\.cmd|\.bat)?\s+.*\b(?:test|build|verify|package|check)|make\s+(?:test|check|build))(?:\s|$)/i;
-const RUNNER = /^(?:npx|pnpx|bunx|bun\s+(?:x|exec)|(?:npm|pnpm|yarn)\s+exec|(?:pnpm|yarn)\s+dlx)(?:\.cmd)?\s+(?:-\S+\s+)*/i; // npx tsc → tsc
-const LOCAL_BIN = /^(?:\.[\\/])?node_modules[\\/]\.bin[\\/]/i;
-const SCRIPT_RUN = /^(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?\s+(?:run(?:-script)?\s+)?([\w:.-]+)/i;
+export const RUNNER = /^(?:npx|pnpx|bunx|bun\s+(?:x|exec)|(?:npm|pnpm|yarn)\s+exec|(?:pnpm|yarn)\s+dlx)(?:\.cmd)?\s+(?:-\S+\s+)*/i; // npx tsc → tsc
+export const LOCAL_BIN = /^(?:\.[\\/])?node_modules[\\/]\.bin[\\/]/i;
+export const SCRIPT_RUN = /^(?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?\s+(?:run(?:-script)?\s+)?([\w:.-]+)/i;
 const PM_HEAD = /^((?:npm|pnpm|yarn|bun)(?:\.cmd|\.exe)?)\s+([\s\S]+)$/i;
 const PM_FLAGS: Record<string, { value: RegExp; bool: RegExp }> = {
   pnpm: { value: /^(?:--filter|-F|--dir|-C)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)\s+/i, bool: /^(?:--recursive|-r|--workspace-root|-w|--silent|-s|--if-present|--stream|--parallel)\s+/i },
@@ -671,7 +672,7 @@ export function agentParts(folders: string | string[] | null, attached = '', not
     // a model on Windows ran Select-String through run_command: a card to approve, a PowerShell start, output uncapped
     hasFolder && '   Look only with these tools, never with ls, dir, find, cat, type, Get-Content, grep, Select-String or findstr in run_command: they need no approval and keep the output short.',
     hasFolder && '2. Change: ws_edit for part of a file (read it first), ws_write for a new file or a whole new content.',
-    hasFolder && '3. Check: read back what you changed, and build, run or test it with run_command when you can; fix what fails. For a web page, web app, UI, or game you need to inspect or test in the browser, delegate browser testing by default to sub_agent with mode: "browser" whenever sub_agent is available (start any needed dev server first, then pass the URL, what to test/verify, and what to report; it runs in an isolated vision context while streaming live to the user\'s Browser view and returns a concise report + screenshots). Only drive browser_open / browser_* directly if sub_agent is unavailable or the user explicitly asks you to operate the browser directly. Do not write ad-hoc Playwright/Puppeteer scripts in run_command to inspect pages or take screenshots when sub_agent (mode: "browser") or browser_open/screenshot is available (use Playwright only when editing or running the project\'s own E2E test suite). A desktop program or game (C/C++, Python, raylib, SDL, pygame, Godot, Electron…): build it with run_command, then check it with app_smoke_run; for a GUI or game, first add a smoke-test switch if it has none (runs a few seconds of frames with scripted input, prints SMOKE_OK and key state, exits 0; off by default so the normal launch is unchanged) and run it with expect_exit and until SMOKE_OK. In finish, say that you checked it starts and runs but could not see or play it. If you opened it with a test-only switch (?god=1, ?debug), open the normal address again before you finish, so the user does not play the test mode.',
+    hasFolder && '3. Check: read back what you changed, and build, run or test it with run_command when you can; fix what fails. A web page, web app, UI or web game: check it with the project\'s tests, its build and requests to its server. Opening it in a browser is the user\'s call, made with /browser: only then do you have the browser_ tools (then follow what /browser says). Without them never open a page another way (no Playwright or Puppeteer script, no browser started from run_command, except the project\'s own E2E tests when the task is about them); say in your answer what was not looked at in a browser, and that /browser does it. A desktop program or game (C/C++, Python, raylib, SDL, pygame, Godot, Electron…): build it with run_command, then check it with app_smoke_run; for a GUI or game, first add a smoke-test switch if it has none (runs a few seconds of frames with scripted input, prints SMOKE_OK and key state, exits 0; off by default so the normal launch is unchanged) and run it with expect_exit and until SMOKE_OK. In finish, say that you checked it starts and runs but could not see or play it. If you opened it with a test-only switch (?god=1, ?debug), open the normal address again before you finish, so the user does not play the test mode.',
     notes
       ? `${hasFolder ? 4 : 1}. Before you finish, read the user's request again and check each thing it asks for (every condition, edge case and named format), not only the first ones. When the task is done, write your final answer directly in plain text in the language of the user, in full detail (do not shorten a review, explanation, or report into a brief summary); calling finish is optional. When the task is unclear or you need something only the user can give, call ask_user with your question instead of guessing. A broad request ("improve the app", "make it look better") is not unclear: pick a sensible way, do it, and state what you chose.`
       : `${hasFolder ? 4 : 1}. Before you finish, read the user's request again and check each thing it asks for (every condition, edge case and named format), not only the first ones. When the task is done, call finish with what you did, in the language of the user; when they asked a question, finish holds the whole answer itself (with its sources and pages), not a note that you could answer it. When the task is unclear or you need something only the user can give, call ask_user with your question instead of guessing. A broad request ("improve the app", "make it look better") is not unclear: pick a sensible way, do it, and say in finish what you chose.`,
@@ -724,7 +725,8 @@ export function agentParts(folders: string | string[] | null, attached = '', not
 // whose text the model has in its context, cleared by generate.ts when old results are dropped or the run summarized.
 // `todo`: the task's checklist as todo_write last left it, so a call with only "advance" resolves against it.
 // `tried`: browser calls that worked so far (generate.ts), so a page opened after a change counts as checking it.
-export type SelfCheck = { note: string; fails?: number; todoLeft?: number; todo?: Todo[]; known?: Set<string>; tried?: number; rejects?: number; maxRejects?: number };
+// `testFirst`: a /first-test task's state (agent/test-first.ts).
+export type SelfCheck = { testFirst?: TestFirst; note: string; fails?: number; todoLeft?: number; todo?: Todo[]; known?: Set<string>; tried?: number; rejects?: number; maxRejects?: number };
 
 // todo_write's checklist, as Claude Code desktop's update_plan keeps one: the whole list once, then small moves.
 // waiting: paused on something that takes long (a background build, a subagent), with `note` saying what; the run goes
@@ -872,7 +874,8 @@ export function agentTools(folders: string | string[] | null, approval: Approval
   let failedCheck = ''; // the project's check that last ran after the change and failed
   let reminded = false;
   // A command that ended (`passed`: with exit code 0): with the project's own checks only one of them counts
-  const ran = (command: string, passed: boolean) => {
+  const ran = (command: string, passed: boolean, out: string) => {
+    if (check.testFirst && isCheck(command)) testRan(check.testFirst, command, passed, out);
     if (!uncheckedFiles.size) return;
     const { names, scripts } = projectChecks(dirs);
     if (!(names.length ? isProjectCheck(command, scripts) : isCheck(command))) return; // a failed build or test, or a git status, leaves it for finish to catch
@@ -887,6 +890,8 @@ export function agentTools(folders: string | string[] | null, approval: Approval
   let todoReminded = false;
   let lessonAsked = false; // finish asked once for what the failed calls taught, or the rules file was written
   let preFinishReminded = false;
+  let toothReminded = false; // finish asked once to see the tests catch broken code (/first-test)
+  let movedReminded = false; // and once to put a test back that a command changed
   const changedFiles = new Set<string>();
   // Files this run has read or written. An existing file outside it is not replaced whole (Claude Code and DeepSeek
   // Harness both refuse a write to a file the model has not seen): ws_write then says to read it first.
@@ -901,6 +906,10 @@ export function agentTools(folders: string | string[] | null, approval: Approval
   };
   const wrote = (rootDir: string, file: string, display: string, isNew = false) => {
     known.add(file);
+    if (check.testFirst && isTestFile(rel(rootDir, file))) {
+      check.testFirst.written = true;
+      check.testFirst.sums.set(file, sumOf(file));
+    }
     if (isNew) createdFiles.add(file);
     changedFiles.add(rel(rootDir, file));
     preFinishReminded = false;
@@ -1325,7 +1334,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
             const id = startBackground(cwd, command, cmd, args, RUN_ENV(), signal, owner); // started is not checked: its end or the page it serves is
             const out = await readBackground(dirs, id, START_MS, signal);
             const ended = endedInBackground(out);
-            if (ended) ran(ended.command, ended.passed);
+            if (ended) ran(ended.command, ended.passed, out);
             return ok(`Started in the background as ${id}. Read what it prints with command_output, end it with command_stop.\n${out}`);
           }
           const timeout = Math.min(MAX_RUN_S, Math.max(1, Number(a.timeout_s) || RUN_MS / 1000)) * 1000;
@@ -1338,7 +1347,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
                 return `Still running after ${timeout / 1000} s, so it goes on in the background as ${id}: read it with command_output (wait_s to wait for more), wait for its end with command_wait, or end it with command_stop.\n${soFar.trim() ? `So far:\n${soFar.trim()}` : '(nothing printed yet)'}`;
               };
           const res = await runProcess(cmd, args, { cwd, env: RUN_ENV(), timeout, max: maxOut, signal, slow });
-          if (!res.moved) ran(command, res.ok && !signal.aborted);
+          if (!res.moved) ran(command, res.ok && !signal.aborted, res.text);
           return res;
         },
       },
@@ -1424,7 +1433,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
             waitS >= LONG_WAIT_S ? { wake: hooks.wake, onWait: hooks.onCommandWait } : undefined,
           );
           const ended = endedInBackground(out); // a build or a test run in the background
-          if (ended) ran(ended.command, ended.passed);
+          if (ended) ran(ended.command, ended.passed, out);
           return ok(out);
         },
       },
@@ -1647,6 +1656,16 @@ export function agentTools(folders: string | string[] | null, approval: Approval
               }
             }
           }
+          const tf = check.testFirst;
+          const moved = tf?.red ? [...tf.sums].flatMap(([f, sum]) => (sumOf(f) === sum ? [] : [roots.map((r) => rel(r.dir, f)).find((p) => !p.startsWith('..')) ?? f])) : [];
+          if (moved.length && !movedReminded && !gateCapped) {
+            movedReminded = true;
+            why.push(`a command changed tests that /first-test had locked: ${moved.join(', ')}. Put back what they said (writing the same text again asks nobody) and run them, or change them with ws_edit, which asks the user.`);
+          }
+          if (tf?.green && !tf.bitten && !toothReminded && !gateCapped) {
+            toothReminded = true;
+            why.push('nothing shows yet that the tests catch wrong code. Break the code on purpose, one rule at a time (a boundary off by one, a wrong branch, an empty return), run the tests and see one fail, then put the code back and run them again. A break no test catches needs a stricter test, in a new test file. If it cannot be done here, call finish again and say why.');
+          }
           // sent back once already (or capped): it goes through, and the user reads that it was not checked
           const notChecked = !unchecked || (!reminded && !gateCapped) ? '' : failedCheck ? `\n\nNot checked: \`${failedCheck}\` failed after the last change.` : checks.length ? `\n\nNot checked: the project's checks (${list}) were not run after the last change.` : '';
           if (why.length) {
@@ -1654,7 +1673,8 @@ export function agentTools(folders: string | string[] | null, approval: Approval
             return { ok: false, text: `Not finished: ${why.join('\nAlso: ')}` };
           }
           const left = hasFolder ? runningIn(dirs) : [];
-          return { ok: true, text: String(a.summary ?? '') + notChecked + (left.length ? `\n\nStill running in the background: ${left.join(', ')}.` : '') };
+          const testsMoved = moved.length ? `\n\nTests changed by a command after they were locked, without asking you: ${moved.join(', ')}.` : '';
+          return { ok: true, text: String(a.summary ?? '') + notChecked + testsMoved + (left.length ? `\n\nStill running in the background: ${left.join(', ')}.` : '') };
         },
       },
     ],
@@ -1693,6 +1713,39 @@ export function agentTools(folders: string | string[] | null, approval: Approval
       },
     ],
   ];
+  // /first-test (agent/test-first.ts). shortcut: files a command writes (a redirect, a script) are not held, only told to
+  // the user by finish; hold commands too if agents go around it
+  const tf = check.testFirst;
+  const stubText = (a: Record<string, unknown>) => (typeof a.content === 'string' ? a.content : [a, ...(Array.isArray(a.edits) ? (a.edits as Record<string, unknown>[]) : [])].map((x) => String(x?.new_str ?? '')).join('\n'));
+  const hold = (a: Record<string, unknown>): 'refuse' | 'early' | 'locked' | null => {
+    if (!tf) return null;
+    const files = [a.path, a.from, a.to].flatMap((p) => {
+      try {
+        const { root, full } = inWorkspace(roots, p, true, true);
+        return p ? [{ full, path: rel(root.dir, full) }] : [];
+      } catch {
+        return []; // a bad path: run says why
+      }
+    });
+    // a test a command changed, put back as it was
+    if (tf.red && typeof a.content === 'string' && files.length === 1 && tf.sums.get(files[0].full) === sumOfText(a.content)) return null;
+    if (tf.red) return files.some((f) => existsSync(f.full) && (isTestFile(f.path) || isTestFile(`${f.path}/x`) || [...tf.sums.keys()].some((t) => t.startsWith(f.full + path.sep)))) ? 'locked' : null;
+    return !files.some((f) => CODE.test(f.path) && !/\.config\.\w+$/.test(f.path) && !isTestFile(f.path)) ? null : !tf.written ? 'refuse' : isStub(stubText(a)) ? null : 'early';
+  };
+  if (tf)
+    for (const t of tools) {
+      const [name, e] = t;
+      if (!/^ws_(write|edit|delete|move)$/.test(name)) continue;
+      t[1] = {
+        ...e,
+        approvalKey: (a) => {
+          const h = hold(a);
+          return h === 'refuse' ? null : h ? `${PLAN_KEY}${FIRST_TEST_KEY}${h}` : e.approvalKey(a);
+        },
+        run: async (a, ...more) =>
+          hold(a) === 'refuse' ? { ok: false, text: 'Refused by /first-test: no test is written yet. Write the tests from what the user asked for first, run them and see them fail, then write the code.' } : e.run(a, ...more),
+      };
+    }
   return hasFolder ? tools : tools.filter(([name]) => ['todo_write', 'finish', 'ask_user'].includes(name));
 }
 

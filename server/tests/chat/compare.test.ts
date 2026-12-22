@@ -378,3 +378,36 @@ test('reconcile: refused with fewer than 2 checked answers, for an unknown colum
   await idle(nb, t.id);
   assert.equal(seen.length, 1); // only the added row; nothing sent for the refused ones
 });
+
+test('compare: a PDF row gets pictures of the pages with tables; a value read off one names its page, a model that refuses pictures gets the text', async () => {
+  const { holdsFigure } = await import('../../src/chat/figure-pages.ts');
+  assert.ok(holdsFigure('Kết quả\nBảng 2: Độ chính xác\nMô hình A 91,2'));
+  assert.ok(holdsFigure('A 1 2 3\nB 4 5 6\nC 7 8 9'));
+  assert.ok(!holdsFigure('Bảng điểm được phát vào năm 2020.\nChương 1 nói về RAM.'));
+
+  const page = (lines: string[]) => `BT /F1 12 Tf 72 720 Td ${lines.map((l) => `(${l}) Tj 0 -20 Td`).join(' ')} ET`;
+  const pages = [page(['Study of caches, an introduction with no numbers at all']), page(['Table 1: Hit rate', 'L1 90 91 92', 'L2 hit rate 80 81 82'])];
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  pages.forEach((s, i) => objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`, `<< /Length ${s.length} >>\nstream\n${s}\nendstream`));
+  const pdf = `%PDF-1.4\n${objs.map((o, i) => `${i + 1} 0 obj\n${o}\nendobj\n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\n%%EOF\n`;
+  const nb = (await call('POST', '/notebooks', { name: 'pdf' })).data.notebook.id as string;
+  const { ingest } = await import('../../src/routes/uploads.ts');
+  writeFileSync(path.join(UPLOAD_DIR, 'cache-pdf'), pdf);
+  await ingest('cache-pdf', 'cache.pdf', 'application/pdf', pdf.length, false);
+  await call('POST', `/notebooks/${nb}/sources`, { files: [{ id: 'cache-pdf' }] });
+
+  type Part = { type: string; text?: string };
+  const parts = (m: Msg[]) => (Array.isArray(m[1].content) ? (m[1].content as unknown as Part[]) : null);
+  answer = () => ({ content: JSON.stringify({ cells: [{ col: 1, value: '91', quote: 'not words of the text', page: 2 }, { col: 2, value: '80 to 82', quote: 'L2 hit rate 80 81 82', page: 2 }] }) });
+  let t = await start(nb, { columns: ['L1 hit rate', 'L2 hit rate'] });
+  assert.deepEqual(parts(seen[0])!.map((p) => p.type), ['text', 'image_url', 'text']); // page 2 only
+  assert.equal(parts(seen[0])![0].text, 'Page 2 of cache.pdf:');
+  const [l1, l2] = t.content.columns.map((c) => t.content.rows[0].cells[c.id] as Cell & { picture?: boolean });
+  assert.deepEqual([l1.value, l1.verified, l1.picture, l1.page], ['91', false, true, 2]);
+  assert.deepEqual([l2.verified, l2.picture, l2.page], [true, undefined, 2]);
+
+  answer = (m) => (parts(m) ? { status: 400 } : { content: JSON.stringify({ cells: [{ col: 1, value: 'x', quote: 'Table 1: Hit rate', page: 2 }] }) });
+  t = await start(nb, { columns: ['L1 hit rate', 'L2 hit rate'] });
+  assert.equal(t.content.rows[0].status, 'done');
+  assert.equal(typeof seen.at(-1)![1].content, 'string');
+});

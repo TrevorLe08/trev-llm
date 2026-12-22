@@ -52,7 +52,8 @@ export function cacheHitRate(prompt: number, cached: number): number | undefined
   return Math.min(1, Math.max(0, cached / prompt));
 }
 
-export const fmtPct = (ratio: number) => `${Math.round(ratio * 100)}%`;
+// 100% only when it is all: 99.54% shows as 99.5%
+export const fmtPct = (ratio: number) => `${ratio >= 0.995 && ratio < 1 ? Math.floor(ratio * 1000) / 10 : Math.round(ratio * 100)}%`;
 
 // USD saved by cached input tokens; prefers server-computed sum (which accounts for subagents/planning models).
 export function replyCacheSaved(stats: Stats | null | undefined, model: string | null, prices: ModelPrice[]): number | undefined {

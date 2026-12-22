@@ -135,7 +135,7 @@ function mark(e: Engine, err: Fail | Error) {
   return `failed (${msg.split('\n')[0].slice(0, 120)})`;
 }
 
-export const MAX_SEARCH_CONTENT = 8_000;
+export const MAX_SEARCH_CONTENT = 20_000; // what an import takes (routes/notebooks.ts WebPick)
 export const MIN_SEARCH_CONTENT = 400;
 export type Found = { title: string; url: string; snippet: string; content?: string; paper?: Paper };
 const MAX_LINKS = 10;
@@ -185,6 +185,21 @@ export function linksIn(text: string): Found[] {
     };
     walk(JSON.parse(text));
   } catch {
+    // Tavily's and Exa's blocks: "Title: …", "URL: …", then the page's text, whose own links and lines are not results
+    const blocks = [...text.matchAll(/^(?:[ \t]*Title:[ \t]*(.*)\r?\n(?:[ \t]*ID:.*\r?\n)?|[ \t]*ID:.*\r?\n)[ \t]*URL:[ \t]*(\S+).*$/gim)];
+    if (blocks.length) {
+      blocks.forEach((m, i) => {
+        const body = text
+          .slice(m.index + m[0].length, blocks[i + 1]?.index)
+          .replace(/^(?:\s*(?:Published(?: Date)?|Author|Score):.*)+/i, '')
+          .replace(/\n(?:Favicon:.*|-{3,})\s*$/i, '')
+          .trim();
+        const [short, raw] = body.split(/^[ \t]*Raw Content:[ \t]*/im);
+        const said = short.replace(/^(?:Content|Text|Highlights|Description|Snippet|Summary):\s*/i, '');
+        add(m[2].replace(/[.,;]+$/, ''), m[1] === 'N/A' ? '' : m[1], said, raw?.trim() || said);
+      });
+      return [...out.values()].slice(0, MAX_LINKS);
+    }
     const lines = text.split('\n');
     const bodyAfter = (from: number) => {
       const block: string[] = [];
@@ -206,7 +221,7 @@ export function linksIn(text: string): Found[] {
 
 // One engine's answer as the model reads it, how many results it has (an MCP tool's text is taken whole: 1 if any),
 // and the pages it names.
-async function ask(e: Engine, query: string, signal: AbortSignal): Promise<{ text: string; count: number; items: Found[]; papers?: Paper[] }> {
+async function ask(e: Engine, query: string, signal: AbortSignal, links: boolean): Promise<{ text: string; count: number; items: Found[]; papers?: Paper[] }> {
   if (e.type === 'academic') {
     const papers = await ADAPTERS[e.id](query, signal, e.id === 'crossref' ? academicEmail() : academicKeys()[e.id]);
     return { text: '', count: papers.length, items: [], papers };
@@ -225,8 +240,11 @@ async function ask(e: Engine, query: string, signal: AbortSignal): Promise<{ tex
   }
   const row = getServer(e.server);
   if (!row?.enabled) throw new Fail('its MCP server is off or removed');
-  const { client } = await connect(row);
-  const r = await client.callTool({ name: e.tool, arguments: { [e.param]: query } }, undefined, { signal, timeout: 60_000 });
+  const { client, tools } = await connect(row);
+  // a notebook's search reads the pages it finds: Tavily gives their whole text when asked, which the model's own search
+  // does without (it would fill its context)
+  const whole = links && !!(tools.find((t) => t.name === e.tool)?.inputSchema?.properties as Record<string, unknown> | undefined)?.include_raw_content;
+  const r = await client.callTool({ name: e.tool, arguments: { [e.param]: query, ...(whole && { include_raw_content: true }) } }, undefined, { signal, timeout: 60_000 });
   const text = (resultText(r.content) || (r.structuredContent ? JSON.stringify(r.structuredContent) : '')).trim();
   if (r.isError) throw new Fail(text || 'the tool answered with an error');
   return { text: text.length > MAX_OUT ? `${text.slice(0, MAX_OUT)}\n…[cut]` : text, count: text ? 1 : 0, items: linksIn(text).filter((f) => !pirate(f.url)) };
@@ -288,7 +306,7 @@ async function route(query: string, kind: SearchKind, signal: AbortSignal, links
     Object.assign(s, { day: today(), count: used(s) + 1 }, s.mark === 'quota' ? { mark: undefined, until: undefined, why: undefined } : {});
     keep();
     try {
-      const out = await ask(e, query, signal);
+      const out = await ask(e, query, signal, links);
       if (out.papers) {
         if (out.papers.length) found.push(out.papers), answered.push(name);
         else notes.push(`${name}: nothing found`);

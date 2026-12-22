@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Popover } from 'radix-ui';
-import { Check, ChevronDown, Eye, ShieldAlert, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Link } from 'react-router';
+import { Check, ChevronDown, Eye, ShieldAlert, ShieldCheck, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { APPROVAL_MODES, approvalMeta, type ApprovalMode } from '@/lib/approval.ts';
 import { cn } from '@/lib/utils';
 
@@ -11,18 +12,19 @@ const ICONS: Record<ApprovalMode, LucideIcon> = {
 };
 
 // Approval mode selector in the agent chat box: matches ModelPicker and EffortPicker as a rounded pill that opens upward.
-export default function ApprovalPicker({ value, onChange }: { value: ApprovalMode; onChange: (v: ApprovalMode) => void }) {
+export default function ApprovalPicker({ value, onChange, locked }: { value: ApprovalMode; onChange: (v: ApprovalMode) => void; locked?: boolean }) {
   const [open, setOpen] = useState(false);
   const current = approvalMeta(value);
   const CurIcon = ICONS[current.id];
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open && !locked} onOpenChange={setOpen}>
       <Popover.Trigger
         type="button"
+        disabled={locked}
         aria-label={`Approval: ${current.title}`}
-        title={`${current.title}: ${current.description}`}
-        className="group flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-muted"
+        title={locked ? `${current.title}: locked while the AI is running` : `${current.title}: ${current.description}`}
+        className="disabled:pointer-events-none disabled:opacity-50 group flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-muted"
       >
         <CurIcon className={cn('size-3.5 shrink-0', current.danger ? 'text-destructive' : 'text-muted-foreground')} />
         <span className={cn('font-medium', current.danger && 'text-destructive')}>{current.short}</span>
@@ -73,6 +75,10 @@ export default function ApprovalPicker({ value, onChange }: { value: ApprovalMod
               );
             })}
           </div>
+          <div className="my-1 border-t" />
+          <Link to="/settings/permissions" onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:bg-accent">
+            <SlidersHorizontal className="size-3.5 shrink-0" /> Command settings
+          </Link>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

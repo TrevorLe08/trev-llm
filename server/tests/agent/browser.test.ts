@@ -5,7 +5,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
-const { browserTools, closeBrowser, keyName, pageState, redactUrl, still, userInput } = await import('../../src/agent/browser.ts');
+const { browserTools, clearProfile, closeBrowser, keyName, pageState, redactUrl, still, userInput } = await import('../../src/agent/browser.ts');
+const { PROFILE_DIR, setKeepProfile } = await import('../../src/chat/chromium.ts');
 const { db } = await import('../../src/core/db.ts'); // loaded by the module above: closed so its folder can go
 
 const work = realpathSync(mkdtempSync(path.join(tmpdir(), 'webgenai-browser-')));
@@ -464,4 +465,75 @@ test('browser: AI screenshots hide Stop button while keeping cursor; user still(
   } finally {
     await closeBrowser(key);
   }
+});
+
+test('browser: persistent profile is held by one chat at a time and cleared on demand', { skip: !browser && 'no Edge or Chrome here' }, async (t) => {
+  setKeepProfile(true);
+  t.after(async () => {
+    setKeepProfile(false);
+    await Promise.allSettled([closeBrowser('prof-1'), closeBrowser('prof-2'), closeBrowser('prof-3')]);
+    await clearProfile();
+  });
+  await userInput('prof-1', work, { kind: 'open', url: 'about:blank' });
+  await userInput('prof-2', work, { kind: 'open', url: 'about:blank' });
+  const s1 = await pageState('prof-1');
+  const s2 = await pageState('prof-2');
+  assert.equal(s1.open && s1.profile, 'kept');
+  assert.equal(s2.open && s2.profile, 'temp');
+  assert.ok(existsSync(PROFILE_DIR));
+
+  await closeBrowser('prof-1');
+  await userInput('prof-3', work, { kind: 'open', url: 'about:blank' });
+  const s3 = await pageState('prof-3');
+  assert.equal(s3.open && s3.profile, 'kept');
+
+  await clearProfile();
+  assert.ok(!existsSync(PROFILE_DIR));
+});
+
+test('browser: pointer-lock shim handles requestPointerLock, relative look, and unlock', { skip: !browser && 'no Edge or Chrome here' }, async (t) => {
+  writeFileSync(
+    path.join(work, 'lock.html'),
+    `<!doctype html><title>LockTest</title>
+    <style>html,body,canvas{margin:0;width:100%;height:100%;display:block}</style>
+    <canvas id="c"></canvas>
+    <p id="out" style="position:fixed;top:0;left:0">0,0</p>
+    <script>
+      window.sum = [0, 0];
+      const c = document.getElementById('c');
+      const out = document.getElementById('out');
+      c.addEventListener('click', () => c.requestPointerLock());
+      document.addEventListener('pointerlockchange', () => {
+        out.textContent = (document.pointerLockElement === c ? 'locked' : 'free') + ':' + window.sum.join(',');
+      });
+      document.addEventListener('mousemove', (e) => {
+        if (document.pointerLockElement === c) {
+          window.sum[0] += e.movementX;
+          window.sum[1] += e.movementY;
+          out.textContent = 'locked:' + window.sum.join(',');
+        }
+      });
+    </script>`,
+  );
+  const key = 'lock-test';
+  t.after(() => closeBrowser(key));
+  await userInput(key, work, { kind: 'open', url: 'lock.html' });
+  await userInput(key, work, { kind: 'mouse', type: 'down', x: 0.5, y: 0.5, button: 'left', count: 1 });
+  const up = await userInput(key, work, { kind: 'mouse', type: 'up', x: 0.5, y: 0.5, button: 'left', count: 1 });
+  assert.equal(up?.locked, true);
+  await new Promise((r) => setTimeout(r, 100));
+  const lockedState = await pageState(key);
+  assert.equal(lockedState.open && lockedState.locked, true);
+
+  await userInput(key, work, { kind: 'look', dx: 10, dy: 5 });
+  await userInput(key, work, { kind: 'look', dx: 10, dy: 5 });
+  const snap = await run('browser_snapshot', {}, new Map(browserTools(work, 'all', false, () => false, key)));
+  assert.match(snap.text, /locked:20,10/);
+
+  await userInput(key, work, { kind: 'unlock' });
+  await new Promise((r) => setTimeout(r, 100));
+  const freeState = await pageState(key);
+  assert.equal(freeState.open && freeState.locked, false);
+  const snap2 = await run('browser_snapshot', {}, new Map(browserTools(work, 'all', false, () => false, key)));
+  assert.match(snap2.text, /free:20,10/);
 });

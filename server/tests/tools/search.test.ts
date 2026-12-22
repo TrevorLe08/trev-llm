@@ -228,3 +228,16 @@ test('linksIn preserves long Tavily/Exa content for Deep Research and omits shor
   assert.ok(plainParsed[0].content && plainParsed[0].content.length >= 400);
   assert.equal(plainParsed[1].content, undefined);
 });
+
+test('linksIn reads Tavily and Exa blocks whole: links and lines inside a page are not results', async () => {
+  const { linksIn } = await import('../../src/tools/search.ts');
+  const page = `Intro line.\n\nSee https://other.example/x and [docs](https://other.example/y).\n${'A sentence long enough to count as a real paragraph of the page. '.repeat(12)}\nAuthor: kept, it is the page's own line`;
+  const tavily = `Request ID: r1\nDetailed Results:\n\nTitle: Page A\nID: abc\nURL: https://a.example/1\nContent: a short part\nRaw Content: ${page}\nFavicon: https://a.example/f.ico\n\nTitle: Page B\nID: def\nURL: https://b.example/2\nContent: about b`;
+  const t = linksIn(tavily);
+  assert.deepEqual(t.map((f) => [f.title, f.url, f.snippet]), [['Page A', 'https://a.example/1', 'a short part'], ['Page B', 'https://b.example/2', 'about b']]);
+  assert.match(t[0].content!, /^Intro line\.[\s\S]*other\.example\/y[\s\S]*Author: kept, it is the page's own line$/);
+  const exa = linksIn(`Title: Post\nURL: https://e.example/p\nPublished: 2026-01-02\nAuthor: N/A\nHighlights:\n${page}\n\n---\n\nTitle: N/A\nURL: https://e.example/q\nPublished: N/A\nAuthor: N/A\nText: short`);
+  assert.deepEqual(exa.map((f) => [f.title, f.url]), [['Post', 'https://e.example/p'], ['e.example', 'https://e.example/q']]);
+  assert.match(exa[0].content!, /^Intro line\./);
+  assert.equal(exa[1].snippet, 'short');
+});

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import type { ChatCompletionContentPart, ChatCompletionCreateParamsStreaming, ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { z } from 'zod';
 import { all, get, run, type ProviderRow, type StudioOutputRow } from '../core/db.ts';
 import { friendlyError, HttpError, transient } from '../core/http.ts';
@@ -9,6 +9,7 @@ import { ThinkSplitter } from '../models/reasoning.ts';
 import { ensureIndexed, sourceChunks, type Passage } from '../rag/chunks.ts';
 import { hybridSearch } from '../rag/embed.ts';
 import { estTokens } from './context.ts';
+import { figurePages, pagePictures } from './figure-pages.ts';
 import { addNote, notebookSources, readable, type Source } from './notebooks.ts';
 import { checkPaidRequest } from './paid-guard.ts';
 import { assertMayUse } from './privacy.ts';
@@ -38,6 +39,7 @@ export interface CompareCell {
   quote: string;
   verified: boolean;
   page: number | null;
+  picture?: boolean; // read off the picture of `page` (a table, a chart), its words not in the text: for the person to check
   attachment_id?: string;
   start?: number;
   length?: number;
@@ -193,6 +195,7 @@ const Cells = z.object({
         col: z.coerce.number().int(),
         value: z.string().nullish().transform((v) => (v ?? '').trim().slice(0, MAX_VALUE)),
         quote: z.string().nullish().transform((v) => (v ?? '').trim()),
+        page: z.coerce.number().int().nullish().catch(null), // only asked for with pictures of pages
       }),
     )
     .max(40),
@@ -211,20 +214,36 @@ export const rowAsk = (question: string, cols: { name: string }[], language?: st
   CELL_FORMAT +
   `Write the values in ${language ?? 'the language of the source'}; the quotes stay in the source's own words. Reply with one JSON object and nothing else, in this shape:\n${CELLS_EXAMPLE}`;
 
+const PICTURES_ASK =
+  'The pictures are pages of this source with its tables and figures. Read a number of a table from its picture (the right row and column, with the unit and what the column says), since the text above loses the columns; read a chart only as exactly as its labels or axis allow, and say "about" when it is an estimate. ' +
+  'When the answer comes from a picture, also give "page": that page\'s number, as in {"col": 1, "value": "…", "quote": "…", "page": 5}, and as "quote" the caption or the row\'s words as the text has them, or "" when the text has none.';
+
 // One source's answers to `cols`, each quote checked against that source.
 async function fillRow(doc: Source, question: string, cols: { id: string; name: string }[], o: Options, provider: ProviderRow, model: string, params: object, signal: AbortSignal, use: Parameters<typeof streamRound>[5], onUsage: (u?: Usage) => void) {
-  const base: ChatCompletionMessageParam[] = [
-    { role: 'system', content: STUDIO_SYSTEM },
-    { role: 'user', content: `${await rowText(doc, cols)}\n\n---\n\n${rowAsk(question, cols, o.language)}` },
-  ];
-  const v = await askJson(provider, model, params, base, Cells, CELLS_EXAMPLE, signal, use, onUsage);
+  const text = `${await rowText(doc, cols)}\n\n---\n\n${rowAsk(question, cols, o.language)}`;
+  const ask = (content: string | ChatCompletionContentPart[]) =>
+    askJson(provider, model, params, [{ role: 'system', content: STUDIO_SYSTEM }, { role: 'user', content }], Cells, CELLS_EXAMPLE, signal, use, onUsage);
+  const vision = (await listModels(provider).catch(() => [])).find((i) => i.id === model)?.vision;
+  // a page that cannot be drawn: the row is read from the text, as before
+  let pages = vision === false ? [] : await figurePages(doc, cols.map((c) => c.name)).catch(() => []);
+  const pictures = pages.length ? await pagePictures(doc.id, pages).catch(() => []) : [];
+  if (!pictures.length) pages = [];
+  let v: z.infer<typeof Cells>;
+  try {
+    v = await ask(pages.length ? [...pictures.flatMap((p, i) => [{ type: 'text' as const, text: `Page ${pages[i]} of ${doc.name}:` }, p]), { type: 'text', text: `${text}\n\n${PICTURES_ASK}` }] : text);
+  } catch (err) {
+    if (signal.aborted || !pages.length || vision) throw err;
+    pages = []; // not known to see pictures, and it seems it does not
+    v = await ask(text);
+  }
   const cells: Record<string, CompareCell> = {};
   for (const [i, c] of cols.entries()) {
     const a = v.cells.find((x) => x.col === i + 1); // a number the model made up is left out
     const value = a?.value ?? '';
     const quote = value ? (a?.quote ?? '') : '';
     const [checked] = quote ? await verifyCites([doc], [{ source: doc.name, quote }]) : [{ source: doc.name, quote, verified: false, page: null }];
-    cells[c.id] = { ...checked, value };
+    const off = value && !checked.verified && a?.page && pages.includes(a.page) ? { page: a.page, picture: true } : null;
+    cells[c.id] = { ...checked, ...off, value };
   }
   return cells;
 }
@@ -489,7 +508,7 @@ export function compareMarkdown(c: Compare) {
         .map((col) => {
           const cell = r.cells[col.id];
           if (!cell?.value) return r.status === 'done' ? '—' : '';
-          return esc(cell.value) + (cell.verified ? ref(cell) : ' (not verified)');
+          return esc(cell.value) + (cell.verified ? ref(cell) : cell.picture ? ` (read from the picture of page ${cell.page}, not verified)` : ' (not verified)');
         })
         .join(' | ')} |`,
   );

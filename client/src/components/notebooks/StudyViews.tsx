@@ -56,14 +56,14 @@ import { numOf } from '@/components/ui-intelligent/parse.ts';
 // Flashcards and quizzes made by Studio. Every card and question carries the passage it came from; the server looked
 // that passage up in the source (verified, page). One that is not there is shown as such: check it before trusting it.
 
-export function Source({ c }: { c: Cited }) {
+export function Source({ c, picture }: { c: Cited; picture?: boolean }) {
   return (
     <div className={cn('rounded-md border px-2.5 py-1.5 text-xs', c.verified ? 'text-muted-foreground' : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400')}>
       <p className="flex items-center gap-1.5 font-medium">
         {!c.verified && <AlertTriangle className="size-3.5 shrink-0" />}
-        {c.verified ? `${c.source}${c.page ? `, page ${c.page}` : ''}` : `Not verified: this passage was not found in ${c.source}. Check it against the source.`}
+        {c.verified ? `${c.source}${c.page ? `, page ${c.page}` : ''}` : picture ? `Read from the table or figure on page ${c.page} of ${c.source}, not from its text: check it there.` : `Not verified: this passage was not found in ${c.source}. Check it against the source.`}
       </p>
-      <p className="mt-0.5 italic">“{c.quote}”</p>
+      {c.quote && <p className="mt-0.5 italic">“{c.quote}”</p>}
     </div>
   );
 }

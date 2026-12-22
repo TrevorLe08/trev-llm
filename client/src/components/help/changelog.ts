@@ -16,9 +16,118 @@ export interface ChangelogRelease {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = '1.9.3';
+export const APP_VERSION = '1.10.0-dev';
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    "version": "1.10.0-dev",
+    "date": "2026-12-22",
+    "summary": {
+      "vi": "Bản thử: `/first-test` viết test trước khi viết code, trình duyệt của agent chỉ mở bằng `/browser`, notebook đọc được trang dựng bằng JavaScript và số liệu trong bảng, hình của PDF.",
+      "en": "Development build: `/first-test` writes the tests before the code, the agent's browser opens only with `/browser`, and notebooks read pages built by JavaScript and figures in PDF tables and pictures."
+    },
+    "items": [
+      {
+        "tag": "new",
+        "title": {
+          "vi": "Nạp tool khi cần",
+          "en": "Tools loaded when needed"
+        },
+        "text": {
+          "vi": "các tool lớn của app chỉ gửi tên và một dòng, AI đọc tham số khi cần dùng nên tốn ít token hơn. Tắt ở **Settings → Tool permissions** nếu model nhỏ chạy trên máy bị rối.",
+          "en": "the app's large tools are sent as a name and one line, and the AI reads their arguments when it needs one, which takes fewer tokens. Turn it off in **Settings → Tool permissions** if a small local model gets confused."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Chat dài tốn ít context hơn",
+          "en": "Long chats take less context"
+        },
+        "text": {
+          "vi": "khi chat đầy nửa context, phần suy nghĩ rất dài của các lượt trước chỉ gửi lại đoạn cuối. Kết quả của tool hiện thành chữ ngay bên dưới, subagent trình duyệt không còn viết lời dẫn giữa chừng, và cache chỉ hiện 100% khi đúng là 100%.",
+          "en": "once a chat fills half the context, very long thinking from earlier replies is sent again only as its end. A tool's output shows as text right under it, browser subagents no longer write notes as they work, and the cache shows 100% only when it is."
+        }
+      },
+      {
+        "tag": "new",
+        "title": {
+          "vi": "`/first-test`: test trước, code sau",
+          "en": "`/first-test`: tests before code"
+        },
+        "text": {
+          "vi": "agent viết test, thấy test trượt đúng chỗ kiểm rồi mới viết code. Test đã chốt thì muốn sửa phải hỏi bạn, và agent phải cố ý làm hỏng code để chứng minh test bắt được lỗi.",
+          "en": "the agent writes the tests, sees them fail at their checks, and only then writes the code. Changing a locked test asks you, and the agent has to break the code on purpose to show the tests catch it."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Trình duyệt chỉ mở bằng `/browser`",
+          "en": "The browser opens only with `/browser`"
+        },
+        "text": {
+          "vi": "không có lệnh này thì agent kiểm bằng test, build và request, rồi nói phần nào chưa nhìn tận mắt.",
+          "en": "without it the agent checks with tests, builds and requests, and says what it has not looked at."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Model nằm ngay trong provider",
+          "en": "Models live inside their provider"
+        },
+        "text": {
+          "vi": "bấm một provider ở **Settings → Providers** là quản lý được hết model của nó: sao, giá, test, cài đặt, ẩn, thêm. Trang **Models** cũ chỉ còn các vai trò và đổi tên thành **Roles**.",
+          "en": "click a provider under **Settings → Providers** to manage all its models: star, price, test, settings, hide, add. The old **Models** page keeps only the roles and is now called **Roles**."
+        }
+      },
+      {
+        "tag": "new",
+        "title": {
+          "vi": "Số liệu từ bảng và hình trong PDF",
+          "en": "Figures from PDF tables and pictures"
+        },
+        "text": {
+          "vi": "**Compare table** gửi kèm tối đa 4 trang có bảng hoặc hình cho model xem được ảnh; số chỉ đọc được từ ảnh được đánh dấu để bạn đối chiếu.",
+          "en": "**Compare table** sends up to 4 pages with tables or figures as pictures to a model that sees them; a number read only from a picture is marked for you to check."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Nguồn web đọc được nhiều hơn",
+          "en": "More web sources can be read"
+        },
+        "text": {
+          "vi": "dùng phần chữ Tavily và Exa trả về khi trang chặn đọc, và mở ẩn trang dựng bằng JavaScript để lấy chữ.",
+          "en": "the text Tavily and Exa return is used when a page refuses to be read, and a page built by JavaScript is opened unseen to read it."
+        }
+      },
+      {
+        "tag": "new",
+        "title": {
+          "vi": "Hình của tài liệu trong slide",
+          "en": "Document pictures in slides"
+        },
+        "text": {
+          "vi": "slide lấy được hình từ chính nguồn của notebook.",
+          "en": "slides can use pictures from the notebook's own sources."
+        }
+      },
+      {
+        "tag": "new",
+        "title": {
+          "vi": "Chạy lệnh ít rủi ro không cần hỏi, giữ đăng nhập trình duyệt",
+          "en": "Low-risk commands without asking, kept browser sign-ins"
+        },
+        "text": {
+          "vi": "hai công tắc mới: ở **Settings → Tool permissions** (chế độ Auto edits; lệnh nguy hiểm được nhận ra ngay bằng luật có sẵn và luôn hỏi) và ở **Settings → Storage** (mặc định tắt).",
+          "en": "two new switches: in **Settings → Tool permissions** (Auto edits; dangerous commands are spotted at once by built-in rules and always ask) and in **Settings → Storage** (off by default)."
+        }
+      }
+    ]
+  },
   {
     "version": "1.9.3",
     "date": "2026-12-18",

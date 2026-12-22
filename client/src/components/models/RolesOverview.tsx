@@ -153,7 +153,7 @@ export default function RolesOverview({ onOpen }: { onOpen: (tab: PickerTab, opt
   };
 
   return (
-    <div className="grid gap-3.5 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
       {roles.map((r) => {
         const Icon = r.icon;
         const c = r.choice;

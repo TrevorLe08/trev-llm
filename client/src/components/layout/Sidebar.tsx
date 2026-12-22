@@ -38,7 +38,7 @@ import { UserAvatar } from '@/components/profile/Profile.tsx';
 
 // Grouped under one "Manage" menu; Chat stays a direct link.
 const MANAGE = [
-  ['/models', Boxes, 'Models'],
+  ['/models', Boxes, 'Roles'],
   ['/usage', Activity, 'Usage'],
   ['/tools', Wrench, 'Tools'],
   ['/settings', Settings, 'Settings'],

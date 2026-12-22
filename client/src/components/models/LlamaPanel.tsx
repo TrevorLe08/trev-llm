@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
-// Models page, llama.cpp selected: where llama-server and the GGUF files are, which GPU, how many models stay loaded,
+// llama.cpp's Models tab: where llama-server and the GGUF files are, which GPU, how many models stay loaded,
 // downloads from Hugging Face. The app starts/stops llama-server itself.
 export default function LlamaPanel({ onDefaults }: { onDefaults: () => void }) {
   const { data: st } = useQuery(llamaQuery);

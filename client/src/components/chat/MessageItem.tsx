@@ -111,7 +111,7 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
   const madeSomething = !!rounds?.some((r) => r.calls.some((c) => c.name === 'studio_create' || c.name === 'nb_studio' || c.name === 'create_file' || c.name === 'notebook_create_note'));
   const reasoning = live?.reasoning ?? m.reasoning;
   const model = live?.model ?? m.model;
-  const icon = useModels().models.find((x) => x.id === model)?.icon; // picked on the Models page (current provider's list)
+  const icon = useModels().models.find((x) => x.id === model)?.icon; // picked on the provider's Models tab (current provider's list)
   const effort = useReplyEffort(m, agent);
   const isUser = m.role === 'user';
   const idx = m.siblings.indexOf(m.id);

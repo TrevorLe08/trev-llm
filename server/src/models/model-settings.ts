@@ -1,6 +1,6 @@
 import { all, get, run } from '../core/db.ts';
 
-// System prompt + sampling params saved per model (edited on the Models page), plus one row of defaults for every
+// System prompt + sampling params saved per model (edited on the Models tab of the provider), plus one row of defaults for every
 // model ('*', '*'). A reply uses its model's own values over those defaults.
 export const ALL = '*';
 

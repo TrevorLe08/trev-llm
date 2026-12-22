@@ -234,7 +234,7 @@ export function CompareTable({ notebookId, o }: { notebookId: string; o: StudioO
               r.name,
               ...c.columns.flatMap((col) => {
                 const x = r.cells[col.id];
-                return [cellText(r.status, x?.value), x?.value ? `${x.quote}${x.page ? ` (page ${x.page})` : ''}${x.verified ? '' : ' [not found in the source]'}` : ''];
+                return [cellText(r.status, x?.value), x?.value ? `${x.quote}${x.page ? ` (page ${x.page})` : ''}${x.verified ? '' : x.picture ? ' [read from the picture of the page]' : ' [not found in the source]'}` : ''];
               }),
             ]),
           ]),
@@ -355,7 +355,7 @@ export function CompareTable({ notebookId, o }: { notebookId: string; o: StudioO
                           key={col.id}
                           tabIndex={0}
                           aria-expanded={isOpen}
-                          title={x.verified ? `${x.source}${x.page ? `, page ${x.page}` : ''}` : 'The passage was not found in the source: check it'}
+                          title={x.verified ? `${x.source}${x.page ? `, page ${x.page}` : ''}` : x.picture ? `Read from the picture of page ${x.page}: check it there` : 'The passage was not found in the source: check it'}
                           className={cn('cursor-pointer px-3 py-2 transition-colors outline-none hover:bg-accent/40 focus-visible:bg-accent/40', isOpen && 'bg-muted/40')}
                           onClick={() => toggle(r.sourceId, col.id)}
                           onKeyDown={(e) => onKey(e, r.sourceId, col.id)}
@@ -374,7 +374,7 @@ export function CompareTable({ notebookId, o }: { notebookId: string; o: StudioO
                     <tr className="bg-muted/40">
                       <td colSpan={c.columns.length + 1} className="px-3 pb-3">
                         <p className="mb-1 text-xs font-medium">{c.columns.find((col) => col.id === open!.col)?.name}</p>
-                        <Source c={shown} />
+                        <Source c={shown} picture={shown.picture} />
                       </td>
                     </tr>
                   )}

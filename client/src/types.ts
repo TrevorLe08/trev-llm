@@ -30,7 +30,7 @@ export interface Provider {
   icon: string; // picked by the user: "lobe:<logo>" or an emoji; '' = guessed from the name (lib/model-icons.ts)
 }
 
-// Notebook search by meaning (Models page, Embedding tab): the model in use and how far its vectors have got.
+// Notebook search by meaning (Roles page, Embedding): the model in use and how far its vectors have got.
 export interface EmbedStatus {
   choice: { providerId: string; model: string; custom?: { api: 'openai' | 'gemini'; baseUrl: string; apiKey: string; hasKey?: boolean } } | null; // custom: an endpoint typed on the tab (components/models/ModelPicker.tsx)
   passages: number; // of notebook sources read so far
@@ -54,7 +54,7 @@ export interface ModelInfo {
   loaded: { id: string; contextLength?: number }[];
   state?: string; // llama.cpp: unloaded | loading | loaded | sleeping | downloading | incomplete | failed
   starred?: boolean; // favourite: listed first, preferred by Auto
-  hidden?: boolean; // left out of the model pickers and Auto; still listed on the Models page
+  hidden?: boolean; // left out of the model pickers and Auto; still listed on the provider's Models tab
   icon?: string; // picked by the user: "lobe:<logo>" or an emoji; absent = guessed from the name (lib/model-icons.ts)
   error?: { at: number; status?: number; label: string; message: string }; // last error this model answered with
   reasoning?: Effort[]; // reasoning_effort values it takes; absent = no reasoning control
@@ -196,8 +196,10 @@ export interface ToolCall {
   shot?: string; // the upload id of the picture it showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height
   once?: boolean; // asked before a /plan task's plan was OK'd: its card has no Always allow (server PLAN_KEY)
-  risky?: boolean; // a command asked only because the decision model rated it risky (server models/decision.ts)
-  note?: string; // brief progress sentence emitted by a subagent before this tool call
+  risky?: boolean; // a command asked only because it may do damage (server agent/command-risk.ts)
+  firstTest?: 'early' | 'locked'; // asked because of /first-test (server agent/test-first.ts)
+  autoApproved?: boolean; // ran without asking: Auto edits and it is low risk
+  note?: string; // a sentence a browser subagent wrote before this call: only in older chats
   // id: the helper's, the same on its follow-ups (continues); usage: its own tokens and cost; window: its context size
   sub?: {
     id?: string;
@@ -417,6 +419,7 @@ export interface StudioRow extends Cited {
 // it rests on. value '' = the source does not say.
 export interface CompareCell extends Cited {
   value: string;
+  picture?: boolean; // read off the picture of `page`: a table or a chart whose words the text does not have
 }
 export interface CompareRow {
   sourceId: string;
@@ -680,7 +683,7 @@ export interface UsageFilter {
   model: string[];
 }
 
-// USD per million tokens, typed in on the Models page; cached: input read from the provider's cache
+// USD per million tokens, typed in on the provider's Models tab; cached: input read from the provider's cache
 export interface ModelPrice {
   providerId: string;
   model: string;

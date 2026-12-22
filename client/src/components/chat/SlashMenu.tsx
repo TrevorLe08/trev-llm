@@ -1,6 +1,6 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useNavigate } from 'react-router';
-import { BadgeCheck, Bug, FilePen, Footprints, Globe, GraduationCap, Lightbulb, ListChecks, Minimize2, Puzzle, ScanSearch } from 'lucide-react';
+import { BadgeCheck, Bug, FilePen, Footprints, Globe, FlaskConical, GraduationCap, Lightbulb, ListChecks, Minimize2, Puzzle, ScanSearch } from 'lucide-react';
 import type { Skill } from '@/types.ts';
 import { cn } from '@/lib/utils';
 
@@ -13,9 +13,10 @@ export const COMMANDS: { name: string; description: string; icon: typeof Minimiz
   { name: 'init', description: 'Write AGENTS.md for this folder: how to build, test and run it, for later runs', icon: FilePen, agent: true },
   { name: 'review', description: 'Review code changes and report problems (uncommitted by default; or a commit, branch or PR after it)', icon: ScanSearch, agent: true },
   { name: 'plan', description: 'Ask what is unclear, plan the steps and wait for your OK before changing anything (add the task after it)', icon: ListChecks, agent: true },
+  { name: 'first-test', description: 'Write the tests first from what you ask, see them fail, then code until they pass; changing a test after that asks you (add the task after it)', icon: FlaskConical, agent: true },
   { name: 'debug', description: 'Find a bug from what the program does: guesses, log lines, a run, a fix the logs prove (describe the bug after it)', icon: Bug, agent: true },
   { name: 'verify', description: 'Prove a change works by running it, edge cases too, and get PASS, FAIL or BLOCKED; nothing is fixed (add what to check after it)', icon: BadgeCheck, agent: true },
-  { name: 'browser', description: 'Do the task in the browser: open the page, use it and say what it saw (add the task after it)', icon: Globe, agent: true },
+  { name: 'browser', description: 'Do the task in the browser: open the page, use it and say what it saw (the agent opens no page without it)', icon: Globe, agent: true },
   { name: 'learn', description: 'Write what this chat taught (your corrections, what failed) into AGENTS.md for later runs', icon: Lightbulb, agent: true },
 ];
 export const commandIcon = (name: string) => COMMANDS.find((c) => c.name === name)?.icon ?? Minimize2;

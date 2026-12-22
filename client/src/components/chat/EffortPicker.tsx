@@ -144,7 +144,7 @@ export function EffortSlider({ agent }: { agent: boolean }) {
       </Slider.Root>
       {/* always two lines high, so the picker does not jump as the hint changes */}
       <p className="mt-2 min-h-[2lh] text-center text-[11px] leading-snug text-muted-foreground">
-        {auto ? 'The decision model (Models → Decision) picks it for each message; without one, Medium.'
+        {auto ? 'The decision model (Roles → Decision) picks it for each message; without one, Medium.'
         : level !== picked ? `${name} doesn't take ${EFFORT_LABEL[picked]}: it uses ${EFFORT_LABEL[level]}.`
         : isAuto ? 'Applied to the model Auto picks, capped to what it takes.'
         : level === 'ultra' ? `${isAuto ? 'Its' : EFFORT_LABEL[own.at(-1)!]} thinking, twice the limits, helpers for wide jobs, checks everything.`
@@ -194,7 +194,8 @@ export function EffortSlider({ agent }: { agent: boolean }) {
 
 // How hard the model thinks, beside Send in the chat box: "⚡ High", Ultracode in its gradient. It opens the slider.
 // Nothing for a model without reasoning control.
-export default function EffortPicker({ agent }: { agent: boolean }) {
+export default function EffortPicker({ agent, locked }: { agent: boolean; locked?: boolean }) {
+  const [open, setOpen] = useState(false);
   const gradId = useId();
   const e = useEffort(agent);
   const providerId = useStore((s) => s.providerId);
@@ -206,11 +207,12 @@ export default function EffortPicker({ agent }: { agent: boolean }) {
   const hasSeparatePlanner = agent && !!agentModels?.plan && (agentModels.plan.providerId !== providerId || agentModels.plan.model !== activeModel);
   const planNote = hasSeparatePlanner ? ` · Plan: ${agentModels.planEffort ? EFFORT_LABEL[agentModels.planEffort] : 'Same as execute'}` : '';
   return (
-    <Popover.Root>
+    <Popover.Root open={open && !locked} onOpenChange={setOpen}>
       <Popover.Trigger
-        title={`Thinking effort: ${e.auto ? 'Auto' : EFFORT_LABEL[e.level]}${planNote} — click to change`}
+        disabled={locked}
+        title={`Thinking effort: ${e.auto ? 'Auto' : EFFORT_LABEL[e.level]}${planNote} — ${locked ? 'locked while the AI is running' : 'click to change'}`}
         aria-label={`Thinking effort: ${e.auto ? 'Auto' : EFFORT_LABEL[e.level]}${planNote}`}
-        className="group relative flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-muted @[400px]:gap-1.5 @[400px]:px-2.5"
+        className="disabled:pointer-events-none disabled:opacity-50 group relative flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-muted @[400px]:gap-1.5 @[400px]:px-2.5"
       >
         {ultra && (
           <svg width="0" height="0" className="pointer-events-none absolute" aria-hidden>

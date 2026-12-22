@@ -12,7 +12,7 @@ test('a read shows as the file from its line, without the numbers in the text', 
   // a whole file needs no line above it
   assert.deepEqual(toolParts(call('ws_read', { path: 'a.ts' }, 'done', '1: x\n[lines 1-1 of 1]')), [{ lang: 'ts', text: 'x', start: 1 }]);
   // a result that is not numbered lines (an error) stays text
-  assert.deepEqual(toolParts(call('ws_read', { path: 'x.bin' }, 'error', 'Binary file')).at(-1), { lang: 'text', text: 'Binary file', failed: true });
+  assert.deepEqual(toolParts(call('ws_read', { path: 'x.bin' }, 'error', 'Binary file')).at(-1), { lang: 'text', text: 'Binary file', failed: true, plain: true });
 });
 
 test('an edit shows the lines it kept, removed and added, numbered once it ran', () => {
@@ -30,11 +30,12 @@ test('an edit shows the lines it kept, removed and added, numbered once it ran',
 test('a command shows as the command and its output, a written file as its content, anything else as JSON', () => {
   const run = toolParts(call('run_command', { command: 'npm test' }, 'done', 'exit code: 0'));
   assert.deepEqual([run[0].text, run[1].text], ['npm test', 'exit code: 0']);
+  assert.deepEqual([run[0].gutter, run[1].plain], [['$'], true]);
   assert.match(run[0].lang, /^(powershell|bash)$/);
   assert.deepEqual(toolParts(call('ws_write', { path: 'n.md', content: '# Hi\n' }, 'done', 'Created n.md'))[0], { lang: 'md', text: '# Hi', start: 1 });
   assert.deepEqual(toolParts(call('mcp__x__y', { q: 1 }, 'done', 'ok')), [
     { lang: 'json', text: '{\n  "q": 1\n}' },
-    { lang: 'text', text: 'ok', failed: false },
+    { lang: 'text', text: 'ok', failed: false, plain: true },
   ]);
 });
 

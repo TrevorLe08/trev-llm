@@ -36,12 +36,17 @@ type Tab = { id: number; url: string; title: string; label?: string }; // label:
 // native: the desktop app's own webview, laid over the page's place (lib/native-browser.ts), not pictures
 // frame: the window's size picked to try the page at (the Viewport menu, or the agent's browser_open with a size); none: the view's
 type Frame = { width: number; height: number } | null;
-type PageState = { open: false; frame?: Frame } | { open: true; n: number; url: string; title: string; tab?: number; tabs: Tab[]; refused?: string; pointer?: [number, number]; size: [number, number]; native?: boolean; frame?: Frame };
+type PageState =
+  | { open: false; frame?: Frame }
+  | { open: true; n: number; url: string; title: string; tab?: number; tabs: Tab[]; refused?: string; pointer?: [number, number]; size: [number, number]; native?: boolean; profile?: 'native' | 'kept' | 'temp'; locked?: boolean; frame?: Frame };
 type Input =
   | { kind: 'open'; url: string }
   | { kind: 'back' | 'forward' | 'reload' }
   | { kind: 'mouse'; type: 'down' | 'up' | 'move'; x: number; y: number; button?: string; count?: number }
-  | { kind: 'wheel'; x: number; y: number; dx: number; dy: number }
+  | { kind: 'look'; dx: number; dy: number }
+  | { kind: 'lockbutton'; type: 'down' | 'up'; button?: string }
+  | { kind: 'unlock' }
+  | { kind: 'wheel'; x: number; y: number; dx: number; dy: number; locked?: boolean }
   | { kind: 'key'; type: 'down' | 'up'; key: string }
   | { kind: 'text'; text: string }
   | { kind: 'size'; width: number; height: number; scale: number }
@@ -66,12 +71,19 @@ type Device = (typeof DEVICES)[number]['id'];
 let queue = Promise.resolve();
 let sending = 0;
 let held: { conversationId: string; i: Input } | null = null;
-const merges = (i: Input) => (i.kind === 'mouse' && i.type === 'move') || i.kind === 'wheel';
+let lockListener: ((conversationId: string) => void) | null = null;
+const merges = (i: Input) => (i.kind === 'mouse' && i.type === 'move') || i.kind === 'wheel' || i.kind === 'look';
 function sendInput(conversationId: string, i: Input) {
   if (merges(i) && sending) {
     const h = held?.conversationId === conversationId && held.i.kind === i.kind ? held.i : null;
     if (held && !h) post(held.conversationId, held.i); // another kind waiting: it goes first
-    held = { conversationId, i: h?.kind === 'wheel' && i.kind === 'wheel' ? { ...i, dx: h.dx + i.dx, dy: h.dy + i.dy } : i };
+    const merged =
+      h?.kind === 'wheel' && i.kind === 'wheel'
+        ? { ...i, dx: h.dx + i.dx, dy: h.dy + i.dy, locked: i.locked ?? h.locked }
+        : h?.kind === 'look' && i.kind === 'look'
+          ? { kind: 'look' as const, dx: h.dx + i.dx, dy: h.dy + i.dy }
+          : i;
+    held = { conversationId, i: merged };
     return queue;
   }
   if (held) post(held.conversationId, held.i);
@@ -81,12 +93,15 @@ function post(conversationId: string, i: Input) {
   if (held?.i === i) held = null;
   sending++;
   queue = queue
-    .then(async () => void (await api(`/conversations/${conversationId}/browser/input`, 'POST', i)))
+    .then(async () => {
+      const r = await api<{ locked?: boolean }>(`/conversations/${conversationId}/browser/input`, 'POST', i);
+      if (r?.locked) lockListener?.(conversationId);
+    })
     .catch((e: Error) => void toast.error(e.message))
     .finally(() => {
       sending--;
       if (!sending && held) post(held.conversationId, held.i);
-      if (!['mouse', 'key', 'size', 'wheel', 'thinking'].includes(i.kind)) void queryClient.invalidateQueries({ queryKey: pageKey(conversationId) });
+      if (!['mouse', 'look', 'lockbutton', 'key', 'size', 'wheel', 'thinking'].includes(i.kind)) void queryClient.invalidateQueries({ queryKey: pageKey(conversationId) });
     });
   return queue;
 }
@@ -230,6 +245,42 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
   }, [conversationId, live?.n]);
 
   const img = useRef<HTMLImageElement>(null);
+  const [clientLocked, setClientLocked] = useState(false);
+  const [showEscHint, setShowEscHint] = useState(false);
+  const wasLockedRef = useRef(false);
+  const pageLocked = !!live?.locked;
+  useEffect(() => {
+    const onChange = () => {
+      const on = !!img.current && document.pointerLockElement === img.current;
+      setClientLocked(on);
+      if (on && !wasLockedRef.current) setShowEscHint(true);
+      // whatever pageLocked says: it is asked for only now and then, so a quick Esc came before it and left the page locked
+      if (!on && wasLockedRef.current) send({ kind: 'unlock' });
+      wasLockedRef.current = on;
+    };
+    document.addEventListener('pointerlockchange', onChange);
+    return () => document.removeEventListener('pointerlockchange', onChange);
+  }, [conversationId]);
+  useEffect(() => {
+    if (!showEscHint) return;
+    const t = setTimeout(() => setShowEscHint(false), 2000);
+    return () => clearTimeout(t);
+  }, [showEscHint]);
+  useEffect(() => {
+    lockListener = (id) => {
+      if (id === conversationId && img.current && document.pointerLockElement !== img.current) {
+        void Promise.resolve(img.current.requestPointerLock()).catch(() => undefined);
+      }
+    };
+    return () => {
+      if (lockListener) lockListener = null;
+    };
+  }, [conversationId]);
+  useEffect(() => {
+    if ((!pageLocked || !mine) && img.current && document.pointerLockElement === img.current) {
+      document.exitPointerLock();
+    }
+  }, [pageLocked, mine]);
   const at = (e: { clientX: number; clientY: number }) => {
     // the picture inside the box (object-contain), which has bands beside it until the window has the view's size
     const el = img.current!;
@@ -344,6 +395,14 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
                 <SquareTerminal /> Show dev server logs
               </DropdownMenuItem>
               <DropdownMenuSeparator />
+              {live && live.profile && live.profile !== 'native' && (
+                <DropdownMenuItem
+                  disabled
+                  title={live.profile === 'temp' ? 'Sign-ins are lost when this browser closes. Settings → Storage can keep them.' : undefined}
+                >
+                  <Globe /> {live.profile === 'kept' ? 'Saved sign-ins (kept profile)' : 'Temporary profile'}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem variant="destructive" disabled={!pageUrl || busy} onSelect={() => void sendInput(conversationId, { kind: 'clear' }).then(() => toast(`Cleared the cookies and stored data of ${new URL(pageUrl).host}`))}>
                 <Eraser /> Clear browsing data
               </DropdownMenuItem>
@@ -426,15 +485,30 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
             onPointerDown={(e) => {
               e.preventDefault(); // no picture drag, no text selected around it
               e.currentTarget.focus();
-              e.currentTarget.setPointerCapture(e.pointerId);
+              if (clientLocked) {
+                send({ kind: 'lockbutton', type: 'down', button: BUTTONS[e.button] ?? 'left' });
+                return;
+              }
+              // one or the other: capturing the pointer while it is being locked throws, and the press was never sent
+              if (pageLocked) void Promise.resolve(e.currentTarget.requestPointerLock()).catch(() => undefined);
+              else e.currentTarget.setPointerCapture(e.pointerId);
               const l = last.current;
               const count = performance.now() - l.t < 500 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 6 ? Math.min(3, l.count + 1) : 1;
               last.current = { t: performance.now(), x: e.clientX, y: e.clientY, count };
               send({ kind: 'mouse', type: 'down', ...at(e), button: BUTTONS[e.button] ?? 'left', count });
             }}
-            onPointerUp={(e) => send({ kind: 'mouse', type: 'up', ...at(e), button: BUTTONS[e.button] ?? 'left', count: last.current.count })}
-            onPointerMove={(e) => send({ kind: 'mouse', type: 'move', ...at(e) })}
-            onWheel={(e) => send({ kind: 'wheel', ...at(e), dx: e.deltaX, dy: e.deltaY })}
+            onPointerUp={(e) => {
+              if (clientLocked) send({ kind: 'lockbutton', type: 'up', button: BUTTONS[e.button] ?? 'left' });
+              else send({ kind: 'mouse', type: 'up', ...at(e), button: BUTTONS[e.button] ?? 'left', count: last.current.count });
+            }}
+            onPointerMove={(e) => {
+              if (clientLocked) send({ kind: 'look', dx: e.movementX, dy: e.movementY });
+              else send({ kind: 'mouse', type: 'move', ...at(e) });
+            }}
+            onWheel={(e) => {
+              if (clientLocked) send({ kind: 'wheel', x: 0.5, y: 0.5, dx: e.deltaX, dy: e.deltaY, locked: true });
+              else send({ kind: 'wheel', ...at(e), dx: e.deltaX, dy: e.deltaY });
+            }}
             onContextMenu={(e) => e.preventDefault()}
             onKeyDown={(e) => {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') return; // the paste event brings the text
@@ -471,6 +545,20 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
         {/* what it does now, or thinks: at the top, wrapped, never cut by the edge */}
         {/* the desktop webview gets "Thinking" and Stop drawn on the page itself (server agent/browser.ts): no bar above it */}
         {/* "Thinking" at the top only with no page to draw it on (a new tab); a page has it by the pointer */}
+        {mine && pageLocked && !clientLocked && overlay && (
+          <div className="pointer-events-none absolute inset-x-4 top-3 z-10 flex justify-center">
+            <span className="max-w-96 rounded-md bg-popover/95 px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-lg ring-1 ring-foreground/10">
+              Click the page to control the game · Esc releases the mouse
+            </span>
+          </div>
+        )}
+        {mine && clientLocked && showEscHint && overlay && (
+          <div className="pointer-events-none absolute inset-x-4 top-3 z-10 flex justify-center">
+            <span className="rounded-md bg-popover/90 px-2.5 py-1 text-xs font-medium text-popover-foreground shadow-lg ring-1 ring-foreground/10">
+              Esc releases the mouse
+            </span>
+          </div>
+        )}
         {(working || (thinking && blank(live?.url))) && overlay && (
           <div className="pointer-events-none absolute inset-x-4 top-3 z-10 flex justify-center">
             {thinking ? <Thinking /> : <Pill>{step && label(step)}</Pill>}

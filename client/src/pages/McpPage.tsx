@@ -75,7 +75,7 @@ function Section({ icon, title, hint, open = true, onToggle, children }: { icon:
   );
 }
 
-const LIST = 'grid gap-x-4 gap-y-0.5 sm:grid-cols-2';
+const LIST = 'grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2';
 
 // Tools → MCP: the servers of the catalog by group (lib/mcp-presets.ts), each a row that adds it (its keys only) or,
 // once added, opens it (tools, on/off, edit, delete); servers added by hand under Custom. The search box filters the

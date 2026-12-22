@@ -10,7 +10,7 @@ import { assertMayUse } from './privacy.ts';
 import { checkPaidRequest } from './paid-guard.ts';
 import { fn } from './projects.ts';
 
-// Making videos: the model picked on the Models page's Video tab makes a short clip when a chat, a Trev or an agent
+// Making videos: the model picked on the Roles page's Video view makes a short clip when a chat, a Trev or an agent
 // run asks video_create for one. Google's Gemini Omni through its Interactions API (one request, the clip in the
 // answer); everything else through the xAI-style API 9Router and xAI speak (POST /videos/generations, then poll
 // GET /videos/{request_id} until it is done, then download video.url). OpenAI's Sora API was shut down in 2026.

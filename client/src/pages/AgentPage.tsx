@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { AlertTriangle, AppWindow, BookOpen, CalendarCheck, CalendarDays, Check, FolderOpen, Gauge, GitBranch, GraduationCap, Layers, ListChecks, MessageSquareText, Pencil, Plus, Settings2, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, AppWindow, BookOpen, CalendarCheck, CalendarDays, Check, FolderOpen, GraduationCap, Layers, Pencil, Plus, Settings2, type LucideIcon } from 'lucide-react';
 import { agentProjectsQuery, projectsQuery } from '@/api/queries.ts';
 import { api } from '@/api/client.ts';
 import { agentModelsQuery } from '@/components/models/AgentModelsPanel.tsx';
@@ -12,11 +12,11 @@ import { compose } from '@/components/ui-intelligent/compose.ts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SettingGroup, SettingRow } from '@/components/layout/SettingGroup.tsx';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Panel } from '@/pages/ProjectPage.tsx';
 import RisingText from '@/components/layout/RisingText.tsx';
 import { EmojiImg } from '@/components/layout/EmojiPicker.tsx';
 import { EFFORT_LABEL, type AgentOptions, type AgentProject } from '@/types.ts';
@@ -273,141 +273,137 @@ export default function AgentPage() {
         }
       />
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <DialogContent className="gap-4 sm:max-w-lg">
+        {/* focus on the dialog, not in the first number box */}
+        <DialogContent className="gap-5 sm:max-w-lg" onOpenAutoFocus={(e) => (e.preventDefault(), (e.currentTarget as HTMLElement).focus())}>
           <DialogHeader>
             <DialogTitle>Run settings</DialogTitle>
             <DialogDescription>For the next runs from this page. Approval is on the chat box.</DialogDescription>
           </DialogHeader>
-          <Panel icon={<ListChecks />} title="Models" action={null}>
-            <p className="text-xs text-muted-foreground">It starts changing files as soon as it knows how. To see and OK a plan first, start the message with /plan.</p>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
-              <div className="space-y-0.5">
-                <div>
-                  Plan:{' '}
-                  <span className="font-medium text-foreground">
-                    {agentModels?.plan?.model ?? 'Same as chat model'}
-                    {agentModels?.plan && agentModels.planEffort ? ` (${EFFORT_LABEL[agentModels.planEffort]} effort)` : ''}
-                  </span>
-                </div>
-                <div>
-                  Subagents: <span className="font-medium text-foreground">{agentModels?.sub?.model ?? 'Flexible (same model by default)'}</span>
-                </div>
-                <div>
-                  Browser: <span className="font-medium text-foreground">{agentModels?.browser?.model ?? 'Auto (vision / chat model)'}</span>
-                </div>
+
+          <SettingGroup title="Models" action={<Link to="/models?tab=agent" className="text-xs text-primary underline-offset-4 hover:underline">Change</Link>}>
+            {(
+              [
+                ['Plan', agentModels?.plan ? `${agentModels.plan.model}${agentModels.planEffort ? ` (${EFFORT_LABEL[agentModels.planEffort]} effort)` : ''}` : 'Same as chat'],
+                ['Subagents', agentModels?.sub?.model ?? 'Same as chat'],
+                ['Browser', agentModels?.browser?.model ?? 'Auto'],
+              ] as const
+            ).map(([label, model]) => (
+              <div key={label} className="flex items-center justify-between gap-4 px-3.5 py-2.5 text-sm">
+                <span className="text-muted-foreground">{label}</span>
+                <span className="min-w-0 truncate font-medium" title={model}>
+                  {model}
+                </span>
               </div>
-              <Button variant="outline" size="sm" className="h-7 text-xs" asChild>
-                <Link to="/models?tab=agent">Configure in Models</Link>
-              </Button>
-            </div>
-          </Panel>
-          <hr className="border-border" />
-          <Panel
-            icon={<GitBranch />}
-            title="Worktree"
-            action={<Switch checked={worktree} disabled={!repos.length} onCheckedChange={(v) => pick({ worktree: v })} aria-label="Work in a git worktree on a branch of its own" />}
-          >
-            <p className="text-xs text-muted-foreground">
-              {!repos.length
-                ? 'For a project folder in a git repository with a commit: the run then works on a branch of its own, and your checkout stays as it is.'
-                : worktree
-                  ? 'Each run works in its own git worktree on a new branch named after the task; your checkout stays as it is. Commit, push and open a pull request from the Git tab. Files git ignores are copied only when .worktreeinclude names them (such as .env).'
-                  : 'Off: it works in your folders as they are.'}
-            </p>
-            {worktree && (
-              <div className="mt-3 grid gap-2">
-                {repos.map((r) => (
-                  <label key={r.dir} className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                    <span className="min-w-0 truncate" title={r.dir}>
-                      {repos.length > 1 ? `${r.dir.split(/[\\/]/).filter(Boolean).at(-1)}: from` : 'Start from'}
-                    </span>
-                    <Select value={setup.worktreeBases?.[r.dir] && (r.branches.includes(setup.worktreeBases[r.dir]) || setup.worktreeBases[r.dir] === r.remote) ? setup.worktreeBases[r.dir] : r.branch} onValueChange={(v) => pick({ worktreeBases: { ...setup.worktreeBases, [r.dir]: v } })}>
-                      <SelectTrigger className="h-8 w-48 font-mono text-xs" aria-label={`Branch the worktree of ${r.dir} starts from`}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {r.remote && (
-                          <SelectItem value={r.remote} className="font-mono text-xs">
-                            {r.remote} (fetched first)
-                          </SelectItem>
-                        )}
-                        {(r.branches.includes(r.branch) ? r.branches : [r.branch, ...r.branches]).map((b) => (
-                          <SelectItem key={b} value={b} className="font-mono text-xs">
-                            {b}
-                            {b === r.branch ? ' (checked out)' : ''}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </label>
-                ))}
-                <label className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                  Branch names start with
+            ))}
+          </SettingGroup>
+
+          <SettingGroup title="How it works">
+            <SettingRow
+              title="Worktree"
+              help={
+                !repos.length
+                  ? 'Needs a project folder in a git repository with a commit.'
+                  : worktree
+                    ? 'Each run works on a new branch of its own; your checkout stays as it is. Commit and open a pull request from the Git tab. Ignored files are copied only when .worktreeinclude names them.'
+                    : 'Off: it works in your folders as they are.'
+              }
+              below={
+                worktree && (
+                  <div className="mt-3 grid gap-2">
+                    {repos.map((r) => (
+                      <label key={r.dir} className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                        <span className="min-w-0 truncate" title={r.dir}>
+                          {repos.length > 1 ? `${r.dir.split(/[\\/]/).filter(Boolean).at(-1)}: from` : 'Start from'}
+                        </span>
+                        <Select value={setup.worktreeBases?.[r.dir] && (r.branches.includes(setup.worktreeBases[r.dir]) || setup.worktreeBases[r.dir] === r.remote) ? setup.worktreeBases[r.dir] : r.branch} onValueChange={(v) => pick({ worktreeBases: { ...setup.worktreeBases, [r.dir]: v } })}>
+                          <SelectTrigger className="h-8 w-48 font-mono text-xs" aria-label={`Branch the worktree of ${r.dir} starts from`}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {r.remote && (
+                              <SelectItem value={r.remote} className="font-mono text-xs">
+                                {r.remote} (fetched first)
+                              </SelectItem>
+                            )}
+                            {(r.branches.includes(r.branch) ? r.branches : [r.branch, ...r.branches]).map((b) => (
+                              <SelectItem key={b} value={b} className="font-mono text-xs">
+                                {b}
+                                {b === r.branch ? ' (checked out)' : ''}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </label>
+                    ))}
+                    <label className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                      Branch names start with
+                      <Input
+                        className="h-8 w-48 font-mono text-xs"
+                        defaultValue={setup.worktreePrefix ?? 'trev/'}
+                        maxLength={30}
+                        placeholder="trev/"
+                        aria-label="Branch name prefix"
+                        onBlur={(e) => pick({ worktreePrefix: e.target.value.trim() })}
+                      />
+                    </label>
+                  </div>
+                )
+              }
+            >
+              <Switch checked={worktree} disabled={!repos.length} onCheckedChange={(v) => pick({ worktree: v })} aria-label="Work in a git worktree on a branch of its own" />
+            </SettingRow>
+            <SettingRow title="Progress notes" help="Says in one line what it is about to do. Not with models on this computer.">
+              <Switch checked={setup.notes !== false} onCheckedChange={(v) => pick({ notes: v })} aria-label="Say in one line what it does before each group of steps" />
+            </SettingRow>
+          </SettingGroup>
+
+          <SettingGroup title="Limits">
+            <div className="p-3.5">
+              <div className="grid grid-cols-3 gap-2">
+                <label className="grid gap-1 text-xs text-muted-foreground">
+                  Steps
+                  <Input className={limit} type="number" min={0} max={100} defaultValue={setup.maxSteps || ''} placeholder={paidDefaultSteps ? `${paidDefaultSteps} (Paid default)` : 'none'} onBlur={(e) => pick({ maxSteps: kept(e, num(e.target.value, 1, 100)) })} />
+                </label>
+                <label className="grid gap-1 text-xs text-muted-foreground">
+                  Tokens
+                  <Input className={limit} type="number" min={0} step={10_000} defaultValue={setup.maxTokens || ''} placeholder={paidDefaultTokens ? `${paidDefaultTokens.toLocaleString()} (Paid default)` : 'none'} onBlur={(e) => pick({ maxTokens: kept(e, num(e.target.value, 10_000, 10_000_000)) })} />
+                </label>
+                <label className="grid gap-1 text-xs text-muted-foreground">
+                  Money, $
                   <Input
-                    className="h-8 w-48 font-mono text-xs"
-                    defaultValue={setup.worktreePrefix ?? 'trev/'}
-                    maxLength={30}
-                    placeholder="trev/"
-                    aria-label="Branch name prefix"
-                    onBlur={(e) => pick({ worktreePrefix: e.target.value.trim() })}
+                    className={limit}
+                    type="number"
+                    min={0.01}
+                    step={0.1}
+                    defaultValue={setup.maxUsd ?? ''}
+                    placeholder="none"
+                    onBlur={(e) => {
+                      const v = Number(e.target.value);
+                      pick({ maxUsd: kept(e, v > 0 ? Math.min(v, 1000) : undefined) });
+                    }}
                   />
                 </label>
               </div>
-            )}
-          </Panel>
-          <hr className="border-border" />
-          <Panel icon={<Gauge />} title="Limits" action={null}>
-            <div className="grid grid-cols-3 gap-2">
-              <label className="grid gap-1 text-xs text-muted-foreground">
-                Steps
-                <Input className={limit} type="number" min={0} max={100} defaultValue={setup.maxSteps || ''} placeholder={paidDefaultSteps ? `${paidDefaultSteps} (Paid default)` : 'none'} onBlur={(e) => pick({ maxSteps: kept(e, num(e.target.value, 1, 100)) })} />
-              </label>
-              <label className="grid gap-1 text-xs text-muted-foreground">
-                Tokens
-                <Input className={limit} type="number" min={0} step={10_000} defaultValue={setup.maxTokens || ''} placeholder={paidDefaultTokens ? `${paidDefaultTokens.toLocaleString()} (Paid default)` : 'none'} onBlur={(e) => pick({ maxTokens: kept(e, num(e.target.value, 10_000, 10_000_000)) })} />
-              </label>
-              <label className="grid gap-1 text-xs text-muted-foreground">
-                Money, $
-                <Input
-                  className={limit}
-                  type="number"
-                  min={0.01}
-                  step={0.1}
-                  defaultValue={setup.maxUsd ?? ''}
-                  placeholder="none"
-                  onBlur={(e) => {
-                    const v = Number(e.target.value);
-                    pick({ maxUsd: kept(e, v > 0 ? Math.min(v, 1000) : undefined) });
-                  }}
-                />
-              </label>
-            </div>
-            {provider?.category === 'paid' && (
-              <div className="mt-3 space-y-2 rounded-lg border border-border bg-background/60 p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-medium">No limits (override Paid defaults)</div>
-                    <div className="text-[11px] text-muted-foreground">Run without Paid default step or token caps.</div>
+              {provider?.category === 'paid' && (
+                <div className="mt-3 space-y-2 rounded-lg border border-border bg-background/60 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-medium">No limits (override Paid defaults)</div>
+                      <div className="text-[11px] text-muted-foreground">Run without Paid default step or token caps.</div>
+                    </div>
+                    <Switch checked={!!setup.unlimited} onCheckedChange={(v) => pick({ unlimited: v })} aria-label="No limits (override Paid defaults)" />
                   </div>
-                  <Switch checked={!!setup.unlimited} onCheckedChange={(v) => pick({ unlimited: v })} aria-label="No limits (override Paid defaults)" />
+                  {setup.unlimited && (
+                    <p className="flex items-center gap-1.5 rounded-md border border-destructive/30 bg-destructive/15 px-2 py-1 text-[11px] font-medium text-destructive">
+                      <AlertTriangle className="size-3.5 shrink-0" />
+                      Unlimited on Paid API: Agent step &amp; token safety caps are disabled for this run.
+                    </p>
+                  )}
                 </div>
-                {setup.unlimited && (
-                  <p className="flex items-center gap-1.5 rounded-md border border-destructive/30 bg-destructive/15 px-2 py-1 text-[11px] font-medium text-destructive">
-                    <AlertTriangle className="size-3.5 shrink-0" />
-                    Unlimited on Paid API: Agent step &amp; token safety caps are disabled for this run.
-                  </p>
-                )}
-              </div>
-            )}
-            <p className="mt-2 text-xs text-muted-foreground">Empty or 0: no limit (or Paid default when on a Paid API key). Steps up to 100; tokens not counting cache. At a limit it stops and sums up what it did.</p>
-          </Panel>
-          <hr className="border-border" />
-          <Panel icon={<MessageSquareText />} title="Progress notes" action={<Switch checked={setup.notes !== false} onCheckedChange={(v) => pick({ notes: v })} aria-label="Say in one line what it does before each group of steps" />}>
-            <p className="text-xs text-muted-foreground">
-              {setup.notes !== false ? 'Before each group of steps it says in one line what it is about to do, so you can follow the run.' : 'Off: it works without saying what it is doing; open the steps to follow it.'} Never with a model on this computer (Ollama,
-              llama.cpp): a small model told it may write then forgets to call its tools.
-            </p>
-          </Panel>
+              )}
+              <p className="mt-2.5 text-xs text-muted-foreground">Empty: no limit{provider?.category === 'paid' ? ' beyond the Paid defaults' : ''}. Cached tokens are not counted. At a limit it stops and sums up what it did.</p>
+            </div>
+          </SettingGroup>
         </DialogContent>
       </Dialog>
       <AgentProjectDialog

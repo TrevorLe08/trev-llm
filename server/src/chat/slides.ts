@@ -87,7 +87,7 @@ type El =
   | { k: 'line'; a: [number, number]; b: [number, number]; color: string; w: number; arrow?: boolean; dash?: boolean } // w: pt; arrow: at b
   | { k: 'text'; t: Text }
   | { k: 'icon'; box: Box; name: string; color: string }
-  | { k: 'image'; box: Box; data: Buffer } // fills the box, cut to its shape
+  | { k: 'image'; box: Box; data: Buffer; whole?: boolean } // fills the box, cut to its shape; whole: all of it shown, on white
   | { k: 'table'; box: Box; cells: Text[][]; colW: number[]; rowH: number[]; fills: string[]; line: string }; // fills: each row's
 export interface SlideLayout {
   bg: string;
@@ -631,8 +631,11 @@ function venn(th: Theme, cols: { heading: string; items: string[] }[]): El[] {
   ];
 }
 
+// A source's own figure (studio.ts illustrate), not a drawn picture: shown whole, as a cut edge loses its labels.
+const isFigure = (scene?: string) => /^\s*(source|page):/i.test(scene ?? '');
+
 // a picture over each item; a box of the soft colour where one was not drawn
-function pictures(th: Theme, items: Item[], keys: boolean[], pic: (k: number) => Buffer | null): El[] {
+function pictures(th: Theme, items: Item[], keys: boolean[], pic: (k: number) => Buffer | null, whole: (k: number) => boolean): El[] {
   const cols = across(items.length, 0.35);
   return items.flatMap((x, i) => {
     const b = cols[i];
@@ -640,7 +643,7 @@ function pictures(th: Theme, items: Item[], keys: boolean[], pic: (k: number) =>
     const box = { x: b.x, y: BODY.y + 0.2, w: b.w, h: ph };
     const p = pic(i);
     return [
-      p ? { k: 'image' as const, box, data: p } : rect(box, th.soft, 'rect', { round: true }),
+      p ? { k: 'image' as const, box, data: p, whole: whole(i) } : rect(box, th.soft, 'rect', { round: true }),
       ...(keys[i] ? [rect({ x: box.x, y: box.y + ph + 0.04, w: box.w, h: 0.06 }, th.accent)] : []),
       ...itemEls(th, x, { x: b.x, y: box.y + ph + 0.18, w: b.w, h: BODY.y + BODY.h - box.y - ph - 0.18 }, 22),
     ];
@@ -698,8 +701,15 @@ export function layoutDeck(deck: Deck, picture: Pictures = () => null): SlideLay
       // shortcut: the callout boxes go in the .pptx's notes, not on its slide; draw them if people miss them in PowerPoint
       const notes = [s.notes, ...(s.callouts ?? []).map((c) => `${c.k[0].toUpperCase()}${c.k.slice(1)}: ${c.text}`)].filter(Boolean).join('\n');
       const pic = s.picture ? picture(i, 0) : null;
+      const whole = isFigure(s.image);
       const dark = (els: El[]): SlideLayout => ({ bg: th.deep, notes, els });
       const page = (els: El[]): SlideLayout => ({ bg: th.bg, notes, els });
+      if (s.layout === 'picture' && pic && whole)
+        return dark([
+          { k: 'image', box: { x: 0, y: 0, w: SLIDE_W, h: 5.1 }, data: pic, whole },
+          T(text([s.title.toUpperCase()], { x: 0.8, y: 5.3, w: 11.7, h: 0.4 }, 14, 12, { color: th.onDeep, bold: true })),
+          T(text([s.bullets[0] ?? ''], { x: 0.8, y: 5.7, w: 11.7, h: 1.5 }, 32, 20, { color: th.onDeep, bold: true })),
+        ]);
       if (s.layout === 'picture' && pic)
         return dark([
           { k: 'image', box: { x: 0, y: 0, w: SLIDE_W, h: SLIDE_H }, data: pic },
@@ -709,7 +719,7 @@ export function layoutDeck(deck: Deck, picture: Pictures = () => null): SlideLay
         ]);
       if (!b && !s.bullets.length && /\?\s*$/.test(s.title))
         return dark([
-          ...(pic ? [{ k: 'image' as const, box: { x: flip ? 0.8 : 7.6, y: 1.9, w: 4.9, h: 3.7 }, data: pic }] : []),
+          ...(pic ? [{ k: 'image' as const, box: { x: flip ? 0.8 : 7.6, y: 1.9, w: 4.9, h: 3.7 }, data: pic, whole }] : []),
           T(text([s.title], pic ? { x: flip ? 6.1 : 0.8, y: 1.2, w: 6.3, h: 5 } : { x: 1.2, y: 1.2, w: 10.9, h: 5 }, 48, 28, { color: th.onDeep, bold: true, align: pic ? 'left' : 'center', middle: true })),
         ]);
       if (!b && !s.bullets.length) {
@@ -735,7 +745,7 @@ export function layoutDeck(deck: Deck, picture: Pictures = () => null): SlideLay
         const half = { x: flip ? SLIDE_W * 0.53 : 0, y: 0, w: SLIDE_W * 0.47, h: SLIDE_H };
         const tx = flip ? 0.8 : half.w + 0.7;
         return page([
-          { k: 'image', box: half, data: pic },
+          { k: 'image', box: half, data: pic, whole },
           T(text([s.title.toUpperCase()], { x: tx, y: 2, w: SLIDE_W * 0.53 - 1.5, h: 0.4 }, 14, 11, { color: th.accent, bold: true })),
           T(text([s.bullets[0]], { x: tx, y: 2.5, w: SLIDE_W * 0.53 - 1.5, h: 3.2 }, 40, 22, { color: th.ink, bold: true })),
         ]);
@@ -743,7 +753,7 @@ export function layoutDeck(deck: Deck, picture: Pictures = () => null): SlideLay
       const it = b?.k === 'items' ? b.items : [];
       const short = s.bullets.length >= 2 && s.bullets.length <= 4 && s.bullets.every((x) => x.length <= 110);
       const content: El[] =
-        s.layout === 'pictures' ? pictures(th, it, keys, (k) => (k ? (s.more?.[k - 1] ? picture(i, k) : null) : pic))
+        s.layout === 'pictures' ? pictures(th, it, keys, (k) => (k ? (s.more?.[k - 1] ? picture(i, k) : null) : pic), (k) => isFigure(k ? s.images?.[k - 1] : s.image))
         : s.layout === 'agenda' ? cards(th, it, keys, { numbered: true })
         : s.layout === 'icons' ? cards(th, it, keys, { cols: it.length === 4 ? 2 : Math.min(3, it.length) })
         : s.layout === 'timeline' ? timeline(th, it, keys)
@@ -774,7 +784,7 @@ export function layoutDeck(deck: Deck, picture: Pictures = () => null): SlideLay
       // a picture beside what leaves room for it (the HTML slides put it beside any list; here not beside the layouts)
       const side = pic && !s.layout && (!b || ['steps', 'quote', 'stats'].includes(b.k));
       if (!side) return page([...frame(th, s, i + 2, deck.title), ...content]);
-      return page([...frame(th, s, i + 2, deck.title), ...squeeze(content, flip), { k: 'image', box: { x: flip ? BODY.x : BODY.x + BODY.w - (ROOM - 0.4), y: BODY.y + 0.4, w: ROOM - 0.4, h: (ROOM - 0.4) * 0.75 }, data: pic }]);
+      return page([...frame(th, s, i + 2, deck.title), ...squeeze(content, flip), { k: 'image', box: { x: flip ? BODY.x : BODY.x + BODY.w - (ROOM - 0.4), y: BODY.y + 0.4, w: ROOM - 0.4, h: (ROOM - 0.4) * 0.75 }, data: pic, whole }]);
     }),
   ];
 }
@@ -821,14 +831,18 @@ function drawText(c: SKRSContext2D, t: Text) {
   }
 }
 
-// A picture cut to the box's shape and filling it (as CSS object-fit: cover), at most 1600 px wide.
-async function cover(data: Buffer, box: Box) {
+// A picture cut to the box's shape and filling it (as CSS object-fit: cover), or `whole` on white (contain), at most
+// 1600 px wide.
+async function cover({ data, box, whole }: Extract<El, { k: 'image' }>) {
   const img = await loadImage(data);
   const w = Math.min(1600, Math.round(box.w * 120));
   const h = Math.round((w * box.h) / box.w);
   const canvas = createCanvas(w, h);
-  const s = Math.max(w / img.width, h / img.height);
-  canvas.getContext('2d').drawImage(img, (w - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s);
+  const s = Math[whole ? 'min' : 'max'](w / img.width, h / img.height);
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#fff';
+  if (whole) c.fillRect(0, 0, w, h);
+  c.drawImage(img, (w - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s);
   return canvas;
 }
 
@@ -876,7 +890,7 @@ export async function slidePng(slide: SlideLayout) {
       }
     } else if (e.k === 'text') drawText(c, e.t);
     else if (e.k === 'icon') drawIcon(c, e.name, e.box.x * 72, e.box.y * 72, e.box.w * 72, e.color);
-    else if (e.k === 'image') c.drawImage(await cover(e.data, e.box), ...pt(e.box));
+    else if (e.k === 'image') c.drawImage(await cover(e), ...pt(e.box));
     else {
       let y = e.box.y;
       e.rowH.forEach((h, i) => {
@@ -932,7 +946,7 @@ export async function deckPptx(deck: Deck, picture?: Pictures) {
           line: { color: e.color, width: e.w, dashType: e.dash ? 'dash' : 'solid', ...(e.arrow && { endArrowType: 'triangle' as const }) },
         });
       } else if (e.k === 'icon') slide.addImage({ data: iconPng(e.name, e.color), ...e.box });
-      else if (e.k === 'image') slide.addImage({ data: `image/jpeg;base64,${(await cover(e.data, e.box)).toBuffer('image/jpeg', 88).toString('base64')}`, ...e.box });
+      else if (e.k === 'image') slide.addImage({ data: `image/jpeg;base64,${(await cover(e)).toBuffer('image/jpeg', 88).toString('base64')}`, ...e.box });
       else if (e.k === 'text') {
         const t = e.t;
         // Each paragraph is wrapped by PowerPoint itself: a slide stays easy to edit there, and the width the layout

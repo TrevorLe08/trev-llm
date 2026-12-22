@@ -7,7 +7,7 @@ import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.t
 import { streamRound } from '../chat/stream.ts';
 import { heygenVoicesOf, loadHeygenVoices, setVoiceChoice, speak, VoiceChoice, voiceChoice, voiceModels, voicesFor } from '../chat/speech.ts';
 import { TitleChoice, setTitleChoice, titleChoice, titleModels, writeTitle } from '../chat/titles.ts';
-import { DecisionChoice, NEED_ASK, NEEDS, choose, decisionChoice, decisionModels, secretIn, setDecisionChoice } from '../models/decision.ts';
+import { DecisionChoice, NEED_ASK, NEEDS, askModel, autoSafeCommands, choose, decisionChoice, decisionModels, secretIn, setAskModel, setAutoSafeCommands, setDecisionChoice } from '../models/decision.ts';
 import { AgentModelChoice, PLAN_EFFORTS, browserChoice, planChoice, planEffortChoice, setBrowserChoice, setPlanChoice, setPlanEffortChoice, setSubChoice, setSubMoreChoices, subChoice, subMoreChoices } from '../agent/models.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { pickPath } from '../core/pick.ts';
@@ -17,17 +17,18 @@ import { listJobs } from '../core/jobs.ts';
 import { cleanUp, findJunk } from '../core/cleanup.ts';
 import { CONFIG_FILE, DEFAULT_DATA_DIR, readConfig, writeConfig } from '../core/config.ts';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stopEmbedRouter, stopRerankRouter } from '../models/llama.ts';
 import { getProvider } from '../models/providers.ts';
 import { EmbedChoice, deleteVectors, embed, embedAllSources, embedChoice, embedStatus, embeddingModels, job, setEmbedChoice } from '../rag/embed.ts';
 import { rerank, rerankChoice, rerankModels, setRerankChoice, status as rerankStatus } from '../rag/rerank.ts';
+import { lazyTools, setLazyTools } from '../tools/index.ts';
 import { closeAllMcp, disconnectRemoteMcp } from '../tools/mcp.ts';
 import { abortAllWebResearch } from '../chat/web-research.ts';
-import { closeAllBrowsers } from '../agent/browser.ts';
-import { chromiumState, downloadChromium, onChromium } from '../chat/chromium.ts';
+import { clearProfile, closeAllBrowsers, profileState } from '../agent/browser.ts';
+import { PROFILE_DIR, chromiumState, downloadChromium, onChromium, setKeepProfile } from '../chat/chromium.ts';
 import { ocrEngineStatus } from '../rag/ocr.ts';
 import { ocrModelChoice, setOcrModelChoice, testOcrModel } from '../rag/ocr-vision.ts';
 import { clearTesseractCache, isTesseractName, probeTesseract } from '../rag/tesseract.ts';
@@ -78,6 +79,52 @@ const storage = () => {
   };
 };
 settings.get('/storage', (_req, res) => void res.json(storage()));
+
+function folderBytes(dir: string): number {
+  let total = 0;
+  try {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) total += folderBytes(p);
+      else if (e.isFile()) {
+        try {
+          total += statSync(p).size;
+        } catch {
+          // file vanished while measuring
+        }
+      }
+    }
+  } catch {
+    // folder missing or unreadable
+  }
+  return total;
+}
+
+const agentApproval = () => ({ autoSafe: autoSafeCommands(), askModel: askModel() });
+settings.get('/agent-approval', (_req, res) => void res.json(agentApproval()));
+settings.put('/agent-approval', (req, res) => {
+  const b = z.object({ autoSafe: z.boolean(), askModel: z.boolean() }).partial().parse(req.body);
+  if (b.autoSafe !== undefined) setAutoSafeCommands(b.autoSafe);
+  if (b.askModel !== undefined) setAskModel(b.askModel);
+  res.json(agentApproval());
+});
+
+settings.get('/tool-loading', (_req, res) => void res.json({ lazy: lazyTools() }));
+settings.put('/tool-loading', (req, res) => {
+  setLazyTools(z.object({ lazy: z.boolean() }).parse(req.body).lazy);
+  res.json({ lazy: lazyTools() });
+});
+
+settings.get('/browser-profile', (_req, res) => void res.json({ ...profileState(), bytes: folderBytes(PROFILE_DIR) }));
+settings.put('/browser-profile', (req, res) => {
+  const { keep } = z.object({ keep: z.boolean() }).parse(req.body);
+  setKeepProfile(keep);
+  res.json({ ...profileState(), bytes: folderBytes(PROFILE_DIR) });
+});
+settings.delete('/browser-profile', async (_req, res) => {
+  await clearProfile();
+  res.json({ ...profileState(), bytes: folderBytes(PROFILE_DIR) });
+});
 
 // The app's own browser (chat/chromium.ts): its state; Download (the user's yes), which goes on after the answer; and
 // its changes as they happen (a feature needed it, download progress), for the app's prompt.
@@ -163,7 +210,7 @@ settings.get('/embedding', (_req, res) => {
   res.json(embedStatus());
 });
 
-// Lightweight count of configured specialized roles for the Models page badge (avoids firing 9 separate requests).
+// Lightweight count of configured specialized roles for the Models tab of the provider badge (avoids firing 9 separate requests).
 settings.get('/roles-summary', (_req, res) => {
   const list = [
     embedChoice(),
@@ -402,7 +449,7 @@ settings.post('/decision/secret', async (req, res) => {
   res.json({ found: await secretIn(text, AbortSignal.timeout(5_000)) });
 });
 
-// Models for Agent planning rounds, subagents, and browser testing (Models → Agent tab).
+// Models for Agent planning rounds, subagents, and browser testing (Roles → Agent tab).
 const agentModels = () => {
   const browser = publicChoice(browserChoice());
   const planEffort = planEffortChoice();

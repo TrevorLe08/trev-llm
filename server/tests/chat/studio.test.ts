@@ -918,6 +918,14 @@ test('slides: illustrate places source:<id> and page:<sourceId>:<page> without a
   assert.match(askText, new RegExp(`source:${imgA}`));
   assert.match(askText, new RegExp(`page:${pdfA}:<pageNumber>`));
   assert.match(askText, /Do NOT invent free-text `Image:` descriptions/);
+  assert.match(askText, new RegExp(`source:${imgA} .*: "Page 1 flowchart\\."`)); // what stands around it, to pick it by
+
+  // a source that is itself a picture, even with no text in it, is offered and placed
+  run('INSERT INTO attachments VALUES (?, ?, ?, ?, NULL, ?)', 'pic-src', 'so-do.png', 'image/png', pngBytes.length, now);
+  writeFileSync(path.join(UPLOAD_DIR, 'pic-src'), pngBytes);
+  await call('POST', `/notebooks/${nbA}/sources`, { files: [{ id: 'pic-src' }] });
+  const own = (await make(nbA, [{ content: JSON.stringify({ title: 'Ảnh', markdown: '## Sơ đồ\nImage: source:pic-src\n- Một ý\nNote: Xem hình.' }) }], 'slides')) as Out & { content: Deck };
+  assert.equal(own.content.slides[0].picture, 'png');
 
   const deckMd = [
     `## Hình nguồn`,

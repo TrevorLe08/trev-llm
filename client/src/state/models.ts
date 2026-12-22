@@ -19,7 +19,7 @@ export function useModels() {
   return { models: q.data ?? [], error: q.error?.message ?? null, loading: q.isFetching };
 }
 
-// Prices for what replies cost (lib/cost.ts): the ones typed in on the Models page first, then those the provider in
+// Prices for what replies cost (lib/cost.ts): the ones typed in on a provider's Models tab first, then those the provider in
 // use lists itself (OpenRouter). shortcut: another provider's own prices are not looked up; type them in for its old replies.
 export function usePrices(): ModelPrice[] {
   const { data: typed = [] } = useQuery(modelPricesQuery);
@@ -115,23 +115,21 @@ export async function deletePreset(id: string) {
 }
 
 // Starred models are listed first and preferred by Auto.
-export async function toggleStar(model: string, starred: boolean) {
-  const { providerId } = get();
+export async function toggleStar(model: string, starred: boolean, providerId = get().providerId) {
   queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.map((m) => (m.id === model ? { ...m, starred } : m)));
   // the list already shows it: asking the provider for the whole list again only on failure
   if ((await guard(() => api(`/providers/${providerId}/stars`, 'PUT', { model, starred }))) === undefined) void refreshModels(providerId);
 }
 
 // The icon shown for a model (logo or emoji); null goes back to the one guessed from its name.
-export async function setModelIcon(model: string, icon: string | null) {
-  const { providerId } = get();
+export async function setModelIcon(model: string, icon: string | null, providerId = get().providerId) {
   queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.map((m) => (m.id === model ? { ...m, icon: icon ?? undefined } : m)));
   await guard(() => api(`/providers/${providerId}/icons`, 'PUT', { model, icon }));
   void queryClient.invalidateQueries({ queryKey: modelIconsQuery.queryKey });
   void refreshModels(providerId);
 }
 
-// Hides or shows models in the pickers (not deleting them); the Models page still lists every one.
+// Hides or shows models in the pickers (not deleting them); the provider's Models tab still lists every one.
 export async function setHidden(models: string[], hidden: boolean, providerId = get().providerId) {
   const ids = new Set(models);
   queryClient.setQueryData(modelsQuery(providerId).queryKey, (list) => list?.map((m) => (ids.has(m.id) ? { ...m, hidden } : m)));
@@ -153,14 +151,14 @@ export const starredFirst = <T extends { starred?: boolean }>(list: T[]) => [...
 export const pickable = (list: ModelInfo[], keep?: string) => starredFirst(list.filter((m) => m.type !== 'embedding' && (!m.hidden || m.id === keep)));
 
 // ---------- llama.cpp models ----------
-export async function loadModel(body: { model: string }) {
-  await guard(() => api(`/providers/${get().providerId}/load`, 'POST', body));
-  await loadModels();
+export async function loadModel(body: { model: string }, providerId = get().providerId) {
+  await guard(() => api(`/providers/${providerId}/load`, 'POST', body));
+  await refreshModels(providerId);
 }
 
-export async function unloadModel(instance_id: string) {
-  await guard(() => api(`/providers/${get().providerId}/unload`, 'POST', { instance_id }));
-  await loadModels();
+export async function unloadModel(instance_id: string, providerId = get().providerId) {
+  await guard(() => api(`/providers/${providerId}/unload`, 'POST', { instance_id }));
+  await refreshModels(providerId);
 }
 
 export const testKey = (providerId: string, model: string) => `${providerId}:${model}`;

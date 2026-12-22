@@ -11,7 +11,8 @@ import { localOnlyMode } from './privacy.ts';
 import { fn } from './projects.ts';
 import { STUDIO_SYSTEM } from './studio.ts';
 import { MATH_STYLE, PLAIN_WORDS } from './ui-blocks.ts';
-import { fetchSource, paperSource } from './web-sources.ts';
+import { chromiumState } from './chromium.ts';
+import { fetchSource, paperSource, renderSource } from './web-sources.ts';
 
 // A notebook's Search (plan N7), as Gemini Notebook's "find sources on the web":
 // - fast: a model writes a few searches from what the person typed, the results of all of them are merged, sites that
@@ -342,8 +343,18 @@ async function read(p: Pick, signal: AbortSignal): Promise<Page | null> {
     if (text.trim() && (pdf || !thin(text))) return { ...p, text: text.slice(0, PAGE_ROOM) };
   } catch (err) {
     if (signal.aborted || localOnlyMode()) throw err;
+    if (!(err as { scripted?: boolean }).scripted) return fallbackContent();
   }
-  return fallbackContent();
+  // built by its scripts, it seems: read in the app's browser when it is there (a background research asks for no download)
+  const given = fallbackContent();
+  if (given || chromiumState().status !== 'ready') return given;
+  try {
+    const text = (await renderSource(p.url, p.title, signal)).data.toString('utf8');
+    return thin(text) ? null : { ...p, text: text.slice(0, PAGE_ROOM) };
+  } catch (err) {
+    if (signal.aborted || localOnlyMode()) throw err;
+    return null;
+  }
 }
 // Pages read four at a time, until `want` were read or the list ends; a page with the text of one read before (in `have`
 // or in this list) left out. Every address tried goes in `tried`: one that could not be read is not offered either.

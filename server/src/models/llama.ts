@@ -295,7 +295,7 @@ export const ensureRouter = () => ensure(chat);
 
 async function start(lane: Lane): Promise<Router> {
   const bin = findBinary();
-  if (!bin) throw new HttpError(400, 'llama-server not found. Install llama.cpp (winget install ggml.llamacpp) or set its path on the Models page.');
+  if (!bin) throw new HttpError(400, 'llama-server not found. Install llama.cpp (winget install ggml.llamacpp) or set its path on the Models tab of the provider.');
   mkdirSync(DIR, { recursive: true });
   killStale(lane.pidFile);
   writeFileSync(lane.preset, lane.text());

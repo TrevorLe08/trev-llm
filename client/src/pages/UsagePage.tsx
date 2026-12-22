@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input';
 import { providersQuery, usageQuery } from '@/api/queries.ts';
 import { usePriceBook } from '@/state/models.ts';
 import type { ChatMode, ModelPrice, Provider, UsageFilter, UsageKind, UsageReport, UsageSums } from '@/types.ts';
+import { FilterTag } from '@/components/ui/filter-tag.tsx';
+import { cycleTag, type TagState } from '@/lib/tag-filter.ts';
 import { cn } from '@/lib/utils';
 import { fmtUsd, tokenCost } from '@/lib/cost.ts';
 import ModelIcon, { ProviderIcon } from '@/components/models/ModelIcon.tsx';
@@ -86,11 +88,9 @@ const useLabel = (kind: UsageKind, mode: ChatMode | null) => (kind === 'chat' ? 
 const useKey = (kind: string, mode: string | null) => `${kind}:${mode ?? ''}`;
 
 // A tag of the filters: included (only calls with it, or another included tag of its group) or excluded.
-type TagState = 'in' | 'out';
 type Group = 'kind' | 'provider' | 'model';
 type Tags = Record<Group, Record<string, TagState>>;
 const NO_TAGS: Tags = { kind: {}, provider: {}, model: {} };
-const nextState = (s?: TagState): TagState | undefined => (s === undefined ? 'in' : s === 'in' ? 'out' : undefined);
 const asParams = (g: Record<string, TagState>) => Object.entries(g).map(([v, s]) => (s === 'out' ? `!${v}` : v));
 
 const n = (v: number | null | undefined) => v ?? 0;
@@ -178,11 +178,7 @@ export default function UsagePage() {
     return saved ? `${saved} (removed)` : id ? 'Removed provider' : 'Unknown';
   };
   const toggle = (g: Group, v: string) => {
-    setTags((t) => {
-      const { [v]: was, ...rest } = t[g];
-      const s = nextState(was);
-      return { ...t, [g]: s ? { ...rest, [v]: s } : rest };
-    });
+    setTags((t) => ({ ...t, [g]: cycleTag(t[g], v) }));
     setPage(0);
   };
 
@@ -384,7 +380,7 @@ export default function UsagePage() {
           tone="text-amber-600 dark:text-amber-400"
           color={COST}
           spark={keys.map((k) => costAt.get(k) ?? 0)}
-          note={unpriced ? `${unpriced} model${unpriced === 1 ? '' : 's'} without a price: Models → Price` : 'Estimated, not the provider’s bill'}
+          note={unpriced ? `${unpriced} model${unpriced === 1 ? '' : 's'} without a price: the provider’s Models tab → Price` : 'Estimated, not the provider’s bill'}
         />
       </div>
 
@@ -513,27 +509,6 @@ const GroupTitle = ({ title }: { title: string }) => (
   </div>
 );
 
-function Tag({ s, onClick, children }: { s?: TagState; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={s === 'in' ? 'Included: click to exclude' : s === 'out' ? 'Excluded: click to clear' : 'Click to include only this'}
-      className={cn(
-        'flex items-center gap-1 rounded-md border bg-muted px-2 py-1 text-xs transition-colors',
-        !s && 'border-transparent text-foreground/80 hover:border-border hover:text-foreground',
-        s === 'in' && 'border-dashed border-primary text-primary',
-        s === 'out' && 'border-dashed border-destructive text-destructive line-through',
-      )}
-    >
-      {s === 'in' && <Plus className="size-3" />}
-      {s === 'out' && <Minus className="size-3" />}
-      {children}
-      <span className="sr-only">{s === 'in' ? ', included' : s === 'out' ? ', excluded' : ''}</span>
-    </button>
-  );
-}
-
 function TagGroup({ title, values, state, label, onToggle }: { title: string; values: string[]; state: Record<string, TagState>; label: (v: string) => React.ReactNode; onToggle: (v: string) => void }) {
   if (!values.length) return null;
   return (
@@ -541,9 +516,9 @@ function TagGroup({ title, values, state, label, onToggle }: { title: string; va
       <GroupTitle title={title} />
       <div className="flex flex-wrap gap-1.5">
         {values.map((v) => (
-          <Tag key={v} s={state[v]} onClick={() => onToggle(v)}>
+          <FilterTag key={v} s={state[v]} onClick={() => onToggle(v)}>
             {label(v)}
-          </Tag>
+          </FilterTag>
         ))}
       </div>
     </div>
@@ -594,10 +569,10 @@ function ModelTags({ options, state, onToggle }: { options: [string, number][]; 
           </DropdownMenuContent>
         </DropdownMenu>
         {picked.map(([v]) => (
-          <Tag key={v} s={state[v]} onClick={() => onToggle(v)}>
+          <FilterTag key={v} s={state[v]} onClick={() => onToggle(v)}>
             <ModelIcon model={v} className="size-3" />
             {v}
-          </Tag>
+          </FilterTag>
         ))}
       </div>
     </div>
@@ -753,7 +728,7 @@ const COLS: [SortKey, string][] = [
   ['cost', 'Cost'],
   ['last', 'Last used'],
 ];
-const CostCell = ({ cost }: { cost?: number }) => (cost === undefined ? <span title="No price for this model: set one in Models → Price">—</span> : <>{fmtUsd(cost)}</>);
+const CostCell = ({ cost }: { cost?: number }) => (cost === undefined ? <span title="No price for this model: set one in the provider’s Models tab → Price">—</span> : <>{fmtUsd(cost)}</>);
 
 // A row per model whichever provider served it, its providers inside; sorted by a column, else most tokens first.
 function ModelTable({ groups, provider, savedNames }: { groups: ModelGroup[]; provider: (id: string) => Provider | undefined; savedNames: Map<string, string> }) {

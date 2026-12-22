@@ -29,7 +29,7 @@ const HERE: Record<AppMode, string> = {
 export const appLine = (mode: AppMode) =>
   "You run inside Trev LLM, an app on the user's computer with four places: Chat (plain chats), Trevs (projects: files and instructions the AI reads in each of their chats), " +
   'Notebooks (study and research over sources, with a Studio that makes podcasts, videos, slides, quizzes, mind maps and more) and Agent (runs that work in folders: code, commands, a browser). ' +
-  `Pictures, videos and voices come from the models set under Manage → Models. ${HERE[mode]} ` +
+  `Pictures, videos and voices come from the models set under Manage → Roles. ${HERE[mode]} ` +
   'When the user says "the app" or "this app" about code they work on, they mean their own project, not Trev LLM, unless they name Trev LLM.';
 
 export const appPrompt = (o: { app: boolean; skill: boolean }) =>

@@ -9,7 +9,7 @@ import { after, test } from 'node:test';
 const dataDir = mkdtempSync(path.join(tmpdir(), 'webgenai-test-'));
 process.env.DATA_DIR = dataDir;
 const { db } = await import('../../src/core/db.ts');
-const { cleanMp3, defaultVoices, joinSounds, normalizeSound, retryAfterMs, soundMs, soundType, speak, speechMarks, voiceModels, voicesFor } = await import('../../src/chat/speech.ts');
+const { cleanMp3, defaultVoices, joinSounds, normalizeSound, retryAfterMs, soundMs, soundType, speak, speechMarks, spokenLanguage, voiceModels, voicesFor } = await import('../../src/chat/speech.ts');
 const { choiceProvider, cleanWav, fadePcm, geminiAudioToWav, pcmWav } = await import('../../src/models/endpoint.ts');
 after(() => {
   db.close();
@@ -200,6 +200,11 @@ test('voices: each model its own; speakers take turns female and male in the lan
   assert.deepEqual(voicesFor('nvidia/fastpitch'), []);
   assert.deepEqual(defaultVoices('edge-tts', 3, 'Vietnamese'), ['vi-VN-HoaiMyNeural', 'vi-VN-NamMinhNeural', 'vi-VN-HoaiMyNeural']);
   assert.deepEqual(defaultVoices('edge-tts', 2), ['en-US-AriaNeural', 'en-US-GuyNeural']); // unspecified defaults to English
+  assert.equal(spokenLanguage(undefined, 'Hôm nay ta học về hoán vị lặp.'), 'Vietnamese');
+  assert.equal(spokenLanguage(undefined, 'Hôm nay ta học về hoán vị lặp.'.normalize('NFD')), 'Vietnamese');
+  assert.equal(spokenLanguage(undefined, 'Today Nguyễn shows us how a linked list works, one node after the other.'), undefined);
+  assert.equal(spokenLanguage(undefined, 'Le café à côté est déjà fermé.'), undefined);
+  assert.equal(spokenLanguage('English', 'Hôm nay ta học về hoán vị lặp.'), 'English');
   assert.deepEqual(defaultVoices('edge-tts', 2, 'English'), ['en-US-AriaNeural', 'en-US-GuyNeural']);
   assert.deepEqual(defaultVoices('gemini/gemini-2.5-flash-preview-tts', 2), ['Kore', 'Puck']);
   assert.deepEqual(defaultVoices('nvidia/fastpitch', 2), ['', '']); // unknown voices: the model's own

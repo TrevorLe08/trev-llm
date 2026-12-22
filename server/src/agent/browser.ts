@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import puppeteer, { type Browser, type ConnectOptions, type KeyInput, type MouseOptions, type Page, type Target } from 'puppeteer-core';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -6,6 +6,7 @@ import { SCALE_PARAM, ZOOM_PARAM, scaleOf, scaledPicture, scaledText, zoomOf, zo
 import { z } from 'zod';
 import { PLAN_KEY, type Entry } from '../tools/index.ts';
 import { fn } from '../chat/projects.ts';
+import { PROFILE_DIR, keepProfile } from '../chat/chromium.ts';
 import { headless, PAGE } from '../chat/video-render.ts';
 import { LOCAL, isMetadataUrl, ownApp } from './screenshot.ts';
 import { approvalOf, inWorkspace, workspaceRoots, type ApprovalSrc } from './tools.ts';
@@ -63,12 +64,15 @@ interface Session {
   pointed?: boolean; // the agent's pointer has been drawn, so the view may show it thinking beside it
   thought?: Thought | null; // "Thinking" by the pointer now, drawn again on a page that loads
   native?: boolean; // the desktop app's own webview (setNative), not a headless browser: the user uses it directly
+  profile?: boolean; // using PROFILE_DIR (only one headless browser holds it at a time)
   wheel?: Wheel | null; // the view's scrolling: undefined idle, null a turn on its way, else the turns that came meanwhile
   key: string; // the chat it belongs to (webSites)
 }
-type Wheel = { x: number; y: number; dx: number; dy: number };
+type Wheel = { x: number; y: number; dx: number; dy: number; locked?: boolean };
 const sessions = new Map<string, Session>(); // one per chat: two runs never move each other's page
 const opening = new Map<string, Promise<Session>>(); // in-flight per-key browser launches
+const lockedPages = new WeakSet<Page>(); // headless pages holding fake pointer lock (LOCK_SHIM)
+let profileOwner: string | null = null; // the chat whose headless browser has PROFILE_DIR: Chrome locks a profile folder to one process
 let browsers = 0; // browsers started, for Session.n
 const pushProblem = (s: Session, msg: string) => {
   s.problems.push(msg);
@@ -144,6 +148,31 @@ const FORWARD_KEYS = `(() => {
     e.stopImmediatePropagation();
     window.__trevKey?.({ key: e.key, code: e.code, ctrl: mod, shift: e.shiftKey, alt: e.altKey });
   }, true);
+})()`;
+// Fake pointer lock for headless pages so FPS-style games played from the web BrowserView receive relative movementX/Y
+// while the user's real browser holds pointer lock on the preview image. Sent as a source string (tsx wraps inner functions with __name).
+const LOCK_SHIM = `(() => {
+  if (window.__trevLockShim) return; window.__trevLockShim = true;
+  let locked = null, buttons = 0, x = 0, y = 0;
+  const desc = Object.getOwnPropertyDescriptor(Document.prototype, 'pointerLockElement');
+  Object.defineProperty(Document.prototype, 'pointerLockElement', { configurable: true, get() { return this === document ? (locked && locked.isConnected ? locked : null) : (desc && desc.get ? desc.get.call(this) : null); } });
+  const fire = () => { document.dispatchEvent(new Event('pointerlockchange', { bubbles: true })); window.__trevLock && window.__trevLock(!!locked); };
+  Element.prototype.requestPointerLock = function () {
+    if (!this.isConnected) { setTimeout(() => document.dispatchEvent(new Event('pointerlockerror', { bubbles: true })), 0); return Promise.reject(new DOMException('The element is not in the document', 'WrongDocumentError')); }
+    const was = locked; locked = this; if (was !== this) setTimeout(fire, 0); return Promise.resolve();
+  };
+  Document.prototype.exitPointerLock = function () { if (!locked) return; locked = null; setTimeout(fire, 0); };
+  addEventListener('mousemove', (e) => { if (e.isTrusted) { x = e.clientX; y = e.clientY; } }, true);
+  addEventListener('mousedown', (e) => { buttons = e.buttons; x = e.clientX; y = e.clientY; }, true);
+  addEventListener('mouseup', (e) => { buttons = e.buttons; }, true);
+  window.__trevLocked = () => !!(locked && locked.isConnected);
+  window.__trevUnlock = () => document.exitPointerLock();
+  window.__trevLook = (dx, dy) => {
+    const t = locked && locked.isConnected ? locked : document;
+    const init = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, screenX: x, screenY: y, movementX: dx, movementY: dy, buttons };
+    t.dispatchEvent(new PointerEvent('pointermove', { ...init, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    t.dispatchEvent(new MouseEvent('mousemove', init));
+  };
 })()`;
 const holds = new Set<string>(); // chats whose run is going on: the user's hands are off their desktop browser
 const acting = new Set<string>(); // chats whose agent is doing a browser step now
@@ -244,10 +273,18 @@ function addressOf(target: string, dirs: string | string[] | null, sites?: Set<s
   return why ? { why } : { url };
 }
 
+export const profileState = () => ({ keep: keepProfile(), inUse: !!profileOwner });
+
+export async function clearProfile() {
+  if (profileOwner) await closeBrowser(profileOwner);
+  rmSync(PROFILE_DIR, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
 export async function closeBrowser(key: string) {
   await opening.get(key)?.catch(() => undefined);
   const s = sessions.get(key);
   sessions.delete(key);
+  if (s?.profile && profileOwner === s.key) profileOwner = null;
   frames.delete(key); // a size picked to try the page at ends with the browser
   viewSize.delete(key);
   holds.delete(key);
@@ -590,7 +627,15 @@ async function setUp(s: Session, page: Page, key: string, dir: string | string[]
       const what = `went to ${f.url()}`;
       if (s.byUser.at(-1) !== what && s.byUser.length < 20) s.byUser.push(what);
     });
-  } else await page.setViewport(s.tabs.length ? s.page.viewport()! : (frames.get(key) ? { ...frames.get(key)!, deviceScaleFactor: viewSize.get(key)?.deviceScaleFactor ?? 1 } : (viewSize.get(key) ?? { width: 1280, height: 800, deviceScaleFactor: 1 })));
+  } else {
+    await page.setViewport(s.tabs.length ? s.page.viewport()! : (frames.get(key) ? { ...frames.get(key)!, deviceScaleFactor: viewSize.get(key)?.deviceScaleFactor ?? 1 } : (viewSize.get(key) ?? { width: 1280, height: 800, deviceScaleFactor: 1 })));
+    await page.exposeFunction('__trevLock', (on: boolean) => void (on ? lockedPages.add(page) : lockedPages.delete(page))).catch(() => undefined);
+    await page.evaluateOnNewDocument(LOCK_SHIM).catch(() => undefined);
+    await page.evaluate(LOCK_SHIM).catch(() => undefined);
+    page.on('framenavigated', (f) => {
+      if (f === page.mainFrame()) lockedPages.delete(page);
+    });
+  }
   // a page that loads (a link the agent clicked) starts without the pointer drawn: it is drawn again, never gone mid-run
   page.on('load', () => void (s.pointed && s.page === page && (s.thought ? think(s, s.thought) : showCursor(s))));
   // the page as it changes, for the user to watch live (watchPage); the desktop webview is seen as it is
@@ -777,7 +822,21 @@ async function session(key: string, dir: string | string[] | null, open: boolean
           }
         }
         const native = !!page;
-        browser ??= await headless("The agent's browser");
+        let profile = false;
+        if (!browser) {
+          if (keepProfile() && !profileOwner) {
+            profileOwner = key;
+            try {
+              browser = await headless("The agent's browser", { userDataDir: PROFILE_DIR });
+              profile = true;
+            } catch {
+              profileOwner = null;
+              browser = await headless("The agent's browser");
+            }
+          } else {
+            browser = await headless("The agent's browser");
+          }
+        }
         page ??= await browser.newPage();
         const made: Session = {
           browser,
@@ -795,9 +854,13 @@ async function session(key: string, dir: string | string[] | null, open: boolean
           byUser: [],
           fit: !frames.get(key),
           native,
+          profile,
           key,
         };
-        browser.on('disconnected', () => unwatch(made)); // the browser crashed or was closed: the live views end too
+        browser.on('disconnected', () => {
+          if (made.profile && profileOwner === made.key) profileOwner = null;
+          unwatch(made);
+        }); // the browser crashed or was closed: the live views end too
         await setUp(made, page, key, dir, native ? label : undefined);
         await holdPopups(made, key, dir);
         sessions.set(key, made);
@@ -1566,7 +1629,10 @@ export const UserInput = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('open'), url: z.string().trim().min(1).max(2000) }),
   z.object({ kind: z.enum(['back', 'forward', 'reload']) }),
   z.object({ kind: z.literal('mouse'), type: z.enum(['down', 'up', 'move']), x: part, y: part, button: z.enum(['left', 'right', 'middle']).default('left'), count: z.number().int().min(1).max(3).default(1) }),
-  z.object({ kind: z.literal('wheel'), x: part, y: part, dx: z.number().min(-10_000).max(10_000), dy: z.number().min(-10_000).max(10_000) }),
+  z.object({ kind: z.literal('wheel'), x: part, y: part, dx: z.number().min(-10_000).max(10_000), dy: z.number().min(-10_000).max(10_000), locked: z.boolean().optional() }),
+  z.object({ kind: z.literal('look'), dx: z.number().min(-5000).max(5000), dy: z.number().min(-5000).max(5000) }),
+  z.object({ kind: z.literal('lockbutton'), type: z.enum(['down', 'up']), button: z.enum(['left', 'right', 'middle']).default('left') }),
+  z.object({ kind: z.literal('unlock') }),
   z.object({ kind: z.literal('key'), type: z.enum(['down', 'up']), key: z.string().min(1).max(40) }),
   z.object({ kind: z.literal('text'), text: z.string().min(1).max(20_000) }),
   z.object({ kind: z.literal('tab'), action: z.enum(['new', 'switch', 'close']), id: z.number().int().optional() }),
@@ -1631,12 +1697,26 @@ export async function pageState(key: string) {
   const pointer = s.pointed ? [s.cursor[0] / vp.width, s.cursor[1] / vp.height] : undefined;
   const tabs = await Promise.all(s.tabs.map(async (t) => ({ id: t.id, label: t.label, url: t.page.url(), title: await t.page.title().catch(() => '') })));
   const on = tabs[s.tabs.findIndex((t) => t.page === s.page)];
-  return { open: true as const, n: s.n, url: on?.url ?? '', title: on?.title ?? '', tab: on?.id, tabs, refused, pointer, size: [vp.width, vp.height], native: !!s.native, frame };
+  return {
+    open: true as const,
+    n: s.n,
+    url: on?.url ?? '',
+    title: on?.title ?? '',
+    tab: on?.id,
+    tabs,
+    refused,
+    pointer,
+    size: [vp.width, vp.height],
+    native: !!s.native,
+    profile: (s.native ? 'native' : s.profile ? 'kept' : 'temp') as 'native' | 'kept' | 'temp',
+    locked: !s.native && lockedPages.has(s.page),
+    frame,
+  };
 }
 
 // Answered as soon as the page has the input, so the next one is not held up: a link it led to that leaves this
 // computer is stopped meanwhile, and pageState says so.
-export async function userInput(key: string, dir: string | string[] | null, i: z.infer<typeof UserInput>, web?: boolean) {
+export async function userInput(key: string, dir: string | string[] | null, i: z.infer<typeof UserInput>, web?: boolean): Promise<{ locked?: boolean } | void> {
   if (i.kind === 'size') {
     // the view's size, kept for a browser not started yet; the open one's window follows it unless the agent set one
     const size = { width: i.width, height: i.height, deviceScaleFactor: Math.min(2, i.scale) }; // sharper costs more per frame
@@ -1747,20 +1827,37 @@ export async function userInput(key: string, dir: string | string[] | null, i: z
     }
     if (i.type === 'up') {
       await s.page.mouse.up(how);
+      if (!s.native) return { locked: await s.page.evaluate(() => !!(window as unknown as { __trevLocked?: () => boolean }).__trevLocked?.()).catch(() => false) };
     }
+  } else if (i.kind === 'look') {
+    if (!s.native) {
+      note('moved the mouse in the page');
+      await s.page.evaluate((dx, dy) => (window as unknown as { __trevLook?: (x: number, y: number) => void }).__trevLook?.(dx, dy), i.dx, i.dy).catch(() => undefined);
+    }
+  } else if (i.kind === 'lockbutton') {
+    // no mouse.move here: moving the CDP mouse would fire a huge movementX jump in a locked game
+    if (i.type === 'down') {
+      note('clicked');
+      await s.page.mouse.down({ button: i.button });
+    } else {
+      await s.page.mouse.up({ button: i.button });
+      if (!s.native) return { locked: await s.page.evaluate(() => !!(window as unknown as { __trevLocked?: () => boolean }).__trevLocked?.()).catch(() => false) };
+    }
+  } else if (i.kind === 'unlock') {
+    if (!s.native) await s.page.evaluate(() => (window as unknown as { __trevUnlock?: () => void }).__trevUnlock?.()).catch(() => undefined);
   } else if (i.kind === 'wheel') {
     // answered at once, and the turns that come while one is on its way go as one: the page scrolls as often as it can
     // take a turn (each takes tens of ms), not once per round trip to the view
     const [x, y] = px(i.x, i.y);
     if (s.wheel !== undefined) {
-      s.wheel = { x, y, dx: (s.wheel?.dx ?? 0) + i.dx, dy: (s.wheel?.dy ?? 0) + i.dy };
+      s.wheel = { x, y, dx: (s.wheel?.dx ?? 0) + i.dx, dy: (s.wheel?.dy ?? 0) + i.dy, locked: i.locked ?? s.wheel?.locked };
       return;
     }
     void (async () => {
       try {
-        for (let w: Wheel | null = { x, y, dx: i.dx, dy: i.dy }; w; w = s.wheel ?? null) {
+        for (let w: Wheel | null = { x, y, dx: i.dx, dy: i.dy, locked: i.locked }; w; w = s.wheel ?? null) {
           s.wheel = null;
-          await s.page.mouse.move(w.x, w.y);
+          if (!w.locked) await s.page.mouse.move(w.x, w.y);
           await s.page.mouse.wheel({ deltaX: w.dx, deltaY: w.dy });
         }
       } catch {

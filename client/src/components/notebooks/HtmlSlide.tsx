@@ -548,13 +548,16 @@ function Takeaways({ items }: { items: SlideItem[] }) {
   );
 }
 
-function Pictures({ items, urls }: { items: SlideItem[]; urls: (string | null)[] }) {
+// A source's own figure (server slides.ts isFigure), not a drawn picture: shown whole on white, never cut to the box.
+const figure = (scene?: string): CSSProperties | undefined => (/^\s*(source|page):/i.test(scene ?? '') ? { objectFit: 'contain', background: '#fff' } : undefined);
+
+function Pictures({ items, urls, scenes }: { items: SlideItem[]; urls: (string | null)[]; scenes: (string | undefined)[] }) {
   return (
     <div className="grow" style={{ display: 'grid', gridTemplateColumns: `repeat(${items.length}, 1fr)`, gap: '1.2em', alignContent: 'center' }}>
       {items.map((x, i) => (
         <div key={i} className="col" style={{ gap: '.4em' }}>
           <div className={cn('slot card', isKey(x) && 'hl')} style={{ aspectRatio: '4 / 3' }}>
-            {urls[i] ? <img src={urls[i]!} alt="" /> : <div className="center" style={{ height: '100%' }}><Ico name={x.icon ?? 'image'} style={{ width: '3em', height: '3em', color: 'var(--muted)' }} /></div>}
+            {urls[i] ? <img src={urls[i]!} alt="" style={figure(scenes[i])} /> : <div className="center" style={{ height: '100%' }}><Ico name={x.icon ?? 'image'} style={{ width: '3em', height: '3em', color: 'var(--muted)' }} /></div>}
           </div>
           <Head x={x} size={1.45} />
         </div>
@@ -891,6 +894,23 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
         </div>
       </div>
     );
+  else if (s.layout === 'picture' && picture && figure(s.image))
+    inner = (
+      <div className="s" style={{ padding: 0, background: 'var(--deep)', color: 'var(--onDeep)' }}>
+        <div className="slot" style={{ position: 'absolute', inset: '0 0 32% 0' }}>
+          <img src={picture} alt="" style={figure(s.image)} />
+        </div>
+        <Fit style={{ position: 'absolute', inset: '68% 0 0 0', margin: 0, padding: '1em 3em 2.4em', justifyContent: 'center' }}>
+          <div className="kicker" style={{ color: 'inherit', opacity: 0.8 }}>
+            <T>{s.title}</T>
+          </div>
+          <div className="title" style={{ fontSize: '2.2em', display: 'block', color: 'inherit' }}>
+            <T>{s.bullets[0] ?? ''}</T>
+          </div>
+        </Fit>
+        {foot}
+      </div>
+    );
   else if (s.layout === 'picture' && picture)
     inner = (
       <div className="s" style={{ padding: 0 }}>
@@ -919,7 +939,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
               <T>{s.title}</T>
             </div>
           </div>
-          {picture && <img src={picture} alt="" className="card" style={{ width: '42%', aspectRatio: '4 / 3', objectFit: 'cover' }} />}
+          {picture && <img src={picture} alt="" className="card" style={{ width: '42%', aspectRatio: '4 / 3', objectFit: 'cover', ...figure(s.image) }} />}
         </div>
       </div>
     );
@@ -977,7 +997,7 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
       <div className={cn('s bare', flip && 'flip')}>
         <div className="paper" />
         <div className="slot" style={{ flex: 1.15 }}>
-          <img src={picture} alt="" />
+          <img src={picture} alt="" style={figure(s.image)} />
         </div>
         <Fit className="grow" style={{ justifyContent: 'center', padding: '2.4em 3em 3.4em', margin: 0 }}>
           <div className="kicker">
@@ -1002,9 +1022,9 @@ export const HtmlSlide = forwardRef<HTMLDivElement, { deck: DeckView; n: number;
         <Title s={s} big={takeaways} />
         <div className={cn('row grow', flip && 'flip')} style={{ gap: side && multiCol ? '1.5em' : '2em', minHeight: 0 }}>
           <Fit className="grow">
-            {pics ? <Pictures items={(s.body as { items: SlideItem[] }).items} urls={pics} /> : <Body s={s} flip={flip} />}
+            {pics ? <Pictures items={(s.body as { items: SlideItem[] }).items} urls={pics} scenes={[s.image, ...(s.images ?? [])]} /> : <Body s={s} flip={flip} />}
           </Fit>
-          {side && <img src={picture} alt="" className="card" style={{ width: multiCol ? '34%' : '40%', aspectRatio: '4 / 3', objectFit: 'cover', alignSelf: 'center', marginTop: '1.2em' }} />}
+          {side && <img src={picture} alt="" className="card" style={{ width: multiCol ? '34%' : '40%', aspectRatio: '4 / 3', objectFit: 'cover', alignSelf: 'center', marginTop: '1.2em', ...figure(s.image) }} />}
         </div>
         {callouts}
         {foot}

@@ -33,7 +33,7 @@ export function resolveOcrTarget(fallback?: { providerId?: string; model?: strin
   const saved = ocrModelChoice();
   if (saved) return { provider: choiceProvider(saved), model: saved.model };
   if (!fallback?.providerId || !fallback?.model || fallback.model === AUTO) {
-    throw new HttpError(400, 'Pick a specific vision model in the top bar (or set one under Models → Roles → Vision OCR).');
+    throw new HttpError(400, 'Pick a specific vision model in the top bar (or set one under Roles → Vision OCR).');
   }
   return { provider: getProvider(fallback.providerId), model: fallback.model };
 }

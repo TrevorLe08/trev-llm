@@ -329,14 +329,18 @@ conversations.get('/:id/plans/:call', (req, res) => {
 // come (multipart/x-mixed-replace); it ends when the page closes. 404 when none is open.
 conversations.get('/:id/browser', (req, res) => {
   const c = getConversation(req.params.id);
+  // sent right after each picture: Chrome shows one only once the next part has begun, so a still page stayed one behind
+  const next = '--frame\r\nContent-Type: image/jpeg\r\n\r\n';
   const stop = watchPage(c.id, (frame) => {
     if (res.writableEnded) return;
     if (!frame) return void res.end();
-    if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame', 'Cache-Control': 'no-store' });
+    if (!res.headersSent) {
+      res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=frame', 'Cache-Control': 'no-store' });
+      res.write(next);
+    }
     if (res.writableNeedDrain) return; // a slow view skips pictures rather than piling them up
-    res.write(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.length}\r\n\r\n`);
     res.write(frame);
-    res.write('\r\n');
+    res.write(`\r\n${next}`);
   });
   if (!stop) throw new HttpError(404, 'No page is open');
   req.on('close', stop);
@@ -363,8 +367,8 @@ conversations.post('/:id/browser/input', async (req, res) => {
   try {
     const dirs = conversationDirs(c);
     const allowWeb = !localOnlyMode() && !(c.project_id && getProject(c.project_id).local_only);
-    await userInput(c.id, dirs.length ? dirs : null, input, allowWeb);
-    res.json({});
+    const out = await userInput(c.id, dirs.length ? dirs : null, input, allowWeb);
+    res.json(out ?? {});
   } catch (err) {
     throw new HttpError(400, (err as Error).message);
   }

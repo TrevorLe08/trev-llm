@@ -47,17 +47,18 @@ const MAX_PICTURE = 5 * 1024 * 1024;
 
 // The agent's look at what it made: a page on this computer (a dev server, an HTML or SVG file of its folder) as a
 // headless browser shows it (chat/video-render.ts), or a picture file of its folder, sent to the model to see.
+// `pages`: false without /browser: only picture files, no page is opened.
 // `web`: a page of the web too, its site asked for as web_fetch's (not in Local only mode). `vision`: the model can see images.
-export function screenshotTool(dirs: string | string[] | null, vision: () => boolean, web = false, approval: ApprovalSrc = 'ask'): [string, Entry] {
+export function screenshotTool(dirs: string | string[] | null, vision: () => boolean, web = false, approval: ApprovalSrc = 'ask', pages = true): [string, Entry] {
   const roots = workspaceRoots(dirs);
   return [
     'screenshot',
     {
       def: fn(
         'screenshot',
-        `See what you made: a picture of a page on this computer (a dev server at http://localhost:…, or an .html or .svg file of the working folder)${web ? ', or of a page of the web (its site is asked for the first time)' : ''} as a browser shows it, with its script errors and failed loads; or a picture file of the folder (.png, .jpg, .gif, .webp). The image comes in the next message. Use it after changing a page, a layout or a chart, to check how it looks; start the dev server first if the page needs one. To read small text or check a detail, take it again with zoom on that part.`,
+        !pages ? 'See a picture file of the working folder (.png, .jpg, .gif, .webp). The image comes in the next message. To read small text or check a detail, take it again with zoom on that part. Pages are shown only when the user runs /browser.' : `See what you made: a picture of a page on this computer (a dev server at http://localhost:…, or an .html or .svg file of the working folder)${web ? ', or of a page of the web (its site is asked for the first time)' : ''} as a browser shows it, with its script errors and failed loads; or a picture file of the folder (.png, .jpg, .gif, .webp). The image comes in the next message. Use it after changing a page, a layout or a chart, to check how it looks; start the dev server first if the page needs one. To read small text or check a detail, take it again with zoom on that part.`,
         {
-          target: { type: 'string', description: `A local URL (e.g. http://localhost:5173/about)${web ? ', a web address (https://…)' : ''} or a file path in the working folder` },
+          target: { type: 'string', description: !pages ? 'A picture file\'s path in the working folder' : `A local URL (e.g. http://localhost:5173/about)${web ? ', a web address (https://…)' : ''} or a file path in the working folder` },
           width: { type: 'number', description: 'Window width in pixels (default 1280; 390 to see it as on a phone)' },
           height: { type: 'number', description: 'Window height in pixels (default 800)' },
           whole_page: { type: 'boolean', description: 'The whole page down to 4000 px, not only the window (default false)' },
@@ -75,6 +76,7 @@ export function screenshotTool(dirs: string | string[] | null, vision: () => boo
         if (!vision()) return { ok: false, text: 'This model cannot see images: check the page with run_command (a test, curl) or by reading its files.' };
         const target = String(a.target ?? '').trim();
         if (!target) return { ok: false, text: 'target is empty' };
+        if (!pages && (/^https?:\/\//i.test(target) || !PICTURES[path.extname(target).toLowerCase()])) return { ok: false, text: 'Only picture files: a page is opened only when the user runs /browser. Check it with its tests or a request to its server, and say it was not looked at.' };
         const zoom = zoomOf(a.zoom);
         const closer = async (picture: Uint8Array, text: string) => {
           const z = await zoomPicture(picture, zoom!);

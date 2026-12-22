@@ -1,5 +1,6 @@
 import type { ChatCompletionContentPartImage, ChatCompletionTool } from 'openai/resources/chat/completions';
 import { get, run } from '../core/db.ts';
+import { getSetting, setSetting } from '../core/settings.ts';
 import { connect, isLocalMcp, listServers, offTools, resultText } from './mcp.ts';
 import { hiddenSearchTools } from './search.ts';
 import { readSkillFile, runSkillScript, scanSkills, skillAllowedIn } from './skills.ts';
@@ -18,8 +19,10 @@ export interface ToolCall {
   shot?: string; // the upload id of the picture the call showed the model (screenshot): a thumbnail on its step
   pointer?: [number, number]; // a browser step: where it clicked or typed on `shot`, as parts of its width and height (agent/browser.ts)
   once?: boolean; // its approval was asked before a /plan task's plan was OK'd (PLAN_KEY): no "Always" on its card
-  risky?: boolean; // a command asked only because the decision model rated it risky (models/decision.ts)
-  note?: string; // brief progress sentence emitted by a subagent before this tool call
+  risky?: boolean; // a command asked only because it may do damage (models/decision.ts commandRisk)
+  firstTest?: 'early' | 'locked'; // asked because of /first-test: code before a failing test, or a change to a locked test (agent/test-first.ts)
+  autoApproved?: boolean; // ran without asking: Auto edits and it is low risk
+  note?: string; // a sentence a browser subagent wrote before this call: only in older chats
   // id: the helper's, kept for a follow-up (`continue`, then `continues`); usage: its tokens and cost; window: its context size
   sub?: {
     id?: string;
@@ -64,12 +67,26 @@ export interface Toolset {
   errors: string[]; // MCP servers that failed to connect
   skillLines: { name: string; line: string }[]; // each enabled skill's line in `prompt`, for the context breakdown
   mcpInstructions?: { name: string; text: string }[]; // server-provided instructions from connected MCP servers
+  slim?: Set<string>; // the tools sent as a name and a line (slimTools)
 }
 
 const MAX_RESULT = 50_000;
-// Past this many characters of argument schemas, MCP tools go to the model as a name and a line, and mcp_schema gives a
+// Past this many characters of argument schemas, MCP tools go to the model as a name and a line, and tool_schema gives a
 // tool's arguments when it is about to be used: their schemas otherwise ride along with every step of every run.
 export const MCP_LAZY = { chars: 4000 }; // an object so a test can lower it
+
+// The app's own tools that most requests never use and that take the most room: sent the same way while Settings → Tool
+// permissions → "Load tools when needed" is on. What a reply lives on (files, commands, search, a notebook's sources,
+// finish) is always sent whole. The list of tools stays the same during a reply, so providers keep it cached.
+const DEFERRED = new Set([
+  'app_smoke_run', 'command_remove', 'app_help', 'skill_create', 'skill_write',
+  'nb_read', 'nb_search', 'nb_ask', 'nb_note', 'nb_note_edit', 'nb_find_sources', 'nb_add_source', 'nb_tick', 'nb_studio',
+  'studio_create', 'notebook_create_note', 'notebook_find_sources',
+  'create_file', 'project_create_file', 'project_edit_file', 'project_replace', 'image_create', 'video_create',
+]);
+const MIN_SAVED = 2000; // characters: under this the extra round costs more than it saves
+export const lazyTools = () => getSetting('tools_lazy') !== '0';
+export const setLazyTools = (on: boolean) => setSetting('tools_lazy', on ? null : '0');
 
 // OpenAI function names: ^[a-zA-Z0-9_-]{1,64}$, and they must be unique.
 function fnName(raw: string, taken: Map<string, Entry>) {
@@ -243,39 +260,53 @@ export async function buildToolset(
     prompt = [prompt, mcpBlock].filter(Boolean).join('\n\n');
   }
 
-  const fnOf = (e: Entry) => ('function' in e.def ? e.def.function : null);
   const lazy = JSON.stringify([...mcpNames].map((n) => fnOf(entries.get(n)!)?.parameters)).length > MCP_LAZY.chars;
-  if (lazy) entries.set('mcp_schema', mcpSchemaTool(entries, mcpNames));
-  // the full schema stays on the entry: argsProblem checks a call against it, and refuses one sent without reading it
-  const slim = (n: string, e: Entry): ChatCompletionTool => ({
-    type: 'function',
-    function: { name: n, description: `${chatLine(fnOf(e)?.description ?? '')} Arguments: call mcp_schema first.`, parameters: { type: 'object', properties: {} } },
-  });
-  return { defs: [...entries].map(([n, e]) => (lazy && mcpNames.has(n) ? slim(n, e) : e.def)), prompt, entries, errors, skillLines, mcpInstructions };
+  const ts: Toolset = { defs: [...entries.values()].map((e) => e.def), prompt, entries, errors, skillLines, mcpInstructions };
+  if (lazy) slimTools(ts, mcpNames);
+  return ts;
 }
 
-function mcpSchemaTool(entries: Map<string, Entry>, names: Set<string>): Entry {
+const fnOf = (e: Entry) => ('function' in e.def ? e.def.function : null);
+// additionalProperties: llama.cpp holds a call to the schema it was sent, and would allow only {} without it
+const slimDef = (name: string, e: Entry): ChatCompletionTool => ({
+  type: 'function',
+  function: { name, description: `${chatLine(fnOf(e)?.description ?? '')} Arguments: call tool_schema first.`, parameters: { type: 'object', properties: {}, additionalProperties: true } },
+});
+
+// Sends these tools as a name and a line. The full schema stays on the entry: a call is checked against it.
+function slimTools(ts: Toolset, names: Set<string>) {
+  ts.slim = new Set([...(ts.slim ?? []), ...names]);
+  ts.defs = ts.defs.map((d) => ('function' in d && names.has(d.function.name) ? slimDef(d.function.name, ts.entries.get(d.function.name)!) : d));
+  if (!ts.entries.has('tool_schema')) withEntries(ts, [['tool_schema', schemaTool(ts.entries)]]);
+}
+
+export function deferTools(ts: Toolset) {
+  const saved = (n: string) => JSON.stringify(ts.entries.get(n)!.def).length - JSON.stringify(slimDef(n, ts.entries.get(n)!)).length;
+  const names = [...DEFERRED].filter((n) => ts.entries.has(n) && saved(n) > 0);
+  if (names.reduce((t, n) => t + saved(n), 0) > MIN_SAVED) slimTools(ts, new Set(names));
+}
+
+const schemaText = (name: string, e: Entry) => `${name}: ${fnOf(e)?.description ?? ''}\nArguments (JSON schema): ${JSON.stringify(fnOf(e)?.parameters ?? {})}`;
+
+function schemaTool(entries: Map<string, Entry>): Entry {
   return {
     def: {
       type: 'function',
       function: {
-        name: 'mcp_schema',
-        description: 'The arguments of MCP tools (named mcp__…), which are listed without them. Call it with the tools you are about to use, then call them as it says.',
-        parameters: { type: 'object', properties: { tools: { type: 'array', items: { type: 'string' }, description: 'Tool names, e.g. ["mcp__github__create_issue"]' } }, required: ['tools'] },
+        name: 'tool_schema',
+        description: 'The full description and arguments of tools that are listed without them ("call tool_schema first"). Call it once with every such tool you are about to use, then call them as it says.',
+        parameters: { type: 'object', properties: { tools: { type: 'array', items: { type: 'string' }, description: 'Tool names, as listed' } }, required: ['tools'] },
       },
     },
     approvalKey: () => null,
     parallel: true,
     run: async (a) => {
       const asked = (Array.isArray(a.tools) ? a.tools : [a.tools]).map(String);
-      const known = asked.filter((n) => names.has(n));
-      const unknown = asked.filter((n) => !names.has(n));
-      if (!known.length) return { ok: false, text: `No MCP tool named ${unknown.join(', ') || '(none)'}. Tools: ${[...names].join(', ')}` };
-      const shown = known.map((n) => {
-        const f = 'function' in entries.get(n)!.def ? (entries.get(n)!.def as { function: { description?: string; parameters?: unknown } }).function : null;
-        return `${n}: ${f?.description ?? ''}\nArguments (JSON schema): ${JSON.stringify(f?.parameters ?? {})}`;
-      });
-      return { ok: true, text: `${shown.join('\n\n')}${unknown.length ? `\n\nNo MCP tool named ${unknown.join(', ')}.` : ''}` };
+      const known = asked.filter((n) => entries.has(n));
+      const unknown = asked.filter((n) => !entries.has(n));
+      if (!known.length) return { ok: false, text: `No tool named ${unknown.join(', ') || '(none)'}. Tools: ${[...entries.keys()].join(', ')}` };
+      const shown = known.map((n) => schemaText(n, entries.get(n)!));
+      return { ok: true, text: `${shown.join('\n\n')}${unknown.length ? `\n\nNo tool named ${unknown.join(', ')}.` : ''}` };
     },
   };
 }
@@ -318,7 +349,8 @@ export async function runTool(ts: Toolset, c: ToolCall, signal: AbortSignal, upd
   const args = parseArgs(c.args);
   if (!args) return { ok: false, text: `The arguments are not a valid JSON object: ${c.args}` };
   const problem = argsProblem(e.def, args);
-  if (problem) return { ok: false, text: problem };
+  // called without reading its arguments first: they come with the refusal, so the next call is right
+  if (problem) return { ok: false, text: ts.slim?.has(c.name) ? `${problem}\n\n${schemaText(c.name, e)}` : problem };
   try {
     const r = await e.run(args, signal, update);
     return { ...r, text: r.text.length > MAX_RESULT ? `${r.text.slice(0, MAX_RESULT)}\n…[cut]` : r.text };

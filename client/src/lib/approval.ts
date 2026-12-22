@@ -6,7 +6,8 @@ export interface ApprovalMeta {
   id: ApprovalMode;
   short: string;
   title: string;
-  description: string;
+  description: string; // one line, in the menu
+  detail: string; // in Settings → Tool permissions
   badge?: string;
   danger?: boolean;
 }
@@ -17,20 +18,23 @@ export const APPROVAL_MODES: readonly ApprovalMeta[] = [
     id: 'ask',
     short: 'Ask',
     title: 'Ask before each change',
-    description: 'You approve every change (files, notes, sources) and every command.',
+    description: 'Every change and every command',
+    detail: 'You approve every change (files, notes, sources) and every command.',
     badge: 'Default',
   },
   {
     id: 'edits',
     short: 'Auto edits',
     title: 'Ask only for commands',
-    description: 'It changes files and notes and tries its pages in the browser without asking; you approve each command and Studio item.',
+    description: 'Files change freely, commands ask',
+    detail: 'It changes files and notes, and tries its pages in the browser, without asking. You approve each command and Studio item.',
   },
   {
     id: 'all',
     short: 'Never ask',
     title: 'Never ask',
-    description: 'It changes files and runs commands without asking. Use only in trusted folders.',
+    description: 'Only dangerous commands ask',
+    detail: 'It changes files and runs commands without asking; only a command recognized as dangerous still asks. Use it in folders you trust.',
     danger: true,
   },
 ];

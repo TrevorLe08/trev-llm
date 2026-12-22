@@ -228,6 +228,9 @@ export function toolAction(c: ToolCall): ToolAction {
       return browserStep(c, { kind: 'read', verb: a.zoom ? 'Zoomed into' : a.look === true ? 'Looked at' : 'Read', target: a.zoom ? `the open page ${zoomAt(a.zoom)}` : 'the open page', noun: 'page' });
     case 'ui_format': // a model on this computer reads the shapes of the blocks it is about to draw (server chat/ui-blocks.ts)
       return { kind: 'read', verb: 'Read the layout of', target: Array.isArray(a.types) ? a.types.map(str).join(', ') : 'a block' };
+    case 'mcp_schema': // its name in older chats
+    case 'tool_schema': // the arguments of tools sent as a name and a line (server tools/index.ts slimTools)
+      return { kind: 'read', verb: 'Loaded tools', target: Array.isArray(a.tools) ? a.tools.map(str).join(', ') : '' };
     case 'browser_find':
       return browserStep(c, { kind: 'search', verb: 'Found on page', target: `"${str(a.text)}"` });
     case 'browser_inspect':

@@ -7,7 +7,7 @@ import { canStopThinking, isEmbeddingModel } from '../models/gguf.ts';
 import { scanModels } from '../models/llama.ts';
 import { listModelsWithState, type ModelInfo } from '../models/providers.ts';
 
-// Global models picked on Models → Agent for planning rounds, subagents, and browser testing.
+// Global models picked on Roles → Agent for planning rounds, subagents, and browser testing.
 export const AgentModelChoice = ModelChoice;
 export type AgentModelChoice = ModelChoice;
 export const PLAN_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const;

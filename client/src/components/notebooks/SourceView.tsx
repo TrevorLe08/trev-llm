@@ -51,7 +51,7 @@ export default function SourceView({ notebookId, source, onBack }: { notebookId:
       if (roleTarget?.location === 'cloud' && cloudRule) return showError(`${cloudRule}: ${roleTarget.name} is a cloud provider.`);
       if (!(await confirmCloudSend(roleProvider, 1, undefined, notebookId))) return;
     } else {
-      if (!model || model === AUTO) return showError('Pick a vision model in the top bar (or set one under Models → Roles → Vision OCR).');
+      if (!model || model === AUTO) return showError('Pick a vision model in the top bar (or set one under Roles → Vision OCR).');
       if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
       if (!(await confirmCloudSend(provider, 1, undefined, notebookId))) return;
     }

@@ -4,6 +4,7 @@ import type { ChatCompletionContentPart, ChatCompletionContentPartImage, ChatCom
 import { UPLOAD_DIR, type AttachmentRow, type MessageRow } from '../core/db.ts';
 import { expandSkillCommand, scanSkills } from '../tools/skills.ts';
 import type { Round, ToolCall } from '../tools/index.ts';
+import { estTokens } from './context.ts';
 import { attachmentsOf, loadAttachments } from './store.ts';
 import { expandTutor } from './tutor.ts';
 import { expandAgentCommand } from '../agent/commands.ts';
@@ -32,6 +33,14 @@ export const midRun = (said: string[] = []) => said.map((t): ChatCompletionMessa
 // (400 without it, or through a gateway the model thinks it all over again every step), llama.cpp's templates use it.
 export const thoughtOf = (r: Pick<Round, 'reasoning'>, thoughts: boolean) => (thoughts && r.reasoning ? { reasoning_content: r.reasoning } : {});
 
+// An earlier reply's long thinking keeps its end, where it decided: a model may think 180k characters in one step, and all
+// of it would go with every step of every later message. Only once the chat fills half the model's window: changing what
+// was sent voids the provider's cache from there on, which costs more than it saves while there is room. The field stays,
+// since DeepSeek refuses a call without it, and the reply being written keeps its thinking whole (generate.ts).
+export const OLD_THOUGHT = 2000; // characters kept, of thinking more than twice as long
+const CROWDED = 0.5;
+export const oldThought = (s = '') => (s.length > 2 * OLD_THOUGHT ? s.slice(-OLD_THOUGHT).replace(/^[^\n]*\n(?=.)/s, '') : s);
+
 function parseProviderId(statsJson: string | null): string | null {
   if (!statsJson) return null;
   try {
@@ -47,6 +56,7 @@ function assistantHistory(
   nativeTools: boolean,
   thoughts: boolean,
   providerCtx?: { currentId: string; switched?: boolean; keepFullTools?: boolean },
+  crowded = false,
 ): ChatCompletionMessageParam[] {
   const rounds: Round[] | null = m.steps_json ? JSON.parse(m.steps_json) : null;
   if (!rounds) return [{ role: 'assistant', content: m.content }];
@@ -62,16 +72,20 @@ function assistantHistory(
   const keepThoughts = thoughts && !foreign;
   const keepExtra = !foreign;
   const keepFull = !!providerCtx?.keepFullTools && !foreign;
+  const thought = (r: Round) => thoughtOf(crowded ? { reasoning: oldThought(r.reasoning) } : r, keepThoughts);
+  // finish's result repeats its summary, which is sent as the call's arguments and as the reply's text already
+  const resultOf = (c: ToolCall) =>
+    c.status === 'pending' || c.status === 'running' ? NOT_RUN : c.name === 'finish' && c.status === 'done' ? 'Shown to the user.' : keepFull ? (c.result ?? '') : oldResult(c.result);
   return rounds.flatMap((r): ChatCompletionMessageParam[] => [
     ...midRun(r.said),
     ...((r.calls.length
       ? [
-          { role: 'assistant', content: r.content || null, tool_calls: toolCallParams(r.calls, keepExtra), ...thoughtOf(r, keepThoughts) },
+          { role: 'assistant', content: r.content || null, tool_calls: toolCallParams(r.calls, keepExtra), ...thought(r) },
           // pending/running: saved mid-run before a restart, or by a version that kept them as Stop left them
-          ...r.calls.map((c) => ({ role: 'tool' as const, tool_call_id: c.id, content: c.status === 'pending' || c.status === 'running' ? NOT_RUN : keepFull ? (c.result ?? '') : oldResult(c.result) })),
+          ...r.calls.map((c) => ({ role: 'tool' as const, tool_call_id: c.id, content: resultOf(c) })),
         ]
       : r.content
-        ? [{ role: 'assistant', content: r.content, ...thoughtOf(r, keepThoughts) }]
+        ? [{ role: 'assistant', content: r.content, ...thought(r) }]
         : []) as ChatCompletionMessageParam[]),
   ]);
 }
@@ -90,13 +104,15 @@ export function toApiMessages(
   notebook = false,
   thoughts = false,
   agent = false,
-  providerCtx?: { currentId: string; switched?: boolean; keepFullTools?: boolean },
+  providerCtx?: { currentId: string; switched?: boolean; keepFullTools?: boolean; window?: number }, // window: the model's, in tokens
 ): ChatCompletionMessageParam[] {
+  // measured on the whole thinking, so it does not flip back once that is cut
+  const crowded = !!providerCtx?.window && history.reduce((n, m) => n + estTokens(m.steps_json ?? m.content), 0) > providerCtx.window * CROWDED;
   const out: ChatCompletionMessageParam[] = systemPrompt.trim() ? [{ role: 'system', content: systemPrompt }] : [];
   const skills = history.some((m) => m.role === 'user' && m.content.includes('/')) ? scanSkills() : [];
   for (const m of history) {
     if (m.role === 'assistant') {
-      out.push(...assistantHistory(m, nativeTools, thoughts, providerCtx));
+      out.push(...assistantHistory(m, nativeTools, thoughts, providerCtx, crowded));
       continue;
     }
     const content = (notebook && expandTutor(m.content)) || (agent && expandAgentCommand(m.content)) || expandSkillCommand(m.content, skills, { mode: agent ? 'agent' : 'chat' });

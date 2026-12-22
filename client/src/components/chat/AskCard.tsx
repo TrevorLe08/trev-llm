@@ -83,8 +83,9 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
           // a command: the question, then the command itself as a highlighted block (toolParts' first part)
           // a /plan task, before its plan was OK'd: this once or not (server PLAN_KEY), Always would let the next ones through
           const options = c.once ? APPROVE.filter((o) => o.label !== 'Always allow') : APPROVE;
-          if (a.kind === 'run') return { title: `${lead}Allow to run this command?${c.risky ? ' The decision model rated it risky, so it asks this once.' : ''}`, options, multi: false, code: toolParts(c)[0] };
-          return { title: `${lead}Allow: ${a.verb}${a.target ? ` ${a.target}` : ''}?`, options, multi: false };
+          if (a.kind === 'run') return { title: `${lead}Allow to run this command?${c.risky ? ' It may delete, overwrite, change the system or send data out, so it asks this once.' : ''}`, options, multi: false, code: toolParts(c)[0] };
+          const held = c.firstTest === 'locked' ? ' /first-test locked the tests: it wants to change one after seeing it fail.' : c.firstTest ? ' /first-test: no test has failed yet, and it wants to write code.' : '';
+          return { title: `${lead}Allow: ${a.verb}${a.target ? ` ${a.target}` : ''}?${held}`, options, multi: false };
         }),
         other: agent ? 'Deny, and tell it what to do instead' : '',
         skip: false,

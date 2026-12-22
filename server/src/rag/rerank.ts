@@ -13,7 +13,7 @@ import { EmbedChoice } from './embed.ts';
 
 // A reranker reads the question and each passage together and scores how well the passage answers it: more exact
 // than the keyword and meaning rankings, which look at each side alone, but slower, so it only reorders their best
-// POOL. Optional, picked on the Models page beside the embedding model; without one, or while it fails, the fused
+// POOL. Optional, picked on the Models tab of the provider beside the embedding model; without one, or while it fails, the fused
 // ranking stands.
 export function rerankChoice(): EmbedChoice | null {
   try {

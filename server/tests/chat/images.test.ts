@@ -193,7 +193,7 @@ test('a Trev keeps pictures as its files, an agent writes them in its folder, a 
   const conv = (await call('POST', '/conversations', {})).data.conversation.id;
   chats.length = 0;
   await send(conv, 'vẽ con mèo');
-  assert.deepEqual(toolNames(chats[0]), ['create_file', 'ui_format']); // a model on this computer looks the ui shapes up
+  assert.deepEqual(toolNames(chats[0]), ['create_file', 'ui_format', 'tool_schema']); // a model on this computer looks the ui shapes up
 });
 
 test('the Title tab tests any model without keeping it', async () => {

@@ -159,7 +159,7 @@ function LiveContext({
 
 // Right panel of a chat: how full the context is, which skills / MCP tools were used, and which files were sent
 // (a project chat takes no attachments: its Sources are listed instead).
-// Model settings (system prompt, sampling) live on the Models page.
+// Model settings (system prompt, sampling) live on the provider's Models tab.
 // notebook: inside a notebook's left panel (components/notebooks/SourcesPanel.tsx), which lists the sources itself:
 // only the context, the skills and the tools. sources={false}: a Trev chat's panel (TrevPanel.tsx) has its files in a tab.
 export default function InfoPanel({ conversationId, notebook: inPanel, sources: showSources = true, onClose }: { conversationId?: string; notebook?: boolean; sources?: boolean; onClose?: () => void }) {
@@ -184,7 +184,7 @@ export default function InfoPanel({ conversationId, notebook: inPanel, sources: 
   const notebook = useQuery({ ...notebookQuery(notebookId ?? ''), enabled: !!notebookId }).data;
   const sent = messages.findLast((m) => m.stats?.sources)?.stats?.sources;
   const studio = useStudioSpend(notebookId ?? '', conversationId ?? '');
-  // What the replies on screen cost, for those whose model has a price (Models page → its Settings)
+  // What the replies on screen cost, for those whose model has a price (the provider's Models tab → its Settings)
   const prices = usePrices();
   const { data: providers = [] } = useQuery(providersQuery);
   const activeProviderId = useStore((s) => s.providerId);

@@ -5,6 +5,7 @@ import { Link, useLocation } from 'react-router';
 import { toast } from 'sonner';
 import { Database, Folder, List, Play, Trash2 } from 'lucide-react';
 import { api } from '@/api/client.ts';
+import { LLAMA } from '@/api/llama.ts';
 import { embeddingQuery, llamaQuery, modelsQuery, providersQuery, queryClient, rolesSummaryQuery } from '@/api/queries.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
 import ModelDropdown from '@/components/models/ModelDropdown.tsx';
@@ -98,8 +99,8 @@ export default function EmbeddingPanel() {
               <>
                 <p>
                   Local GGUF embedding models share folders with the{' '}
-                  <Link to="/models" className="underline underline-offset-2 hover:text-foreground">
-                    Chat models tab
+                  <Link to={`/settings/providers/${LLAMA}?tab=models`} className="underline underline-offset-2 hover:text-foreground">
+                    provider's Models tab
                   </Link>{' '}
                   and run in their own llama-server. Set GPU offload to 0 layers there to leave GPU memory to the chat model.
                 </p>

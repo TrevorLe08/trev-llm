@@ -36,7 +36,7 @@ export interface ModelDropdownProps {
   onReload?: () => void; // a button beside the search that fetches the provider's list again
 }
 
-// Searchable model popover shared between the chat bar (pill) and Models page tabs (field).
+// Searchable model popover shared between the chat bar (pill) and Roles page (field).
 export default function ModelDropdown({
   options,
   value,

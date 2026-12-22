@@ -11,7 +11,7 @@ import { Params, apiParams } from './schema.ts';
 import { defaultTitle } from './store.ts';
 import { cutOff, streamRound } from './stream.ts';
 
-// The model that names a chat after its first exchange (Models page, Title tab): a provider's text model, or one at a
+// The model that names a chat after its first exchange (Roles page, Title): a provider's text model, or one at a
 // sub provider. With none, a chat keeps the first line of its first message as its title.
 export const TitleChoice = ModelChoice;
 export type TitleChoice = ModelChoice;

@@ -148,7 +148,7 @@ providers.put('/:id/stars', (req, res) => {
   res.json({ ok: true });
 });
 
-// Hides or shows several models at once (a new provider lists dozens): hidden ones stay on the Models page only.
+// Hides or shows several models at once (a new provider lists dozens): hidden ones stay on the Models tab of the provider only.
 providers.put('/:id/hidden', (req, res) => {
   const { models, hidden } = z.object({ models: z.array(z.string().min(1)).max(5000), hidden: z.boolean() }).parse(req.body);
   const p = getProvider(req.params.id);

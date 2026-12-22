@@ -1,9 +1,10 @@
 import { lookup, type LookupAddress } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
-import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { BlockList, connect, isIP, type AddressInfo, type LookupFunction } from 'node:net';
 import { HttpError } from '../core/http.ts';
 import { address, HEADERS, htmlText, MAX_BODY, MAX_HOPS, WEB_MS } from '../agent/web.ts';
+import { headless } from './video-render.ts';
 import { abstractOnly, openPdf, pirate, type Paper } from '../tools/academic.ts';
 
 // A page of the web read to become a notebook source (plan N5). Unlike an agent's web_fetch, which may read a dev server
@@ -75,10 +76,94 @@ export async function fetchSource(raw: string, title: string, signal: AbortSigna
     if (r.type === 'text/html' || r.type === 'application/xhtml+xml') text = htmlText(r.data.toString('utf8'), url.href);
     else if (!r.type || r.type.startsWith('text/') || /(json|xml)$/.test(r.type)) text = r.data.toString('utf8');
     else throw new HttpError(400, `${url.href} is not a page or a PDF (${r.type})`);
-    if (!text.replace(/^# .*$/m, '').trim()) throw new HttpError(400, `${url.href} has no text to read (a page built by its scripts?)`);
+    if (!text.replace(/^# .*$/m, '').trim()) throw Object.assign(new HttpError(400, `${url.href} has no text to read (a page built by its scripts?)`), { scripted: true });
     if (r.cut) text += `\n\n…[the page is longer: only its first ${MAX_BODY / 1024 / 1024} MB were read]`;
     const heading = /^# (.+)$/m.exec(text)?.[1] ?? '';
     return { url: url.href, name: `${fileName(title) || fileName(heading) || url.hostname}.md`, mime: 'text/plain', data: Buffer.from(text, 'utf8') };
+  }
+}
+
+// What the headless browser below reaches the web through: each address is checked as guard checks fetchSource's, at the
+// connection itself, whatever the page's scripts, redirects or frames ask for.
+async function guardedProxy() {
+  const refused = (host: string, port: string | number) => {
+    const ip = host.replace(/^\[|\]$/g, '');
+    return !ALLOW.includes(`${host}:${port}`) && !!isIP(ip) && blockedAddress(ip);
+  };
+  const lookupFor = (host: string, port: string | number) => (ALLOW.includes(`${host}:${port}`) ? undefined : guard);
+  const server = http.createServer((req, res) => {
+    const no = () => void (res.headersSent ? res.destroy() : res.writeHead(502).end());
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '');
+    } catch {
+      return no(); // asked as a site of its own, not as a proxy
+    }
+    if (url.protocol !== 'http:' || refused(url.hostname, url.port || 80)) return no();
+    const { 'proxy-connection': _p, 'proxy-authorization': _a, ...headers } = req.headers;
+    const up = http.request(url, { method: req.method, headers, lookup: lookupFor(url.hostname, url.port || 80) }, (r) => {
+      res.writeHead(r.statusCode ?? 502, r.headers);
+      r.pipe(res);
+      r.on('error', no);
+    });
+    up.on('error', no);
+    res.on('close', () => up.destroy());
+    req.pipe(up);
+  });
+  server.on('connect', (req, socket, head) => {
+    const m = /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(req.url ?? '');
+    socket.on('error', () => undefined);
+    if (!m || refused(m[1], m[2])) return void socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+    const up = connect({ host: m[1].replace(/^\[|\]$/g, ''), port: Number(m[2]), lookup: lookupFor(m[1], m[2]) }, () => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      up.write(head);
+      up.pipe(socket).pipe(up);
+    });
+    up.on('error', () => socket.destroy());
+    socket.on('close', () => up.destroy());
+  });
+  await new Promise<void>((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
+  return { at: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, close: () => (server.closeAllConnections(), server.close()) };
+}
+
+// A page its scripts build, as the text a browser ends up showing: for a page fetchSource read nearly nothing of. In the
+// app's own Chromium with a new empty profile, no sign-in, nothing downloaded. One page at a time: each is a browser.
+let rendering: Promise<unknown> = Promise.resolve();
+const RENDER_MS = 30_000;
+export function renderSource(raw: string, title: string, signal: AbortSignal): ReturnType<typeof fetchSource> {
+  const mine = rendering.then(() => render(raw, title, signal));
+  rendering = mine.catch(() => undefined);
+  return mine;
+}
+async function render(raw: string, title: string, signal: AbortSignal): ReturnType<typeof fetchSource> {
+  signal.throwIfAborted();
+  const target = address(raw);
+  const proxy = await guardedProxy();
+  let browser: Awaited<ReturnType<typeof headless>> | undefined;
+  const quit = () => void browser?.close().catch(() => undefined);
+  signal.addEventListener('abort', quit);
+  try {
+    browser = await headless('Reading a page built by its scripts', {
+      // loopback goes through the proxy too, and WebRTC may not go around it
+      args: [`--proxy-server=${proxy.at}`, '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
+    });
+    signal.throwIfAborted();
+    const page = await (await browser.createBrowserContext({ downloadBehavior: { policy: 'deny' } })).newPage();
+    await page.setRequestInterception(true);
+    page.on('request', (r) => void (['image', 'media', 'font'].includes(r.resourceType()) ? r.abort() : r.continue()).catch(() => undefined));
+    // a page that never goes quiet (a chat box, a ticker) is read as it stands when the time is up
+    await page.goto(target.href, { waitUntil: 'networkidle2', timeout: RENDER_MS }).catch((err: Error) => {
+      if (err.name !== 'TimeoutError') throw new HttpError(400, `${target.host} could not be opened in the browser: ${err.message}`);
+    });
+    const url = address(page.url());
+    if (pirate(url.href)) throw new HttpError(400, `${url.hostname} shares papers without their publishers' leave: it is not read`);
+    const text = htmlText((await page.content()).slice(0, MAX_BODY), url.href);
+    const heading = /^# (.+)$/m.exec(text)?.[1] ?? '';
+    return { url: url.href, name: `${fileName(title) || fileName(heading) || url.hostname}.md`, mime: 'text/plain', data: Buffer.from(text, 'utf8') };
+  } finally {
+    signal.removeEventListener('abort', quit);
+    await browser?.close().catch(() => undefined);
+    proxy.close();
   }
 }
 

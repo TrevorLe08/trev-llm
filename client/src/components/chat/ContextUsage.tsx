@@ -333,6 +333,7 @@ export default function ContextUsage({
                 max={90}
                 step={5}
                 value={[effectivePct]}
+                disabled={busy}
                 onValueChange={([v]) => setDraftPct(v)}
                 onValueCommit={([v]) => onAutoCompactChange(v)}
                 aria-label="Auto-compact threshold (%)"

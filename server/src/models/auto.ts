@@ -60,7 +60,7 @@ const isCooling = (providerId: string, model: string, now: number) => (cooling.g
  * are left out until they work again, and so are hidden ones); starred models come before the rest. Within those a hard
  * task (code, reasoning) takes the most capable model first, then the cheapest; anything else the cheapest first, and
  * for a short question a small fast one; otherwise the provider's own list order wins. Price is input + output per
- * million tokens (`price`: typed on the Models page or listed by the provider); a model without one counts as the middle
+ * million tokens (`price`: typed on the Models tab of the provider or listed by the provider); a model without one counts as the middle
  * of the known prices, so pricing a few models does not push the rest to either end. `sticky` (the model auto used last
  * in this chat) stays first while it still qualifies, so a conversation keeps one voice and format.
  */

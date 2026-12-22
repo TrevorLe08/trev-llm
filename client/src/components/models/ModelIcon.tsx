@@ -33,7 +33,7 @@ export default function ModelIcon({ model, icon, className }: { model: string; i
   return <IconView icon={iconFor(model, icon)} className={className} />;
 }
 
-// The icon of a model of any one provider (not only the one the page is on): the one picked on the Models page, else
+// The icon of a model of any one provider (not only the one the page is on): the one picked on the provider's Models tab, else
 // the logo its name suggests.
 export function ProviderModelIcon({ providerId, model, className }: { providerId?: string; model: string; className?: string }) {
   const picked = useQuery(modelsQuery(providerId ?? '')).data?.find((m) => m.id === model)?.icon;

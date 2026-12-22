@@ -151,7 +151,7 @@ export const replySteps = (conversationId: string, dirs: string | string[], repl
     return [...steps].sort((a, b) => a - b);
   });
 // Steps that only read or talk: no snapshot after them. The page shows Go back on the other steps (client StepsGroup).
-export const READ_ONLY_TOOL = /^(?:ws_list|ws_read|ws_search|command_output|command_wait|command_remove|sub_agent_wait|sub_agent_close|todo_write|exit_plan_mode|enter_plan_mode|finish|ask_user|web_\w+|browser_\w+|screenshot|mcp_schema|ui_format)$/;
+export const READ_ONLY_TOOL = /^(?:ws_list|ws_read|ws_search|command_output|command_wait|command_remove|sub_agent_wait|sub_agent_close|todo_write|exit_plan_mode|enter_plan_mode|finish|ask_user|web_\w+|browser_\w+|screenshot|mcp_schema|tool_schema|ui_format)$/;
 
 // Path -> git status letter (A, M, D…) of the files that differ between two commits (`to` undefined: between `from`
 // and what `git add -A` last put in the index, which is the folder as it is).

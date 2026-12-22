@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Cpu, Download, Globe, HardDrive, MessagesSquare, RotateCcw, ScanText, Trash2, TriangleAlert } from 'lucide-react';
+import { ChevronRight, Cpu, Download, Globe, HardDrive, KeyRound, MessagesSquare, RotateCcw, ScanText, Trash2, TriangleAlert } from 'lucide-react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { queryClient } from '@/api/queries.ts';
 import { showError } from '@/state/store.ts';
 import { ask } from '@/components/layout/AskDialog.tsx';
+import { SettingGroup, SettingRow } from '@/components/layout/SettingGroup.tsx';
 import BrowseButton from '@/components/layout/BrowseButton.tsx';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { chromiumQuery, downloadChromium } from '@/api/chromium.ts';
@@ -38,9 +41,21 @@ const size = (n: number) => (n < 1024 ** 2 ? `${Math.ceil(n / 1024)} KB` : n < 1
 // Settings → Storage: pick the data folder and llama.cpp's, moving what is there or using the folder as it is (it
 // takes effect when the app starts again: the copy is made then, before anything opens it), and clean up.
 export function StorageSettings() {
-  const { data: s } = useQuery(storageQuery);
+  const { data: s, error, refetch, isFetching } = useQuery(storageQuery);
   const [restarting, setRestarting] = useState(false);
-  if (!s) return null;
+  if (!s)
+    return error && !isFetching ? (
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="text-destructive">Storage settings could not be read: {error.message}</span>
+        <Button variant="outline" size="sm" onClick={() => void refetch()}>
+          <RotateCcw /> Try again
+        </Button>
+      </div>
+    ) : (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Spinner kind="busy" /> Loading…
+      </p>
+    );
 
   // The server stops and starts again (copying first when something moves): wait until it answers, then load the
   // page anew, on the new data. A long copy (about 1 GB) takes a minute or so.
@@ -62,7 +77,7 @@ export function StorageSettings() {
   const moving = s.move || s.llama.move;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {s.restart && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
           <TriangleAlert className="size-3.5 shrink-0" />
@@ -78,56 +93,53 @@ export function StorageSettings() {
         </div>
       )}
 
-      <FolderChoice
-        what="data"
-        icon={<HardDrive className="size-4 shrink-0 text-muted-foreground" />}
-        title="Where your data is kept"
-        help="Everything the app keeps is in this folder: chats, Trevs and notebooks with their files, Studio items with their sounds and pictures, models' settings and the app's database."
-        current={s.current}
-        next={s.next}
-        isDefault={s.next === s.default}
-        fixed={s.fixed}
-        placeholder="D:\Trev LLM\data"
-      />
-      <FolderChoice
-        what="llama"
-        icon={<Cpu className="size-4 shrink-0 text-muted-foreground" />}
-        title="Where llama.cpp is kept"
-        help="Its build (bin\<version>\llama-server.exe, found there without setting its path on the Models page) and the files it starts models with. Inside the data folder unless you pick one of its own, e.g. beside it."
-        current={s.llama.current}
-        next={s.llama.next}
-        isDefault={!s.llama.own}
-        fixed={s.fixed}
-        placeholder="D:\Trev LLM\llama"
-      />
-      {!s.fixed && (
-        <p className="text-xs text-muted-foreground">
-          The choice is kept in <code>{s.config}</code>, outside the data, so the app finds the folders wherever they are.
-        </p>
-      )}
+      <SettingGroup title="Folders">
+        <FolderRow what="data" icon={<HardDrive />} title="Your data" help="Chats, Trevs, notebooks, Studio items, settings and the database." current={s.current} next={s.next} isDefault={s.next === s.default} fixed={s.fixed} placeholder="D:\Trev LLM\data" />
+        <FolderRow
+          what="llama"
+          icon={<Cpu />}
+          title="llama.cpp"
+          help="Its build (bin\<version>\llama-server.exe is found there by itself) and the files it starts models with."
+          current={s.llama.current}
+          next={s.llama.next}
+          isDefault={!s.llama.own}
+          fixed={s.fixed}
+          placeholder="D:\Trev LLM\llama"
+        />
+      </SettingGroup>
+      <p className="-mt-4 px-0.5 text-xs text-muted-foreground">
+        {s.fixed ? (
+          'This server was started with the DATA_DIR variable, which sets its folders: change it there.'
+        ) : (
+          <>
+            This choice is kept in <code className="break-all">{s.config}</code>, outside the data.
+          </>
+        )}
+      </p>
 
-      <AppBrowser />
+      <SettingGroup title="Tools the app uses">
+        <AppBrowser />
+        <OcrEngine />
+      </SettingGroup>
 
-      <OcrEngine />
-
-      <section className="space-y-2">
-        <h2 className="text-sm font-medium">All chats</h2>
-        <p className="text-xs text-muted-foreground">Every chat in one list: plain chats, Trev and notebook chats, and agent tasks. Open, rename, or tick several and delete them together.</p>
-        <Button variant="outline" asChild>
-          <Link to="/chats">
-            <MessagesSquare /> All chats <ChevronRight className="text-muted-foreground" />
-          </Link>
-        </Button>
-      </section>
+      <SettingGroup title="Chats">
+        <SettingRow icon={<MessagesSquare />} title="All chats" help="Every chat and agent task in one list: open, rename, or delete several together.">
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/chats">
+              Open <ChevronRight />
+            </Link>
+          </Button>
+        </SettingRow>
+      </SettingGroup>
 
       <CleanUp />
     </div>
   );
 }
 
-// The app's own Chromium (api/chromium.ts): downloaded only when the user says so, here or when a feature asks.
 function OcrEngine() {
   const { data: o } = useQuery(ocrQuery);
+  const [editing, setEditing] = useState(false);
   const [bin, setBin] = useState('');
   const [saving, setSaving] = useState(false);
   useEffect(() => setBin(o?.customPath ?? ''), [o?.customPath]);
@@ -137,6 +149,7 @@ function OcrEngine() {
     try {
       const updated = await api<OcrEngineInfo>('/settings/ocr', 'PUT', { path: next });
       queryClient.setQueryData(ocrQuery.queryKey, updated);
+      setEditing(false);
       toast.success(next ? 'Tesseract path saved.' : 'Reset to automatic OCR detection.');
     } catch (e) {
       showError((e as Error).message);
@@ -146,94 +159,140 @@ function OcrEngine() {
   };
 
   return (
-    <section className="space-y-2.5">
-      <h2 className="flex items-center gap-2 text-sm font-medium">
-        <ScanText className="size-4 shrink-0 text-muted-foreground" /> OCR engine
-      </h2>
-      <p className="text-xs text-muted-foreground">
-        Scanned PDFs use native Tesseract when installed (much faster than the built-in WASM worker). Install via{' '}
-        <code>winget install UB-Mannheim.TesseractOCR</code> on Windows or <code>apt install tesseract-ocr</code> on Linux.
-      </p>
-      {o && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={cn('rounded-full border px-2.5 py-0.5 font-medium', o.engine === 'native' ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground')}>
-            {o.engine === 'native' ? `Native Tesseract v${o.version}` : 'Built-in Tesseract.js (WASM)'}
-          </span>
-          {o.bin && <code className="truncate text-muted-foreground">{o.bin}</code>}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={bin}
-          onChange={(e) => setBin(e.target.value)}
-          placeholder="Optional path to tesseract executable…"
-          className="max-w-md bg-card font-mono text-xs dark:bg-card"
-          aria-label="Custom Tesseract executable path"
-        />
-        <Button variant="outline" size="sm" onClick={() => void save(bin.trim() || null)} disabled={saving || bin.trim() === (o?.customPath ?? '')}>
-          Save
-        </Button>
-        {o?.customPath && (
-          <Button variant="ghost" size="sm" onClick={() => void save(null)} disabled={saving}>
-            Reset
-          </Button>
-        )}
-      </div>
-    </section>
+    <SettingRow
+      icon={<ScanText />}
+      title={
+        <>
+          Reading scanned PDFs {o && <Status ok={o.engine === 'native'}>{o.engine === 'native' ? `Tesseract ${o.version}` : 'Built-in, slower'}</Status>}
+        </>
+      }
+      help={
+        o?.engine === 'native' ? (
+          <code className="break-all">{o.bin}</code>
+        ) : (
+          <>
+            Much faster with Tesseract installed: <code>winget install UB-Mannheim.TesseractOCR</code> (Windows) or <code>apt install tesseract-ocr</code> (Linux).
+          </>
+        )
+      }
+      below={
+        editing && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 sm:pl-7">
+            <Input autoFocus value={bin} onChange={(e) => setBin(e.target.value)} placeholder="Path to tesseract.exe; empty finds it by itself" className="h-8 min-w-48 flex-1 font-mono text-xs" aria-label="Path to Tesseract" />
+            <Button size="sm" onClick={() => void save(bin.trim() || null)} disabled={saving || bin.trim() === (o?.customPath ?? '')}>
+              Save
+            </Button>
+          </div>
+        )
+      }
+    >
+      <Button variant="outline" size="sm" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+        {editing ? 'Close' : 'Set path…'}
+      </Button>
+    </SettingRow>
   );
 }
 
+// The app's own Chromium (api/chromium.ts): downloaded only when the user says so, here or when a feature asks.
 function AppBrowser() {
   const { data: c, error, refetch, isFetching } = useQuery(chromiumQuery);
+  const { data: profile } = useQuery({
+    queryKey: ['settings', 'browser-profile'],
+    queryFn: () => api<{ keep: boolean; inUse: boolean; bytes: number }>('/settings/browser-profile'),
+  });
+  const [clearing, setClearing] = useState(false);
+  const toggleKeep = (keep: boolean) => {
+    queryClient.setQueryData(['settings', 'browser-profile'], (prev: { keep: boolean; inUse: boolean; bytes: number } | undefined) => (prev ? { ...prev, keep } : { keep, inUse: false, bytes: 0 }));
+    void api<{ keep: boolean; inUse: boolean; bytes: number }>('/settings/browser-profile', 'PUT', { keep })
+      .then((res) => queryClient.setQueryData(['settings', 'browser-profile'], res))
+      .catch((e: Error) => {
+        showError(e.message);
+        void queryClient.invalidateQueries({ queryKey: ['settings', 'browser-profile'] });
+      });
+  };
+  const clearSavedProfile = async () => {
+    setClearing(true);
+    try {
+      const res = await api<{ keep: boolean; inUse: boolean; bytes: number }>('/settings/browser-profile', 'DELETE');
+      queryClient.setQueryData(['settings', 'browser-profile'], res);
+      toast.success('Cleared saved sign-ins.');
+    } catch (e) {
+      showError((e as Error).message);
+    } finally {
+      setClearing(false);
+    }
+  };
   const pct = c?.status === 'downloading' && c.total ? Math.floor((c.done / c.total) * 100) : 0;
+  const canDownload = c?.status === 'missing' || c?.status === 'error';
   return (
-    <section className="space-y-2">
-      <h2 className="flex items-center gap-2 text-sm font-medium">
-        <Globe className="size-4 shrink-0 text-muted-foreground" /> The app&apos;s browser
-      </h2>
-      <p className="text-xs text-muted-foreground">
-        Slides, videos and the agent&apos;s browser run in a Chromium of the app&apos;s own, kept in the data folder (about 200 MB to download, 450 MB on disk). It never uses the Edge or Chrome on this computer, nor their sign-ins.
-      </p>
-      {!c ? (
-        error && !isFetching ? (
-          <div className="flex flex-wrap items-center gap-2 text-xs">
+    <>
+      <SettingRow
+        icon={<Globe />}
+        title={
+          <>
+            Browser {c?.status === 'ready' && <Status ok>Ready</Status>}
+          </>
+        }
+        help={
+          !c && error && !isFetching ? (
             <span className="text-destructive">Its state could not be read: {error.message}</span>
+          ) : c?.status === 'error' ? (
+            <span className="text-destructive">{c.error}</span>
+          ) : (
+            <>
+              A Chromium of its own for slides, videos and the agent, apart from your Edge or Chrome
+              {c?.status === 'ready' ? <> ({c.build === 'BROWSER_PATH' ? <code>BROWSER_PATH {c.path}</code> : c.build}).</> : '. About 200 MB to download, 450 MB on disk.'}
+            </>
+          )
+        }
+        below={
+          c?.status === 'downloading' && (
+            <div className="mt-3 space-y-1 sm:pl-7" role="status" aria-live="polite">
+              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                <div className="h-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+              </div>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                Downloading Chromium {c.build}… {c.total ? `${size(c.done)} of ${size(c.total)} (${pct}%)` : ''}
+              </p>
+            </div>
+          )
+        }
+      >
+        {!c ? (
+          error && !isFetching ? (
             <Button variant="outline" size="sm" onClick={() => void refetch()}>
               <RotateCcw /> Try again
             </Button>
-          </div>
+          ) : (
+            <Spinner kind="busy" />
+          )
         ) : (
-          <p className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Spinner kind="busy" /> Loading…
-          </p>
-        )
-      ) : c.status === 'ready' ? (
-        <p className="text-xs">
-          Ready: <code>{c.build === 'BROWSER_PATH' ? `BROWSER_PATH (${c.path})` : `Chromium ${c.build}`}</code>
-        </p>
-      ) : c.status === 'downloading' ? (
-        <div className="space-y-1" role="status" aria-live="polite">
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-            <div className="h-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
-          </div>
-          <p className="text-xs text-muted-foreground tabular-nums">
-            Downloading Chromium {c.build}… {c.total ? `${size(c.done)} of ${size(c.total)} (${pct}%)` : ''}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {c.status === 'error' && <p className="text-xs text-destructive">{c.error}</p>}
-          <Button variant="outline" size="sm" onClick={() => void downloadChromium()}>
-            <Download /> {c.status === 'error' ? 'Try again' : 'Download now'}
+          canDownload && (
+            <Button variant="outline" size="sm" onClick={() => void downloadChromium()}>
+              <Download /> {c.status === 'error' ? 'Try again' : 'Download'}
+            </Button>
+          )
+        )}
+      </SettingRow>
+      <SettingRow icon={<KeyRound />} title="Keep sign-ins in the agent's browser" help="Sites you sign in to stay signed in, for one chat at a time, and the agent can act as you there. Each site still asks before the agent opens it.">
+        {!!profile?.bytes && (
+          <Button variant="ghost" size="sm" disabled={clearing} onClick={() => void clearSavedProfile()}>
+            <Trash2 /> Clear ({size(profile.bytes)})
           </Button>
-          {c.status === 'missing' && <p className="text-xs text-muted-foreground">Otherwise the app asks the first time slides, a video or the agent need it.</p>}
-        </div>
-      )}
-    </section>
+        )}
+        <Switch checked={profile?.keep ?? false} onCheckedChange={toggleKeep} aria-label="Keep sign-ins in the agent's browser" />
+      </SettingRow>
+    </>
   );
 }
 
-function FolderChoice(p: { what: 'data' | 'llama'; icon: React.ReactNode; title: string; help: string; current: string; next: string; isDefault: boolean; fixed: boolean; placeholder: string }) {
+const Status = ({ ok, children }: { ok?: boolean; children: React.ReactNode }) => (
+  <span className={cn('ml-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium', ok ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground')}>{children}</span>
+);
+
+// A folder in use, and a dialog to pick another one (used from the next start).
+function FolderRow(p: { what: 'data' | 'llama'; icon: React.ReactNode; title: string; help: string; current: string; next: string; isDefault: boolean; fixed: boolean; placeholder: string }) {
+  const [open, setOpen] = useState(false);
   const [dir, setDir] = useState('');
   const [move, setMove] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -244,6 +303,7 @@ function FolderChoice(p: { what: 'data' | 'llama'; icon: React.ReactNode; title:
     try {
       const r = await api<Storage & { holdsData: boolean }>('/settings/storage', 'PUT', { dir: to, move, what: p.what });
       queryClient.setQueryData(storageQuery.queryKey, r);
+      setOpen(false);
       toast.success(r.restart ? 'Saved. Restart the app to use the new folder.' : 'Saved.');
     } catch (e) {
       showError((e as Error).message);
@@ -255,63 +315,67 @@ function FolderChoice(p: { what: 'data' | 'llama'; icon: React.ReactNode; title:
   const id = `storage-${p.what}`;
 
   return (
-    <section className="space-y-3">
-      <div className="space-y-2">
-        <h2 className="text-sm font-medium">{p.title}</h2>
-        <p className="text-xs text-muted-foreground">{p.help}</p>
-        <div className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2">
-          {p.icon}
-          <code className="min-w-0 flex-1 truncate text-sm" title={p.current}>
-            {p.current}
-          </code>
-          {p.isDefault && p.current === p.next && <span className="shrink-0 text-xs text-muted-foreground">default</span>}
-          {p.current !== p.next && <span className="shrink-0 text-xs text-amber-600 dark:text-amber-400">next start: {p.next}</span>}
-        </div>
-      </div>
-      {p.fixed ? (
-        p.what === 'data' && <p className="text-xs text-muted-foreground">This server was started with the DATA_DIR variable, which sets its folders: change it there.</p>
-      ) : (
+    <SettingRow
+      icon={p.icon}
+      title={
         <>
+          {p.title} {p.isDefault && p.current === p.next && <Status>Default</Status>}
+        </>
+      }
+      help={
+        <>
+          <code className="break-all">{p.current}</code>
+          {p.current !== p.next && <span className="block text-amber-600 dark:text-amber-400">From the next start: {p.next}</span>}
+        </>
+      }
+    >
+      {!p.fixed && (
+        <Button variant="outline" size="sm" onClick={() => (setDir(p.next), setMove(true), setOpen(true))} aria-label={`Change the folder of ${p.title}`}>
+          Change…
+        </Button>
+      )}
+      <Dialog open={open} onOpenChange={(o) => !saving && setOpen(o)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{p.what === 'data' ? 'Move your data' : 'Move llama.cpp'}</DialogTitle>
+            <DialogDescription>{p.help}</DialogDescription>
+          </DialogHeader>
           <div className="space-y-1.5">
-            <Label htmlFor={id}>Another folder</Label>
+            <Label htmlFor={id}>Folder</Label>
             <div className="flex gap-2">
-              <Input id={id} value={dir} onChange={(e) => setDir(e.target.value)} placeholder={p.placeholder} className="bg-card font-mono text-sm dark:bg-card" />
+              <Input id={id} value={dir} onChange={(e) => setDir(e.target.value)} placeholder={p.placeholder} className="font-mono text-sm" />
               <BrowseButton kind="folder" start={dir} title={p.title} onPick={setDir} />
             </div>
           </div>
-          <div role="radiogroup" aria-label="What to do with what is there now" className="grid gap-2 sm:grid-cols-2">
+          <div role="radiogroup" aria-label="What to do with what is there now" className="divide-y rounded-lg border">
             {(
               [
-                [true, `Move it there`, 'Copied there when the app starts again; this folder is left as it is, to clean up below once all is there.'],
-                [false, 'Use the folder as it is', p.what === 'data' ? 'Start empty, or open data already there (from a copy or another computer).' : 'Start empty, or use a llama.cpp build already there.'],
+                [true, 'Copy what is in use there', 'Done when the app starts again. The old folder stays until you clean it up.'],
+                [false, 'Use the folder as it is', p.what === 'data' ? 'Start empty, or open data already there.' : 'Start empty, or use a llama.cpp build already there.'],
               ] as const
             ).map(([v, title, help]) => (
-              <button
-                key={String(v)}
-                type="button"
-                role="radio"
-                aria-checked={move === v}
-                onClick={() => setMove(v)}
-                className={cn('rounded-lg border bg-card p-3 text-left transition-colors hover:bg-accent/50', move === v && 'border-primary ring-1 ring-primary/40')}
-              >
-                <p className="text-sm font-medium">{title}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">{help}</p>
+              <button key={String(v)} type="button" role="radio" aria-checked={move === v} onClick={() => setMove(v)} className="flex w-full cursor-pointer items-start gap-3 px-3.5 py-3 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent">
+                <span className={cn('mt-0.5 size-4 shrink-0 rounded-full border', move === v && 'border-[5px] border-primary')} />
+                <span>
+                  <span className="block text-sm font-medium">{title}</span>
+                  <span className="block text-xs text-muted-foreground">{help}</span>
+                </span>
               </button>
             ))}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <DialogFooter>
+            {!p.isDefault && (
+              <Button variant="ghost" className="sm:mr-auto" onClick={() => void save(null)} disabled={saving}>
+                <RotateCcw /> {p.what === 'data' ? 'Default folder' : 'Inside the data folder'}
+              </Button>
+            )}
             <Button onClick={() => void save(dir.trim())} disabled={!changed || saving}>
               Save
             </Button>
-            {!p.isDefault && (
-              <Button variant="outline" onClick={() => void save(null)} disabled={saving}>
-                <RotateCcw /> {p.what === 'data' ? 'Back to the default folder' : 'Back inside the data folder'}
-              </Button>
-            )}
-          </div>
-        </>
-      )}
-    </section>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </SettingRow>
   );
 }
 
@@ -347,42 +411,41 @@ function CleanUp() {
   };
 
   return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-2">
-        <h2 className="flex-1 text-sm font-medium">Clean up</h2>
-        <Button variant="ghost" size="sm" onClick={() => void refetch()} disabled={isFetching}>
-          {isFetching ? <Spinner kind="busy" /> : <RotateCcw />} Look again
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">Unused files and optional saved state. Chats, notebooks, projects and the files they use are never touched.</p>
-      {!junk ? (
-        <Spinner kind="busy" />
-      ) : !some.length ? (
-        <p className="rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground">Nothing to clean up.</p>
-      ) : (
-        <>
-          <ul className="divide-y rounded-lg border bg-card">
-            {some.map((j) => (
-              <li key={j.key}>
-                <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-accent/40">
-                  <Checkbox className="mt-0.5" checked={isChecked(j)} onCheckedChange={(v) => setToggled((t) => ({ ...t, [j.key]: !!v }))} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm">{j.label}</span>
-                    <span className="block break-words text-xs text-muted-foreground">{j.detail}</span>
-                  </span>
-                  <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
-                    {j.key !== 'database' && j.count > 0 ? `${j.count} ${j.count === 1 ? 'item' : 'items'} · ` : ''}
-                    {size(j.bytes)}
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-          <Button variant="destructive" onClick={() => void clean()} disabled={!picked.length || busy}>
+    <div className="space-y-3">
+      <SettingGroup
+        title="Clean up"
+        action={
+          <button type="button" onClick={() => void refetch()} disabled={isFetching} className="flex cursor-pointer items-center gap-1.5 text-xs text-primary underline-offset-4 hover:underline disabled:opacity-50">
+            {isFetching && <Spinner kind="busy" className="size-3" />} Look again
+          </button>
+        }
+      >
+        {!some.length ? (
+          <SettingRow title={<span className="font-normal text-muted-foreground">{junk ? 'Nothing to clean up' : 'Looking…'}</span>} />
+        ) : (
+          some.map((j) => (
+            <label key={j.key} className="flex cursor-pointer items-start gap-3 px-3.5 py-3 hover:bg-accent/40">
+              <Checkbox className="mt-0.5" checked={isChecked(j)} onCheckedChange={(v) => setToggled((t) => ({ ...t, [j.key]: !!v }))} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">{j.label}</span>
+                <span className="block text-xs break-words text-muted-foreground">{j.detail}</span>
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                {j.key !== 'database' && j.count > 0 ? `${j.count} ${j.count === 1 ? 'item' : 'items'} · ` : ''}
+                {size(j.bytes)}
+              </span>
+            </label>
+          ))
+        )}
+      </SettingGroup>
+      {some.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-0.5">
+          <p className="text-xs text-muted-foreground">Chats, notebooks, Trevs and the files they use are never touched.</p>
+          <Button variant="destructive" size="sm" onClick={() => void clean()} disabled={!picked.length || busy}>
             {busy ? <Spinner kind="busy" /> : <Trash2 />} Clean up {picked.length ? size(total) : ''}
           </Button>
-        </>
+        </div>
       )}
-    </section>
+    </div>
   );
 }

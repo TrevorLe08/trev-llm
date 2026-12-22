@@ -167,7 +167,7 @@ export function FileBody({ projectId, file, onGone, onRevise, chrome, initialSli
       if (roleTarget?.location === 'cloud' && cloudRule) return showError(`${cloudRule}: ${roleTarget.name} is a cloud provider.`);
       if (!(await confirmCloudSend(roleProvider, 1, projectId))) return;
     } else {
-      if (!model || model === AUTO) return showError('Pick a vision model in the chat box (or set one under Models → Roles → Vision OCR).');
+      if (!model || model === AUTO) return showError('Pick a vision model in the chat box (or set one under Roles → Vision OCR).');
       if (blocked) return showError(`${blocked}: ${provider?.name} is a cloud provider. Pick a local model.`);
       if (!(await confirmCloudSend(provider, 1, projectId))) return;
     }

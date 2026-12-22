@@ -22,13 +22,13 @@ export function headlessArgs(gpu: boolean, platform = process.platform): string[
   return [...BASE_ARGS, '--enable-webgl', '--ignore-gpu-blocklist'];
 }
 
-export const headless = async (need: string) => {
+export const headless = async (need: string, opts?: { userDataDir?: string; args?: string[] }) => {
   const exe = await chromiumFor(need);
   if (!existsSync(exe)) throw new Error(`no browser at BROWSER_PATH (${exe})`);
   // without __COMPAT_LAYER (an app started by its installer has it): with it Edge starts itself again without it and
   // quits, so the launch failed ("Code: 0") and left that Edge running
   const { __COMPAT_LAYER, ...env } = process.env;
-  const launch = (gpu: boolean) => puppeteer.launch({ executablePath: exe, headless: true, args: headlessArgs(gpu), env });
+  const launch = (gpu: boolean) => puppeteer.launch({ executablePath: exe, headless: true, args: [...headlessArgs(gpu), ...(opts?.args ?? [])], env, ...(opts?.userDataDir ? { userDataDir: opts.userDataDir } : {}) });
   // Prefer hardware GPU for WebGL/Three.js, falling back to software rendering if GPU launch fails or Edge is updating
   return launch(true).catch(() => new Promise((ok) => setTimeout(ok, 1500)).then(() => launch(false)));
 };

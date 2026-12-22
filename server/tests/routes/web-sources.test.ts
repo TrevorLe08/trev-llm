@@ -89,10 +89,20 @@ const site = createServer((req, res) => {
   if (u === '/big.pdf') return void res.writeHead(200, { 'content-type': 'application/pdf' }).end(Buffer.concat([tinyPdf(['x']), Buffer.alloc(6 * 1024 * 1024)]));
   if (u === '/to-secret') return void res.writeHead(302, { location: secretUrl }).end();
   if (u === '/script-only') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<html><head><title>App</title></head><body><div id="root"></div><script>x()</script></body></html>');
+  // built by its scripts, which also try to reach this computer's other servers
+  if (u === '/app') return void res.writeHead(200, { 'content-type': 'text/html' }).end(`<html><head><title>Shop</title></head><body><div id="root"></div><script>
+    const add = (t) => (root.innerHTML += '<p>' + t + '</p>');
+    fetch('/app-data').then((r) => r.text()).then(add);
+    for (const u of ['${secretUrl}', '${secretUrl.replace('127.0.0.1', 'localhost')}']) { fetch(u, { mode: 'no-cors' }).catch(() => {}); new Image().src = u; }
+    const f = document.createElement('iframe'); f.src = '${secretUrl}'; document.body.append(f);
+  </script></body></html>`);
+  if (u === '/app-data') return void res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end('Cửa hàng này bán sách về kiến trúc máy tính, mỗi cuốn đều có bài tập và lời giải đi kèm cho người học. '.repeat(8));
+  if (u === '/app-away') return void res.writeHead(200, { 'content-type': 'text/html' }).end(`<body><script>location.href = '${secretUrl}'</script></body>`);
   if (u === '/picture') return void res.writeHead(200, { 'content-type': 'image/png' }).end(Buffer.alloc(10));
   res.writeHead(404).end();
 });
 await once(site.listen(0, '127.0.0.1'), 'listening');
+const browser = !!process.env.BROWSER_PATH;
 const base = () => `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
 
 // Isolated data dir; must be set before db.ts is loaded.
@@ -172,7 +182,7 @@ test('find on the web: a large page is cut, a large PDF, a page with no text and
   const r = await call('POST', `/notebooks/${nb}/web/import`, { items: ['/big.html', '/big.pdf', '/script-only', '/picture'].map((p) => ({ url: base() + p, title: p.slice(1) })) });
   const big = (r.data.view.sources as Source[]).find((s) => s.name === 'big.html.md')!;
   assert.match(textOf(big.id), /only its first 5 MB were read\]$/);
-  assert.deepEqual(r.data.failed.map((f: { error: string }) => f.error.replace(/http\S+/, 'URL')), ['URL is a PDF larger than 5 MB: download it and add it as a file', 'URL has no text to read (a page built by its scripts?)', 'URL is not a page or a PDF (image/png)']);
+  assert.deepEqual(r.data.failed.map((f: { error: string }) => f.error.replace(/http\S+/, 'URL')), ['URL is a PDF larger than 5 MB: download it and add it as a file', ...(browser ? ['almost no text on this page: only its menu or a sign-in, or it is built by its scripts'] : ["Reading a page built by its scripts needs the app's own browser (Chromium, about 200 MB), which is not downloaded yet. The app asks the user to download it (or Settings → Storage → Download now); try again once it is there"]), 'URL is not a page or a PDF (image/png)']);
 });
 
 test('find on the web: refused in local-only mode', async () => {
@@ -183,6 +193,17 @@ test('find on the web: refused in local-only mode', async () => {
   } finally {
     setSetting('local_only', '0');
   }
+});
+
+test('a page built by its scripts is read as the browser shows it, and nothing on this computer through it', { skip: !browser && 'no BROWSER_PATH' }, async () => {
+  const before = secretHits;
+  const r = await call('POST', `/notebooks/${nb}/web/import`, { items: [{ url: `${base()}/app` }, { url: `${base()}/app-away` }] });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.failed.map((f: { url: string }) => f.url), [`${base()}/app-away`]);
+  const shop = (r.data.view.sources as { name: string; id: string }[]).find((s) => s.name === 'Shop.md');
+  assert.match(textOf(shop!.id), /^# Shop\n\nCửa hàng này bán sách/);
+  assert.doesNotMatch(textOf(shop!.id), /secret/);
+  assert.equal(secretHits, before);
 });
 
 test('the pages an MCP search tool names: JSON, "Title: / URL:" lines, Markdown links', () => {

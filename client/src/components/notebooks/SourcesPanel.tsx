@@ -278,7 +278,7 @@ function EmbedMark({ v, model }: { v: SourceVectors; model: string }) {
 }
 
 // Search by meaning for this notebook alone: whether its sources are embedded, and a button to do it now rather than as
-// questions reach them, without embedding every other notebook (the Models page does that).
+// questions reach them, without embedding every other notebook (the provider's Models tab does that).
 function MeaningSearch({ st, qkey, notebookId }: { st?: EmbedState; qkey: unknown[]; notebookId: string }) {
   if (!st?.model) return null;
   const done = st.passages > 0 && st.embedded >= st.passages && !st.unindexed;

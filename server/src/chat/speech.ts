@@ -9,7 +9,7 @@ import { estTokens } from './context.ts';
 import { assertMayUse } from './privacy.ts';
 import { checkPaidRequest } from './paid-guard.ts';
 
-// Reading text aloud for a notebook's podcasts (Studio): the model picked on the Models page's Voice tab, through the
+// Reading text aloud for a notebook's podcasts (Studio): the model picked on the Roles page's Voice view, through the
 // OpenAI speech API (/audio/speech). 9Router serves Gemini, OpenAI and the free Edge voices there; Edge names its voice
 // in the model ("edge-tts/vi-VN-HoaiMyNeural"), the others take it in "voice".
 export const VoiceChoice = ModelChoice; // a provider's model, or one at an endpoint typed on the tab (models/endpoint.ts)
@@ -129,6 +129,15 @@ export function voicesFor(model: string): Voice[] {
 export function voiceOf(model: string, voice?: string) {
   const known = voicesFor(model);
   return voice && (!known.length || known.some((v) => v.id === voice)) ? voice : '';
+}
+
+// The language a text is read in: the one picked, else Vietnamese when enough of its words are (a name in an English
+// text is not), else none. Only letters no other common language has: é, à or ô alone may be French.
+const VI_ONLY = /[ơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i;
+export function spokenLanguage(language: string | undefined, text: string) {
+  if (language) return language;
+  const words = text.normalize('NFC').split(/\s+/).filter(Boolean);
+  return words.filter((w) => VI_ONLY.test(w)).length > words.length * 0.1 ? 'Vietnamese' : undefined;
 }
 
 // Voices for `count` speakers taking turns female and male, in the podcast's language where the model's voices have one.
