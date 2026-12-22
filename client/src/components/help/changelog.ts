@@ -39,6 +39,39 @@ export const CHANGELOG: ChangelogRelease[] = [
         }
       },
       {
+        "tag": "fixed",
+        "title": {
+          "vi": "New tab còn hiện trang cũ",
+          "en": "New tab still showed the old page"
+        },
+        "text": {
+          "vi": "trong app desktop, mở tab mới giờ ẩn trang của tab trước.",
+          "en": "in the desktop app, opening a new tab now hides the page of the tab before it."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Panel agent gọn hơn",
+          "en": "A tidier agent panel"
+        },
+        "text": {
+          "vi": "trình duyệt có thêm chỗ vì hàng nút của panel gộp vào dải tab, trang New tab mới, và tab **Instructions** cho xem AGENTS.md hoặc CLAUDE.md mà agent đang theo.",
+          "en": "the browser gets more room as the panel's buttons join its tab strip, the New tab page is new, and the **Instructions** tab shows the AGENTS.md or CLAUDE.md the agent follows."
+        }
+      },
+      {
+        "tag": "new",
+        "title": {
+          "vi": "`/tutor` trong Agent",
+          "en": "`/tutor` in Agent"
+        },
+        "text": {
+          "vi": "học từ chính code của project: bạn đoán, agent chạy thật để so. Trang Agent gợi ý việc code khi đã chọn project, và `/learn` đổi tên thành `/remember`.",
+          "en": "learn from the project's own code: you predict, the agent runs it to compare. The Agent page offers code jobs once a project is picked, and `/learn` is now `/remember`."
+        }
+      },
+      {
         "tag": "improved",
         "title": {
           "vi": "Chat dài tốn ít context hơn",

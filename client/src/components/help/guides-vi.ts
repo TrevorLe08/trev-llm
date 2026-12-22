@@ -110,9 +110,9 @@ Gõ \`/\` ở đầu ô cho lệnh và skill (hoặc sau dấu cách cho skill);
 ![Danh sách lệnh và skill khi gõ /](help:slash)
 
 - **/compact** tóm tắt chat để giải phóng context, có thể thêm yêu cầu: \`/compact giữ lại các quyết định về code\`. Xem [Token và context](/help/context).
-- **/tutor** *(chỉ trong chat notebook)* dạy một chủ đề từ nguồn của notebook theo kiểu vấn đáp từng câu, có đánh giá đầu vào, bản đồ kỹ năng và bài kiểm tra cuối: \`/tutor chương 2 bộ nhớ đệm\`. Xem [Notebooks](/help/notebooks).
+- **/tutor** *(trong chat notebook và lượt agent)* dạy một chủ đề từ nguồn của notebook, hoặc từ code của project, theo kiểu vấn đáp từng câu, có đánh giá đầu vào, bản đồ kỹ năng và bài kiểm tra cuối: \`/tutor chương 2 bộ nhớ đệm\`. Xem [Notebooks](/help/notebooks) và [Agent](/help/agent).
 - **/guide** *(chỉ trong chat notebook)* dẫn bạn tự giải một bài tập hay một câu hỏi, từng bước một, có gợi ý từ nguồn: \`/guide bài 2.3\`.
-- **/init**, **/review**, **/plan**, **/debug**, **/verify**, **/first-test**, **/browser**, **/learn** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, tìm lỗi bằng dòng log, chạy thử để chứng minh thay đổi chạy đúng, viết test trước khi viết code, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
+- **/init**, **/review**, **/plan**, **/debug**, **/verify**, **/first-test**, **/browser**, **/remember** *(chỉ trong lượt agent)*: viết AGENTS.md, review thay đổi, lên kế hoạch trước khi sửa, tìm lỗi bằng dòng log, chạy thử để chứng minh thay đổi chạy đúng, viết test trước khi viết code, làm việc trên trình duyệt, ghi lại điều chat đã dạy. Xem [Agent](/help/agent).
 - **/tên-skill** gọi một skill, xem [Skills](/help/skills).
 
 ## Sửa, nhánh, trả lời lại, xoá
@@ -532,10 +532,13 @@ Trang nhớ project và lựa chọn của lần trước.
 
 Dải trên khung chat của lượt chạy ghi tên folder, nút **Browser**, nút **Undo last run** và **Continue** khi cần. Menu **+** của khung chat giữ **mẫu task**: **Save as a task template** lưu chữ đang có trong khung, chọn một mẫu thì chữ của nó được điền lại (dấu × bên cạnh để xoá mẫu). Panel bên phải có bảy tab (tám tab khi có **Git**), hiện thành một hàng icon (tab đang mở hiện tên):
 
+Hàng trên cùng của panel giữ **Plan**, **Files**, **Terminal** và **Browser**; các tab khác nằm trong menu **…**. Khi đang mở trình duyệt, hàng này ẩn đi để trang rộng hơn: mọi tab nằm trong nút ô lưới ở cuối dải tab của trình duyệt.
+
 | Tab | Nội dung |
 |---|---|
 | **Plan** | Danh sách việc của agent, tick dần |
 | **Files** | File đã đổi, diff, Undo, cây folder |
+| **Instructions** | File luật agent theo trong từng folder: AGENTS.md, không có thì AGENT.md, rồi CLAUDE.md. Đọc ngay tại đây, mở trong Files, hoặc nhờ **/init** viết |
 | **Commands** | Lệnh đang chạy ngầm (dev server, watcher) với output trực tiếp và nút **Stop**, rồi các lệnh đã chạy, mã thoát, output; lệnh đã xong có thể xoá khỏi danh sách |
 | **Terminal** | Shell tương tác (PTY) ngay trong thư mục dự án, mở được nhiều tab với **Copy output** và **+ New terminal** để bạn tự gõ lệnh song song với agent |
 | **Subagents** | Agent có subagent khi tin nhắn của bạn bảo nó dùng ("dùng subagent", "use subagents"; tin nhắn chỉ lấy subagent làm chủ đề, như "làm tính năng subagent cho harness", không tính khi đã đặt model Decision), khi tin nhắn gọi tên Subagent model ("cho DeepSeek code phần client", trừ khi model của lượt chạy cũng cùng họ đó), khi chạy kiểm tra giao diện/web/game (\`mode: "browser"\` — tự bật nóng \`sub_agent\` kể cả khi nhắn xen bằng **Ctrl + Enter** hay đang bật **Manual pick only**; mặc định giao cho subagent riêng ở context độc lập, dùng model **Browser** nếu đã ghim hoặc fallback thẳng về **model thực thi** đang chạy), và luôn có ở **Ultracode**. Agent giao việc đọc, giao việc kiểm tra giao diện trực tiếp lên tab **Browser**, hoặc giao việc sửa cho subagent: khi đó nó sửa file và chạy lệnh chỉ trong vùng/thư mục được giao, có khoá ghi theo file và đi qua cùng thẻ duyệt (gắn nhãn \`[tên helper]\`), kèm nhãn **Changes files**. Subagent không sửa gì nếu agent không giao việc sửa. Subagent thường dùng **Subagent model** đặt ở Roles → Agent (để model rẻ hoặc miễn phí làm việc, còn model của lượt chạy lên kế hoạch và kiểm tra; đặt nhiều model bằng **Add as another one** thì agent chọn một cho mỗi việc), nếu không đặt thì dùng model của lượt chạy, thấp hơn một mức effort khi đọc, giữ nguyên khi sửa; riêng \`mode: "browser"\` dùng model **Browser** nếu đã ghim, còn không sẽ fallback thẳng về model thực thi của lượt chạy; danh sách model cấu hình dùng ID gắn theo provider để model trùng tên ở các provider khác nhau không bị gọi nhầm, và trang của subagent hiện model của lượt chạy là **Parent**, kèm logo; ghi tên model trong tin nhắn ("dùng gemini flash cho subagent") thì agent chạy chúng bằng model đó, ở bất kỳ provider nào bạn được dùng. Mỗi subagent mở thành một tab ở dải trên khung chat; riêng subagent \`browser\` phát trực tiếp lên tab **Browser** và bung sẵn từng bước, ghi chú + ảnh thu nhỏ ngay trong khung chat. Subagent làm việc ngầm trong lúc agent tiếp tục các việc độc lập khác; khi không còn việc gì (hoặc agent định kết thúc sớm), nó tạm chờ gọn gàng (\`sub_agent_wait\`) tới khi có báo cáo — hoặc tỉnh dậy ngay nếu bạn gửi tin bằng **Ctrl + Enter**. Subagent đã báo cáo có thể được agent **giao thêm việc**: nó vẫn nhớ những gì đã đọc, và các việc hiện thành một cuộc trò chuyện (việc dài được thu gọn, **Show all** để mở). Agent hoặc bạn có thể đóng và xoá các subagent cũ hoặc bị lỗi (subagent đã đóng gom vào **Closed by the agent**); **Stop this subagent** ở trang của nó hiện **Stopping…** và huỷ ngay lập tức (kể cả bước đang chờ duyệt) trong khi lượt chạy vẫn tiếp tục. Mỗi dòng và trang hiện token, tiền theo giá model của chính nó, tỉ lệ cache hit cùng trạng thái ấm của cache, và context đầy bao nhiêu. Phiên subagent được lưu trong SQLite nên vẫn giao thêm việc được sau khi app khởi động lại (dọn bất cứ lúc nào ở **Settings → Storage**) |
@@ -578,7 +581,9 @@ Khi bật **Notebooks** (hoặc ở lượt **No project** / chat gắn sẵn no
 
 Bật **Notebooks** thì thêm: viết hay sửa ghi chú, thêm trang web (agent tự tìm được) hay file trong folder làm nguồn, tick nguồn, tạo mục Studio, tạo notebook. Ghi chú agent viết ở trạng thái **chưa tick**. Mục Studio tốn token nên "Ask only for commands" vẫn hỏi trước. Undo **không** hoàn tác notebook; nội dung ghi chú trước khi agent sửa vẫn được giữ: lấy lại bằng **History** (biểu tượng đồng hồ) ở đầu ghi chú.
 
-Ba dòng của thẻ **Study** (bấm là bật **Notebooks** và điền sẵn câu giao việc):
+Khi đã chọn project, thẻ bên dưới gợi ý việc code: giải thích project, dạy mình code này, thêm tính năng viết test trước, tìm lỗi, soát thay đổi. Bấm chỉ điền sẵn vào ô chat, bạn viết nốt rồi mới gửi.
+
+Khi chọn **No project**, ba dòng của thẻ **Study** (bấm là bật **Notebooks** và điền sẵn câu giao việc):
 
 - **Plan my study:** agent hỏi mục tiêu, hạn, thời gian mỗi ngày, rồi viết ghi chú **Study plan** dạng checklist theo ngày.
 - **Follow up my plan:** tick ngày đã xong, dời phần lỡ sang sau, thêm buổi ôn chỗ hay sai (ghi chú **Mistakes**), rồi tóm tắt bạn đang ở đâu.
@@ -611,7 +616,8 @@ Gõ **/review** trong chat agent: agent đọc các thay đổi chưa commit (gi
 - **/first-test** kèm việc cần làm: agent viết test trước, chạy cho thấy test trượt, rồi mới viết code. Viết code trước khi có test thì bị chặn; viết code khi chưa thấy test trượt, hoặc sửa test đã chốt, thì phải hỏi bạn, kể cả ở **Never ask**. Lệnh shell có thể sửa file mà không qua chốt này; nếu test bị đổi như vậy, agent phải báo khi kết thúc. Hãy đọc bảng ca test. Test trượt chỉ vì thiếu file hay thiếu hàm thì chưa tính: agent tạo khung hàm rỗng rồi chạy lại. Khi code đã qua test, agent phải cố ý làm hỏng code để thấy test bắt được lỗi, rồi trả code về như cũ: \`/first-test giảm giá theo số lượng\`.
 - **/debug** kèm mô tả lỗi: agent làm lỗi xảy ra, viết 3 tới 5 giả thuyết về nguyên nhân, thêm vài dòng log để kiểm, chạy lại và chỉ sửa điều mà dòng log chứng minh. Xong thì gỡ dòng log và chạy kiểm lại: \`/debug tổng tiền sai sau khi hoàn tiền\`.
 - **/verify**: agent chạy phần đã đổi (các thay đổi chưa commit, hoặc phần bạn ghi sau lệnh) đúng như cách nó chạy thật, thử thêm với dữ liệu sai hoặc rỗng, rồi kết luận **PASS**, **FAIL** hoặc **BLOCKED** kèm bảng những gì đã kiểm. Agent không sửa gì: \`/verify luồng hoàn tiền\`.
-- **/learn**: agent xem lại cuộc chat (chỗ bạn sửa nó, lệnh hỏng rồi mới được) và ghi thành bài học ngắn trong AGENTS.md để các lượt sau không lặp lại.
+- **/tutor** kèm chủ đề: agent dạy bạn từ chính code của project, mỗi lượt một câu hỏi. Bạn đoán đoạn code cho ra gì, agent chạy thật rồi đưa kết quả ra so, và có bản đồ kỹ năng ghi trình độ của bạn. Agent không sửa file nào của project: \`/tutor cách xử lý va chạm\`. Nói "dừng dạy" để kết thúc.
+- **/remember** (trước bản 1.10 tên là /learn): agent xem lại cuộc chat (chỗ bạn sửa nó, lệnh hỏng rồi mới được) và ghi thành bài học ngắn trong AGENTS.md để các lượt sau không lặp lại.
 
 ## Chọn model
 

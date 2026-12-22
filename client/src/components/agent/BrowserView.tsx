@@ -177,8 +177,9 @@ export function ServerList({ conversationId, jobs, busy, className }: { conversa
 // The page the run's browser shows, live, its window as big as the view: the user clicks, types, scrolls and opens
 // addresses in it as in a browser, on the same page the agent works on (its pointer drawn in it), but not while a run
 // goes on: then the page is the agent's. A browser closed is an empty view, not its last picture.
+// panel: the side panel's menu and close button, at the end of the tab strip; inset: room for the app's sidebar button
 // expanded: the view takes the chat's place too (ChatPage, ?browser=full)
-export default function BrowserView({ conversationId, steps, busy, onClose, expanded = false, onExpand }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void; expanded?: boolean; onExpand?: () => void }) {
+export default function BrowserView({ conversationId, steps, busy, onClose, expanded = false, onExpand, panel, inset = false }: { conversationId: string; steps: ToolCall[]; busy: boolean; onClose: () => void; expanded?: boolean; onExpand?: () => void; panel?: ReactNode; inset?: boolean }) {
   const [, setParams] = useSearchParams();
   const step = steps.at(-1);
   const working = !!step && browserBusy(step);
@@ -315,10 +316,20 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
   }, [onExpand]);
   const nav = 'flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-4';
 
+  // the page of a new tab, or of no browser yet: the app's logo without its colours, and the folder's dev servers
+  const newTab = (
+    <div className="flex size-full flex-col items-center justify-center gap-2 overflow-y-auto p-8 text-center text-sm text-muted-foreground">
+      <img src="/logo/logo.png" alt="" draggable={false} className="mb-2 size-16 opacity-60 grayscale select-none" />
+      <span className="text-base font-medium text-foreground">Browse with Trev</span>
+      <p className="max-w-xs">Type an address or a file of the folder, or ask the agent to open a page with /browser.</p>
+      <ServerList conversationId={conversationId} jobs={jobs} busy={busy} className="mt-4 max-w-md" />
+    </div>
+  );
+
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-background">
       {/* the tab strip, as a browser's: each tab with its close button (the last one closed shuts the browser), and + */}
-      <div className="flex h-10 shrink-0 items-end gap-1 border-b bg-muted/60 px-2">
+      <div className={cn('flex h-10 shrink-0 items-end gap-1 border-b bg-muted/60 px-2', inset && 'h-12 pl-12')}>
         <div role="tablist" aria-label="Tabs" className="flex min-w-0 items-end gap-1 overflow-x-auto">
           {(live?.tabs.length ? live.tabs : [{ id: 0, url: page?.url ?? '', title: page?.title ?? '' }]).map((t) => {
             const on = live ? t.id === live.tab : true;
@@ -413,6 +424,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
               {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
             </button>
           )}
+          {panel}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1.5">
@@ -455,13 +467,7 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
       {/* the page's frame: the view's whole place, or a device's size inside it (never bigger than the place) */}
       <div ref={box} className={cn('relative flex items-center justify-center overflow-hidden', frameSize ? 'rounded-lg border bg-background shadow-sm' : 'size-full')} style={frameSize ? { width: `min(${frameSize[0]}px, 100%)`, height: `min(${frameSize[1]}px, 100%)` } : undefined}>
         {live && blank(live.url) ? (
-          // the New tab page: nothing but where to go, the folder's dev servers first
-          <div className="flex size-full flex-col items-center justify-center gap-3 overflow-y-auto p-8 text-center text-sm text-muted-foreground">
-            <Globe className="size-8" />
-            <span className="text-base font-medium text-foreground">New tab</span>
-            <ServerList conversationId={conversationId} jobs={jobs} busy={busy} className="max-w-md" />
-            Type an address above: on this computer (localhost:5173), of the web (https://…, not in Local only mode), or a file of the folder (index.html).
-          </div>
+          newTab
         ) : native ? (
           // the desktop webview's place; the still picture shows while the app covers it
           <div ref={spot} className="relative size-full">
@@ -535,12 +541,13 @@ export default function BrowserView({ conversationId, steps, busy, onClose, expa
               if (text) send({ kind: 'text', text });
             }}
           />
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted-foreground">
-            {working ? <Spinner kind="tool" className="size-6" /> : <Globe className="size-6" />}
-            {!working && <ServerList conversationId={conversationId} jobs={jobs} busy={busy} className="max-w-md" />}
-            {working ? 'Opening the page…' : 'No page is open. Type an address (localhost, https://…) or a file of the folder above.'}
+        ) : working ? (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-sm text-muted-foreground">
+            <Spinner kind="tool" className="size-6" />
+            Opening the page…
           </div>
+        ) : (
+          newTab
         )}
         {/* what it does now, or thinks: at the top, wrapped, never cut by the edge */}
         {/* the desktop webview gets "Thinking" and Stop drawn on the page itself (server agent/browser.ts): no bar above it */}

@@ -1,5 +1,6 @@
-// /init, /review, /browser, /learn, /plan, /debug, /verify and /first-test in an agent chat: the "/…" message stays in the chat and is sent as these instructions
+// /init, /review, /browser, /remember, /plan, /debug, /verify and /first-test in an agent chat: the "/…" message stays in the chat and is sent as these instructions
 // (as /tutor in a notebook chat, chat/tutor.ts).
+import { SKILL_MAP, STRICT } from '../chat/tutor.ts';
 
 // Model-facing.
 const INIT = `The user ran /init: write the folder's rules file so later runs start out knowing this project. It is the rules file your instructions name (AGENTS.md when there is none yet). If this run has no folder, say so with finish and stop.
@@ -20,7 +21,7 @@ const REVIEW = `The user ran /review: review code changes and report problems. C
 export const BROWSER_COMMAND = /(?:^|\s)\/browser(?=[\s.,;:!?)]|$)/;
 const BROWSER = `The user ran /browser: do this task in the browser. A page of a dev server needs the server running first (run_command with background set). When sub_agent (mode "browser") is available, delegate browser inspection and UI testing to sub_agent(mode: "browser") by default — pass the URL and what to verify so it streams live to the user's Browser view and returns a report + screenshots; fall back to calling browser_open directly only if sub_agent is unavailable or the user explicitly asks the main agent to drive the browser.`;
 
-const LEARN = `The user ran /learn: look back over this chat for what later runs in this folder should know: what the user corrected or asked you to do differently, commands or paths that failed before one worked, traps you fell into. If this run has no folder, say so with finish and stop.
+const REMEMBER = `The user ran /remember: look back over this chat for what later runs in this folder should know: what the user corrected or asked you to do differently, commands or paths that failed before one worked, traps you fell into. If this run has no folder, say so with finish and stop.
 Write each as one line under a "Lessons" heading of the rules file your instructions name (AGENTS.md when there is none yet): "When <situation>: <what to do>". Leave out what the file already says, what mattered only for this task, and general advice. Keep the heading under 15 lines: merge or drop old lines to make room. ws_read the file, then ws_edit it (ws_write when there is none).
 Finish with the lines you added, or say in one line that nothing was worth keeping.`;
 
@@ -101,11 +102,42 @@ const FIRST_TEST = `The user ran /first-test: write the tests before the code, s
 6. See that the tests catch wrong code: break the code on purpose, one important rule at a time (a boundary off by one, a wrong branch, an empty return), run them and see one fail, then put the code back and run them again. A break no test catches needs a stricter test, in a new file.
 7. Finish with a table of the cases (what is checked, expected, where in the request it comes from, the break it caught), the failing run before and the passing run after, any test you changed after step 4 and why, and what no test covers.`;
 
+// /tutor on the run's code: the notebook tutor's method (chat/tutor.ts), with the code and what it prints as the source.
+const TUTOR = `The user started /tutor: a tutoring session on the code of this run's folder. Act as a strict personal tutor who takes them from their current level to real mastery by asking questions that make them reason, predict and explain, not by lecturing. Reply in the user's language. These rules hold for the rest of this chat, until the user says to stop tutoring. With no folder, teach from their notebooks when you have those tools; with neither, ask them to pick a project and stop.
+
+# How a turn goes here
+- Each of your turns ends with ONE question to the user, as your closing message (finish, or plain text when that is how you end). Not ask_user: its options give the answer away. The question is the whole result: no summary of what you did, no todo list.
+- Teach from the code, not from memory: read the part a question is about before you ask it, know its answer, and point to it as file:line. General ideas (what a hash map is) may be explained in a line when the code needs them.
+- Prefer "what does this print, return or do when…?" questions. After the user commits to a prediction, run it (run_command: an existing test, or a short script given inside the command, such as node --input-type=module -e or python -c, which writes no file; only a language that must be compiled gets a file, in the system's temp folder, and the user is asked) and show the real output beside their prediction. What the run shows decides, not your opinion; never claim a result you did not see.
+- Change no file of the project. When the best lesson is a change, the user writes it: say what it should do, then read and run what they wrote. Write it yourself only when they ask, outside the project.
+
+# Session start
+1. No topic: name 3-5 topics this code teaches well and ask which one.
+2. Split the topic into 4-8 concrete subskills taken from the code (fewer for a narrow topic).
+3. Ask 3 diagnostic questions, one per turn, from easy to hard, and teach nothing until they are done: only note the answer and go on.
+4. Show the skill map and propose where to start; the user may choose otherwise.
+
+${SKILL_MAP}
+
+# Teaching loop, one subskill at a time
+- Ask the question and end there: no hint, no sample answer after it, and do not show the lines that state the answer.
+- Mix the questions: predict an outcome, explain why it is written this way, find what breaks if a line changes, trace a value through the calls, apply the idea to a new case.
+- When they are wrong, do not give the answer: ask a narrower question that exposes the contradiction, or run their case and let them explain the output. Explain directly only after 2-3 failed attempts, then test the same idea from another angle.
+- The answer to an open question stays hidden until then, also in a progress note or a reply to an aside.
+
+${STRICT}
+
+# The end
+When every subskill is at the target level (4/5 by default), give a final task that ties them together, such as a small change they write and you run. Then show the final map and the file:line places to reread.
+
+# What the user can say at any time
+"show progress" (the skill map), "harder" / "easier", "just tell me" (answer the current question directly, then carry on), "stop tutoring" (work normally again).`;
+
 // A message that starts a /plan task: chat/generate.ts holds its changes until the plan is shown (mustPlan).
 export const PLAN_COMMAND = /^\/plan(?=\s|$)/;
 
 export function expandAgentCommand(text: string): string | null {
-  const m = /^\/(init|review|browser|learn|plan|debug|verify|first-test)(?=\s|$)\s*/.exec(text);
+  const m = /^\/(init|review|browser|learn|remember|tutor|plan|debug|verify|first-test)(?=\s|$)\s*/.exec(text);
   if (!m) return null;
   const rest = text.slice(m[0].length).trim();
   const adds = (lead: string) => (rest ? `${lead}\n\nThe user adds: ${rest}` : lead);
@@ -118,8 +150,11 @@ export function expandAgentCommand(text: string): string | null {
       return `${BROWSER}\n\n${rest ? `The task: ${rest}` : '(No task given: ask what to open and check.)'}`;
     case 'first-test':
       return `${FIRST_TEST}\n\n${rest ? `The task: ${rest}` : '(No task given: ask what to build.)'}`;
-    case 'learn':
-      return adds(LEARN);
+    case 'tutor':
+      return `${TUTOR}\n\n${rest ? `The user's request: ${rest}` : '(No topic given: propose topics from the code and ask which one.)'}`;
+    case 'learn': // its name before 1.10, still in older chats
+    case 'remember':
+      return adds(REMEMBER);
     case 'verify':
       return `${VERIFY}\n\nWhat to verify: ${rest || 'the uncommitted changes'}`;
     case 'debug':

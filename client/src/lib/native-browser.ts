@@ -103,6 +103,14 @@ export function useCovered(spot: RefObject<HTMLElement | null>, on: boolean) {
   return covered;
 }
 
+// What to place when the view goes from tab `before` to `now` ('': none). A shown tab sends the others out of sight by
+// itself (desktop browser_place); a hidden one (the New tab page, drawn by the app) does not, so the tab before it is
+// sent away too, or its page stayed over the New tab page.
+export const placings = (before: string, now: string, show: boolean): [label: string, shown: boolean][] => [
+  ...(before && before !== now && !show ? [[before, false] as [string, boolean]] : []),
+  ...(now ? [[now, show] as [string, boolean]] : []),
+];
+
 // Keeps the tab in use (`label()`) on `spot` (moved and sized as the layout moves, each frame it changes), shown
 // while `shown()`; the chat's other tabs, and every other chat's, out of sight.
 export function useNativePlace(spot: RefObject<HTMLElement | null>, on: boolean, label: () => string | undefined, shown: () => boolean) {
@@ -119,8 +127,7 @@ export function useNativePlace(spot: RefObject<HTMLElement | null>, on: boolean,
       const key = `${l},${rect.x},${rect.y},${rect.width},${rect.height},${show}`;
       if (key !== last) {
         last = key;
-        if (l) placeBrowser(l, rect, show);
-        else if (lastLabel) placeBrowser(lastLabel, rect, false);
+        for (const [tab, on] of placings(lastLabel, l, show)) placeBrowser(tab, rect, on);
         lastLabel = l || lastLabel;
         setNativeShown(show);
       }

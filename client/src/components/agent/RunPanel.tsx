@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { noAnsi } from '@/lib/tool-view.ts';
-import { AlertTriangle, Bot, ChevronRight, GitBranch, Circle, CircleCheck, CirclePause, CircleX, CircleDollarSign, FileDiff, FileText, Globe, Info, ListChecks, Square, SquareTerminal, Terminal as TerminalIcon, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bot, ChevronRight, GitBranch, Circle, CircleCheck, CirclePause, CircleX, CircleDollarSign, FileDiff, FileText, Globe, Info, ListChecks, Square, StickyNote, SquareTerminal, Terminal as TerminalIcon, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { conversationQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import { folderKey, undoneText, type Undone } from '@/state/chat.ts';
 import FilesTab from '@/components/agent/FilesTab.tsx';
+import InstructionsTab from '@/components/agent/InstructionsTab.tsx';
 import GitTab from '@/components/agent/GitTab.tsx';
 import TerminalTab from '@/components/agent/TerminalTab.tsx';
 import BrowserView, { ServerList, useBackground, useBrowserSteps } from '@/components/agent/BrowserView.tsx';
@@ -60,14 +61,17 @@ export async function undoRun(conversationId: string, messageId: string, paths?:
 const TABS = [
   ['plan', 'Plan', ListChecks],
   ['files', 'Files', FileDiff],
-  ['git', 'Git', GitBranch],
-  ['commands', 'Commands', SquareTerminal],
   ['terminal', 'Terminal', TerminalIcon],
   ['browser', 'Browser', Globe],
+  // the rest in the header's menu (MAIN_TABS)
+  ['instructions', 'Instructions', StickyNote],
+  ['git', 'Git', GitBranch],
+  ['commands', 'Commands', SquareTerminal],
   ['helpers', 'Subagents', Bot],
   ['cost', 'Cost', CircleDollarSign],
   ['info', 'Info', Info],
 ] as const;
+const MAIN_TABS = 4;
 type Tab = (typeof TABS)[number][0];
 // One command of the Commands tab: one it ran, or one left running in the background (`job`).
 interface CmdRow {
@@ -424,11 +428,13 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
     downloadBlob(`${data.conversation.title || 'Agent run'}.md`, new Blob([runReport(data, changed)], { type: 'text/markdown;charset=utf-8' }));
   };
 
-  return (
-    <div className="flex h-full flex-col bg-sidebar/50">
+  // the browser has a tab strip of its own: the panel's menu and close button go at its end, and the page gets the row
+  const header = (
       <PanelHeader
         label="Run"
-        tabs={data.conversation.agent_worktrees?.length || hasFolder ? TABS : TABS.filter(([id]) => id !== 'git')}
+        main={MAIN_TABS}
+        compact={tab === 'browser'}
+        tabs={data.conversation.agent_worktrees?.length || hasFolder ? TABS : TABS.filter(([id]) => id !== 'git' && id !== 'instructions')}
         tab={tab}
         onTab={(id) => setTab(id)}
         onClose={onClose}
@@ -441,6 +447,11 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
           : null
         }
       />
+  );
+
+  return (
+    <div className="flex h-full flex-col bg-sidebar/50">
+      {tab !== 'browser' && header}
       {untrustedHooks.length > 0 && (
         <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -465,6 +476,8 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
         <div className="flex min-h-0 flex-1">
         <BrowserView
           conversationId={conversationId}
+          panel={header}
+          inset={inset}
           steps={browserSteps}
           busy={busy}
           onClose={() => setTab(picked)}
@@ -841,6 +854,7 @@ export default function RunPanel({ conversationId, data, onClose, inset = false 
           </>
         )}
 
+        {tab === 'instructions' && <InstructionsTab conversationId={conversationId} onOpen={(path) => setParams((p) => (p.set('file', path), p), { replace: true })} />}
         {tab === 'info' && (
           <>
             <InfoPanel conversationId={conversationId} notebook />

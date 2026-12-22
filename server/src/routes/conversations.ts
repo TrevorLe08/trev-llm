@@ -13,7 +13,7 @@ import { getProject } from '../chat/projects.ts';
 import { children, descend } from '../chat/tree.ts';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { AgentOptions, agentFolder, agentFolders, agentOptions, agentTools, inWorkspace, readText, walk, workspaceRoots } from '../agent/tools.ts';
+import { AgentOptions, agentFolder, agentFolders, agentOptions, agentTools, folderRules, inWorkspace, readText, walk, workspaceRoots } from '../agent/tools.ts';
 import { conversationDirs, getAgentProject, parseAgentProject, projectDirs } from './agent-projects.ts';
 import { hookStatus, setHookTrust } from '../agent/hooks.ts';
 import { awaitsDecision } from '../tools/index.ts';
@@ -633,6 +633,11 @@ conversations.delete('/:id/terminals/:term', (req, res) => {
     throw new HttpError(404, (err as Error).message);
   }
   res.json({ ok: true });
+});
+
+// The rules files the run follows (AGENTS.md, CLAUDE.md…), as its Instructions tab shows them.
+conversations.get('/:id/instructions', (req, res) => {
+  res.json(folderRules(foldersOf(req.params.id).dirs));
 });
 
 // One file of the folder: its text, or with `raw` the picture itself (only pictures: a page or an SVG served from here

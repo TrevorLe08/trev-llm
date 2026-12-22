@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { AlertTriangle, AppWindow, BookOpen, CalendarCheck, CalendarDays, Check, FolderOpen, GraduationCap, Layers, Pencil, Plus, Settings2, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, AppWindow, BookOpen, Bug, CalendarCheck, CalendarDays, Check, FlaskConical, FolderOpen, GraduationCap, Layers, Pencil, Plus, ScanSearch, Settings2, type LucideIcon } from 'lucide-react';
 import { agentProjectsQuery, projectsQuery } from '@/api/queries.ts';
 import { api } from '@/api/client.ts';
 import { agentModelsQuery } from '@/components/models/AgentModelsPanel.tsx';
@@ -41,6 +41,15 @@ const STUDY: [LucideIcon, string, string][] = [
   [CalendarDays, 'Plan my study', 'Make me a study plan in my notebook for the coming days, as a checklist by date. Ask me what you need first.'],
   [CalendarCheck, 'Follow up my plan', 'Follow up my study plan: tick what I have done since, move what I missed to the next days, and tell me where I stand.'],
   [GraduationCap, 'Quiz me', 'Quiz me on what I studied last, then note what I got wrong.'],
+];
+
+// The same with a project picked. One ending in a space waits for the user to say what.
+const CODE: [LucideIcon, string, string][] = [
+  [BookOpen, 'Explain this project', 'Explain this project: what it does, how its parts fit together, and how to build, run and test it. Change nothing.'],
+  [GraduationCap, 'Teach me this code', '/tutor '],
+  [FlaskConical, 'Add a feature, tests first', '/first-test '],
+  [Bug, 'Find a bug', '/debug '],
+  [ScanSearch, 'Review my changes', '/review'],
 ];
 
 // The page's heading, one picked each time it opens: the long, many-step jobs the agent is for.
@@ -207,19 +216,19 @@ export default function AgentPage() {
               </div>
             </section>
 
-            {/* study tasks the notebook tools are made for (agent/notebooks.ts): they turn the notebooks on and fill the box */}
-            <section aria-label="Study" className="mx-auto w-full max-w-xl overflow-hidden rounded-xl border bg-card py-1 text-sm">
-              {STUDY.map(([Icon, label, task]) => (
+            {/* with no project, study tasks the notebook tools are made for (agent/notebooks.ts), which turn the notebooks on */}
+            <section aria-label={selected ? 'Code' : 'Study'} className="mx-auto w-full max-w-xl overflow-hidden rounded-xl border bg-card py-1 text-sm">
+              {(selected ? CODE : STUDY).map(([Icon, label, task]) => (
                 <button
                   key={label}
                   type="button"
                   className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left hover:bg-accent/60"
                   onClick={() => {
-                    pick({ notebooks: true });
+                    if (!selected) pick({ notebooks: true });
                     compose(task);
                   }}
                 >
-                  <span className="font-medium text-primary">Study</span>
+                  <span className="font-medium text-primary">{selected ? 'Code' : 'Study'}</span>
                   <Icon className="size-4 shrink-0 text-muted-foreground" />
                   {label}
                 </button>

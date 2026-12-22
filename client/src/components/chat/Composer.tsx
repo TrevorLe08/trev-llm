@@ -29,7 +29,7 @@ import { CHAT_ACCEPT, FileChip, rejectReason } from '@/components/chat/FileChip.
 import { projectFilesOnly } from '@/components/projects/NewProjectDialog.tsx';
 import { sourceFilesOnly } from '@/components/notebooks/sources.ts';
 import { DROP_RING, DropOverlay, useFileDrop } from '@/components/chat/FileDrop.tsx';
-import SlashMenu, { COMMANDS, commandIcon, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
+import SlashMenu, { commandIcon, commandsFor, ranked, type Option } from '@/components/chat/SlashMenu.tsx';
 import { skillAllowedIn } from '@/components/skills/ToolPermissions.tsx';
 import ModelPicker from '@/components/chat/ModelPicker.tsx';
 import ChatStrip from '@/components/chat/ChatStrip.tsx';
@@ -100,7 +100,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const q = slash?.toLowerCase() ?? '';
   const isAgent = agentDir !== undefined || agentProjectId !== undefined || chat?.agent_dir != null;
   const eligibleSkills = skills ? skills.filter((s) => skillAllowedIn(s, isAgent)) : null;
-  const available = COMMANDS.filter((c) => (!c.notebook || inNotebook) && (!c.agent || isAgent));
+  const available = commandsFor({ notebook: !!inNotebook, agent: isAgent });
   const commands = menuOpen && at ? ranked(available, q) : [];
   const skillMatches = menuOpen && at ? ranked(eligibleSkills ?? [], q) : [];
   const options: Option[] = [...commands.map((c) => ({ ...c, kind: 'command' as const })), ...skillMatches.map((s) => ({ ...s, kind: 'skill' as const, manual: s.manual }))];

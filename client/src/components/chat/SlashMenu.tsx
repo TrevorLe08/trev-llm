@@ -6,9 +6,10 @@ import { cn } from '@/lib/utils';
 
 // Built-in slash commands; offered at the start of a message or after whitespace. notebook: only in a notebook's
 // chats; agent: only in agent chats (the server sends them as instructions: agent/commands.ts).
+// notebook, agent: where it works; with neither, in any chat
 export const COMMANDS: { name: string; description: string; icon: typeof Minimize2; notebook?: boolean; agent?: boolean }[] = [
   { name: 'compact', description: 'Summarize the chat so far and delete the messages it replaces (add instructions after it)', icon: Minimize2 },
-  { name: 'tutor', description: "Be taught a topic from this notebook's sources, one question at a time (add the topic after it)", icon: GraduationCap, notebook: true },
+  { name: 'tutor', description: "Be taught a topic from this notebook's sources or this run's code, one question at a time (add the topic after it)", icon: GraduationCap, notebook: true, agent: true },
   { name: 'guide', description: 'Work through one exercise or question yourself, step by step, with hints from the sources (add it after it)', icon: Footprints, notebook: true },
   { name: 'init', description: 'Write AGENTS.md for this folder: how to build, test and run it, for later runs', icon: FilePen, agent: true },
   { name: 'review', description: 'Review code changes and report problems (uncommitted by default; or a commit, branch or PR after it)', icon: ScanSearch, agent: true },
@@ -17,8 +18,9 @@ export const COMMANDS: { name: string; description: string; icon: typeof Minimiz
   { name: 'debug', description: 'Find a bug from what the program does: guesses, log lines, a run, a fix the logs prove (describe the bug after it)', icon: Bug, agent: true },
   { name: 'verify', description: 'Prove a change works by running it, edge cases too, and get PASS, FAIL or BLOCKED; nothing is fixed (add what to check after it)', icon: BadgeCheck, agent: true },
   { name: 'browser', description: 'Do the task in the browser: open the page, use it and say what it saw (the agent opens no page without it)', icon: Globe, agent: true },
-  { name: 'learn', description: 'Write what this chat taught (your corrections, what failed) into AGENTS.md for later runs', icon: Lightbulb, agent: true },
+  { name: 'remember', description: 'Write what this chat taught (your corrections, what failed) into AGENTS.md for later runs', icon: Lightbulb, agent: true },
 ];
+export const commandsFor = (at: { notebook: boolean; agent: boolean }) => COMMANDS.filter((c) => (!c.notebook && !c.agent) || (c.notebook && at.notebook) || (c.agent && at.agent));
 export const commandIcon = (name: string) => COMMANDS.find((c) => c.name === name)?.icon ?? Minimize2;
 export type Option = { kind: 'command' | 'skill'; name: string; description: string; dir?: string; manual?: boolean };
 const TITLE = { command: 'Commands', skill: 'Skills' };

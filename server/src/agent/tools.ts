@@ -585,6 +585,14 @@ function folderRuleEntry(dir: string): { file: string; text: string } | null {
   return null;
 }
 
+/** The rules file each folder gives the agent, for the page (the Instructions tab): `file` null when it has none. */
+export const folderRules = (folders: string[]) =>
+  workspaceRoots(folders).map((r, _, all) => {
+    const file = folderRuleEntry(r.dir)?.file ?? null;
+    const text = file ? readText(path.join(r.dir, file)).trim() : '';
+    return { folder: r.name, file, path: file && all.length > 1 ? `${r.name}/${file}` : file, text, cutAt: text.length > MAX_RULES ? MAX_RULES : null };
+  });
+
 /** Lists loaded rule/memory files (AGENTS.md, AGENT.md, CLAUDE.md) for the workspace folders. */
 export function folderRuleItems(folders: string | string[] | null): { name: string; text: string }[] {
   const roots = workspaceRoots(folders);
