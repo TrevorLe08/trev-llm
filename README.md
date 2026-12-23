@@ -97,7 +97,7 @@ Trev LLM started from a simple personal need: having a local-first **Chat & Note
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; an optional animated banana cat mascot pet on the chat bar; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides and an in-app **Changelog** modal (`v1.2.3`+) in Vietnamese and English |
 
-## What's new in 1.10.0 (in development)
+## What's new in 1.10.0
 
 - **Generation:** a page for pictures and clips with versions, characters you call with `@name`, folders and Markdown notes. An **Agent** beside the board thinks your idea through, writes the English prompt, then draws, edits and films. See [Pictures and voices](#pictures-and-voices).
 - **Long commands do not hold the agent up:** **Run in background** appears after 1 minute, and a command moves there by itself after 2. The agent goes on, the chat shows how many tasks run, and it comes back with the result.
@@ -358,7 +358,7 @@ Model logos come from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MI
 
 ## Acknowledgments
 
-- **Claude Opus 5.5**, **Claude Fable 5.2**, and **Gemini 4 Neon**, for AI development assistance throughout the project
+- **Claude Opus 5.5+**, **Claude Fable 5.2**, and **Gemini 4 Neon**, for AI development assistance throughout the project
 - [llama.cpp](https://github.com/ggml-org/llama.cpp), for running local `.gguf` models on a home GPU
 - [9Router](https://github.com/decolua/9router), one gateway for multiple cloud models
 - [Gemini Notebook](https://notebook.google/) (formerly NotebookLM), the inspiration behind Notebooks and Studio

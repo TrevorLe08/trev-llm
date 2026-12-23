@@ -17,15 +17,15 @@ export interface ChangelogRelease {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = '1.10.0-dev';
+export const APP_VERSION = '1.10.0';
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
-    "version": "1.10.0-dev",
+    "version": "1.10.0",
     "date": "2026-12-23",
     "summary": {
-      "vi": "Bản thử: trang **Generation** tạo ảnh và clip cùng một agent, lệnh chạy lâu tự sang nền, `/first-test` viết test trước khi viết code, trình duyệt của agent chỉ mở bằng `/browser`, notebook đọc được trang dựng bằng JavaScript và số liệu trong bảng, hình của PDF.",
-      "en": "Development build: the **Generation** page makes pictures and clips with an agent, long commands move to the background, `/first-test` writes the tests before the code, the agent's browser opens only with `/browser`, and notebooks read pages built by JavaScript and figures in PDF tables and pictures."
+      "vi": "Trang **Generation** tạo ảnh và clip cùng một agent, lệnh chạy lâu tự sang nền, `/first-test` viết test trước khi viết code, trình duyệt của agent chỉ mở bằng `/browser`, notebook đọc được trang dựng bằng JavaScript và số liệu trong bảng, hình của PDF.",
+      "en": "The **Generation** page makes pictures and clips with an agent, long commands move to the background, `/first-test` writes the tests before the code, the agent's browser opens only with `/browser`, and notebooks read pages built by JavaScript and figures in PDF tables and pictures."
     },
     "items": [
       {

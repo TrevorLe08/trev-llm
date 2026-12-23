@@ -1,6 +1,6 @@
 {
   "name": "trev-llm",
-  "version": "1.10.0-dev",
+  "version": "1.10.0",
   "license": "MIT",
   "private": true,
   "type": "module",

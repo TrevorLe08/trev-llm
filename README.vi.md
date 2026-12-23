@@ -96,7 +96,7 @@ Trev LLM ban đầu ra đời từ một nhu cầu học tập cá nhân khá đ
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; kèm bé mèo chuối động tuỳ chọn ngồi trên thanh chat; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình và modal **Changelog** (`v1.2.3`+) bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới ở 1.10.0 (đang phát triển)
+## Có gì mới ở 1.10.0
 
 - **Generation:** trang tạo ảnh và clip, có phiên bản, nhân vật gọi lại bằng `@tên`, thư mục và ghi chú Markdown. **Agent** ngay cạnh bảng ảnh suy nghĩ kỹ ý của bạn, viết prompt tiếng Anh rồi vẽ, sửa và dựng clip. Xem [Ảnh và giọng đọc](#ảnh-và-giọng-đọc).
 - **Lệnh chạy lâu không giữ chân agent:** sau 1 phút có nút **Run in background**, quá 2 phút thì lệnh tự sang nền. Agent làm tiếp, chat hiện số task đang chạy, và nó tự quay lại báo kết quả.
@@ -356,7 +356,7 @@ Logo các model lấy từ [LobeHub Icons](https://github.com/lobehub/lobe-icons
 
 ## Lời cảm ơn
 
-- **Claude Opus 5.5**, **Claude Fable 5.2** và **Gemini 4 Neon**, vì đã hỗ trợ lập trình xuyên suốt quá trình phát triển dự án
+- **Claude Opus 5.5+**, **Claude Fable 5.2** và **Gemini 4 Neon**, vì đã hỗ trợ lập trình xuyên suốt quá trình phát triển dự án
 - [llama.cpp](https://github.com/ggml-org/llama.cpp), chạy model `.gguf` trên GPU ở nhà
 - [9Router](https://github.com/decolua/9router), một cổng chung cho nhiều model cloud
 - [Gemini Notebook](https://notebook.google/) (trước đây là NotebookLM), nguồn cảm hứng cho Notebooks và Studio
