@@ -51,16 +51,12 @@ export async function deleteConversations(ids: string[]) {
   });
 }
 
+const loadedChat = (opts: { conversationId?: string; messageId?: string }) =>
+  (opts.conversationId ? queryClient.getQueryData(conversationQuery(opts.conversationId).queryKey) : undefined) ??
+  (opts.messageId ? queryClient.getQueriesData<ConvView>({ queryKey: ['conversation'] }).find(([, v]) => v?.messages.some((m) => m.id === opts.messageId))?.[1] : undefined);
+
 function estimateStreamTokens(opts: { conversationId?: string; messageId?: string; content?: string; filesEst?: number; projectId?: string; notebookId?: string }): number {
-  let convView = opts.conversationId ? queryClient.getQueryData(conversationQuery(opts.conversationId).queryKey) : undefined;
-  if (!convView && opts.messageId) {
-    for (const [, data] of queryClient.getQueriesData<ConvView>({ queryKey: ['conversation'] })) {
-      if (data?.messages.some((m) => m.id === opts.messageId)) {
-        convView = data;
-        break;
-      }
-    }
-  }
+  const convView = loadedChat(opts);
   const lastPrompt = [...(convView?.messages ?? [])].reverse().find((m) => m.role === 'assistant' && m.stats?.promptTokens)?.stats?.promptTokens;
   const historyEst = lastPrompt ?? (convView?.messages ?? []).reduce((a, m) => a + estTokens(m.content), 0);
   const projectEst = !convView && opts.projectId ? (queryClient.getQueryData(projectQuery(opts.projectId).queryKey)?.tokens ?? 0) : 0;
@@ -79,7 +75,9 @@ async function stream(
   opts?: { conversationId?: string; messageId?: string; content?: string; filesEst?: number; confirmedLargePrompt?: boolean },
 ) {
   if (get().streaming || following) return; // one reply at a time: a double click on Send would start two
-  const { providerId, model, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, profile, effort, agentEffort, style, intelligentUi } = get();
+  const { providerId, model, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, profile, agentEffort, style, intelligentUi } = get();
+  const onBoard = !!loadedChat(opts ?? {})?.conversation.board_id;
+  const effort = onBoard ? get().boardEffort : get().effort;
   if (!model) return showError('No model selected');
   const p = currentProvider();
   if (!isOnline() && !isLocal(p)) return showError(`No internet connection: ${p?.name ?? 'this provider'} can't be reached. Local models (llama.cpp) still work.`);
@@ -272,6 +270,8 @@ async function follow(path: string, body: object | null, onFail: (message: strin
         if (!isBackgroundPatch) clearPhase();
         // the AI started a Studio output from a notebook chat: show it in Studio now (it then polls itself until done)
         if (call.name === 'studio_create' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['studio'] });
+        // a generation's agent is making something, or has: its board shows it
+        if (['image_create', 'video_create', 'board_move', 'board_note'].includes(call.name) && call.status !== 'pending') void queryClient.invalidateQueries({ queryKey: ['board'] });
         // …or saved a note: it shows in Sources at once
         if (call.name === 'notebook_create_note' && call.status === 'done') void queryClient.invalidateQueries({ queryKey: ['notebook'] });
         // the AI searches the web for sources: the Sources panel's card and the list under the reply show it
@@ -539,6 +539,7 @@ async function sendNow(
   agent?: AgentOptions,
   agentProjectId?: string,
   confirmedLargePrompt?: boolean,
+  boardId?: string, // a chat with the agent of this generation
 ) {
   let id = conversationId;
   let confirmed = confirmedLargePrompt;
@@ -560,6 +561,7 @@ async function sendNow(
       api<ConvView>('/conversations', 'POST', {
         projectId,
         notebookId,
+        boardId,
         agentDir: agentProjectId ? undefined : agentDir || undefined,
         agentProjectId: agentProjectId || undefined,
         agent,

@@ -277,6 +277,7 @@ export interface Conversation {
   leaf_id: string | null;
   project_id: string | null;
   notebook_id: string | null;
+  board_id: string | null; // a chat with the agent of a generation (components/generation)
   agent_dir: string | null; // an agent run: the folder it works in, '' when it has no folder (it works in the app); null: a chat
   agent_project_id?: string | null;
   agent_dirs?: string[];

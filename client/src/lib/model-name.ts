@@ -28,6 +28,7 @@ export function prettyModel(name: string): string {
   return out
     .join(' ')
     .replace(/(^|\s)(\p{Ll})/gu, (_, space: string, c: string) => space + c.toUpperCase())
+    .replace(/^Gemini (?=Nano Banana)/, '') // as Google names it
     .replace(/gpt/gi, 'GPT')
     .replace(/GPT (?=\d)/g, 'GPT-');
 }

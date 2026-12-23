@@ -17,7 +17,7 @@ const { chat } = await import('../../src/routes/chat.ts');
 const { projects } = await import('../../src/routes/projects.ts');
 const { settings } = await import('../../src/routes/settings.ts');
 const { allowAlways } = await import('../../src/tools/index.ts');
-const { omniBody, videoType } = await import('../../src/chat/videos.ts');
+const { omniBody, secondsOf, videoType } = await import('../../src/chat/videos.ts');
 
 // The sample clip in assets/ when it is there (it is not committed), else the smallest bytes an MP4 starts with.
 const ASSET = path.join(import.meta.dirname, '../../../assets/6913345_Motion_Graphics_Motion_Graphic_1280x720.mp4');
@@ -115,4 +115,10 @@ test('a Trev keeps the clip a 9Router-style API made as its file; a typed price 
   run("INSERT INTO model_prices (provider_id, model, input, cached, output, per_second) VALUES ('lm', 'xai/grok-imagine-video', 0, NULL, 0, ?)", JSON.stringify({ '*': 0.05 }));
   await send();
   assert.ok(Math.abs(lastUse().usd! - 0.25) < 1e-9); // 5 s at $0.05
+});
+
+test('a clip may be as long as its model takes; an unknown model is left to its provider', () => {
+  assert.deepEqual(secondsOf('gemini-omni-1.2-flash'), { min: 3, max: 15 });
+  assert.deepEqual(secondsOf('xai/grok-imagine-video'), { min: 1, max: 15 });
+  assert.ok(secondsOf('kling-4.5').max >= 45);
 });

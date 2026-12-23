@@ -6,8 +6,10 @@ import { FileIcon } from '@/components/chat/FileChip.tsx';
 import { Code } from '@/components/chat/Markdown.tsx';
 import { useNow } from '@/lib/use-now';
 import { cn, fmtDuration } from '@/lib/utils';
-import { argsOf, toolAction } from '@/lib/tool-label.ts';
-import { useSearchParams } from 'react-router';
+import { argsOf, isMaking, toolAction } from '@/lib/tool-label.ts';
+import { useQuery } from '@tanstack/react-query';
+import { useParams, useSearchParams } from 'react-router';
+import { boardQuery, sentAlong } from '@/components/generation/boards.ts';
 import { searchHits, toolParts } from '@/lib/tool-view.ts';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import ZoomImage from '@/components/chat/ZoomImage.tsx';
@@ -84,19 +86,33 @@ export function ShotThumb({ id, alt }: { id: string; alt: string }) {
   );
 }
 
+// On the Generation page: which pictures went to the model with one the agent makes.
+function SentAlong({ call }: { call: ToolCall }) {
+  const { boardId } = useParams();
+  const items = useQuery({ ...boardQuery(boardId ?? ''), enabled: !!boardId }).data?.items;
+  if (!items) return null;
+  const sent = sentAlong(call, items);
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 py-1 text-xs text-muted-foreground">
+      {sent.length ? `Sent along: ${sent.length} picture${sent.length > 1 ? 's' : ''}` : 'From words only, no picture sent along'}
+      {sent.map((i) => i.attachment_id && <ShotThumb key={i.id} id={i.attachment_id} alt={i.character ?? i.prompt} />)}
+    </div>
+  );
+}
+
 // One tool call as a line of the reply's steps ("Edited notes.md +14 −14"), without a box: click it for what it read,
 // ran, changed or found, as code blocks (lib/tool-view.ts). A call waiting for approval shows them; its Allow / Deny is on the card above the chat box (AskCard).
 export default function ToolCallCard({ call, live }: { call: ToolCall; live: boolean }) {
   const act = toolAction(call);
   const waiting = live && call.status === 'pending';
-  const [open, setOpen] = useState(false);
+  const [userOpen, setOpen] = useState<boolean | null>(null);
   const running = call.status === 'running';
   const now = useNow(live && running && !!call.startedAt);
   const failed = call.status === 'error' || call.status === 'denied';
   const compactPlanHandoff = call.name === 'exit_plan_mode' && !failed && !waiting;
   const isBrowserSub = call.name === 'sub_agent' && call.sub?.mode === 'browser';
   const [subOpen, setSubOpen] = useState<boolean | null>(null);
-  const shown = !compactPlanHandoff && !isBrowserSub && (open || waiting);
+  const shown = !compactPlanHandoff && !isBrowserSub && (waiting || (userOpen ?? (live && running && isMaking(call))));
   const parts = useMemo(() => (shown ? toolParts(call) : []), [shown, call]);
   const found = searchHits(call); // "3 matches in 2 files", and where it looked
   // an agent's file: its name opens it in the run panel's Files tab (?file=, RunPanel)
@@ -207,7 +223,7 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
       <div className="flex min-w-0 items-center gap-2">
         <button
           className={cn('group/call flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 overflow-hidden py-0.5 text-left text-muted-foreground transition-colors hover:text-foreground', failed && 'text-destructive/80 hover:text-destructive')}
-          onClick={() => setOpen(!open)}
+          onClick={() => setOpen(!shown)}
           aria-expanded={shown}
           title={call.name}
         >
@@ -246,9 +262,10 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
         </button>
         {call.shot && <ShotThumb id={call.shot} alt={`Screenshot of ${act.target || call.name}`} />}
       </div>
+      {isMaking(call) && <SentAlong call={call} />}
       {shown && (
         <div className="mt-1 mb-2 space-y-2">
-          <div className="text-xs text-muted-foreground">
+          <div className={cn('text-xs text-muted-foreground', isMaking(call) && 'hidden')}>
             {call.name}
             {call.ms !== undefined && ` · ${fmtDuration(call.ms)}`}
             {found?.where}
@@ -261,7 +278,7 @@ export default function ToolCallCard({ call, live }: { call: ToolCall; live: boo
           {parts.map(({ failed: bad, label, plain, ...p }, i) => {
             if (plain)
               return (
-                <pre key={i} tabIndex={0} aria-label="Output" className={cn('max-h-72 overflow-y-auto px-1 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground', bad && 'text-destructive')}>
+                <pre key={i} tabIndex={0} aria-label={isMaking(call) && !bad ? 'Prompt' : 'Output'} className={cn('max-h-72 overflow-y-auto px-1 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground', bad && 'text-destructive')}>
                   {p.text}
                 </pre>
               );

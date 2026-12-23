@@ -104,6 +104,15 @@ CREATE TABLE IF NOT EXISTS studio_outputs (
   title TEXT NOT NULL, status TEXT NOT NULL, content TEXT, error TEXT, provider_id TEXT NOT NULL, model TEXT NOT NULL,
   tokens INTEGER, tries INTEGER NOT NULL DEFAULT 0, sources TEXT NOT NULL DEFAULT '[]', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
+-- the Generation page's boards and what was made on them (chat/boards.ts)
+CREATE TABLE IF NOT EXISTS boards (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS board_items (
+  id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, root_id TEXT NOT NULL, kind TEXT NOT NULL,
+  prompt TEXT NOT NULL, options TEXT NOT NULL, refs TEXT NOT NULL, character TEXT, status TEXT NOT NULL, error TEXT,
+  attachment_id TEXT, model TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS board_items_of ON board_items(board_id);
+CREATE TABLE IF NOT EXISTS board_folders (id TEXT PRIMARY KEY, board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS mcp_servers (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, transport TEXT NOT NULL,
   command TEXT NOT NULL DEFAULT '', args_json TEXT NOT NULL DEFAULT '[]', env_json TEXT NOT NULL DEFAULT '{}',
@@ -185,7 +194,7 @@ CREATE TRIGGER IF NOT EXISTS web_research_jobs_drop AFTER DELETE ON notebooks BE
   DELETE FROM web_research_jobs WHERE notebook_id = old.id;
 END;
 `);
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 11;
 export const PROVIDER_MODEL_TABLES = [
   'model_settings',
   'model_prices',
@@ -305,6 +314,13 @@ if (userVersion < 7) {
   ensureColumn('mcp_servers', 'icon', "TEXT NOT NULL DEFAULT ''");
 }
 
+if (userVersion < 9) ensureColumn('conversations', 'board_id', 'TEXT'); // a chat with the agent of a generation (chat/boards.ts)
+if (userVersion < 10) {
+  ensureColumn('board_items', 'folder_id', 'TEXT'); // board_folders; NULL: straight on the board
+  ensureColumn('boards', 'open_folder', 'TEXT'); // the folder the user has open: what is made goes there
+}
+if (userVersion < 11) ensureColumn('boards', 'notes', "TEXT NOT NULL DEFAULT ''"); // Markdown its agent reads before every reply and adds to
+
 if (userVersion < 3) {
   // Where a source found on the web came from (routes/notebooks.ts web/import): {url, title, engine, fetched_at}; NULL = a file
   if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get('notebook_sources', 'meta_json')) db.exec('ALTER TABLE notebook_sources ADD COLUMN meta_json TEXT');
@@ -318,6 +334,7 @@ CREATE INDEX IF NOT EXISTS studio_outputs_notebook ON studio_outputs(notebook_id
 CREATE INDEX IF NOT EXISTS conversations_updated ON conversations(updated_at DESC);
 CREATE INDEX IF NOT EXISTS conversations_project ON conversations(project_id) WHERE project_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS conversations_notebook ON conversations(notebook_id) WHERE notebook_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS conversations_board ON conversations(board_id) WHERE board_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS conversations_agent_project ON conversations(agent_project_id) WHERE agent_project_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS attachments_created ON attachments(created_at);
 CREATE TRIGGER IF NOT EXISTS providers_drop AFTER DELETE ON providers BEGIN
@@ -440,6 +457,7 @@ export interface ConversationRow {
   leaf_id: string | null;
   project_id: string | null;
   notebook_id: string | null;
+  board_id: string | null;
   agent_dir: string | null;
   agent_project_id: string | null;
   agent_json: string | null;

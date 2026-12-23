@@ -30,8 +30,14 @@ export const RESOLUTIONS = ['360p', '480p', '720p', '1080p', '4k'] as const; // 
 export type Resolution = (typeof RESOLUTIONS)[number];
 export const VIDEO_ASPECTS = ['16:9', '9:16', '1:1'] as const; // Google takes the first two only
 export type VideoAspect = (typeof VIDEO_ASPECTS)[number];
-export const MIN_SECONDS = 3;
-export const MAX_SECONDS = 15;
+// How long a clip may be, in seconds: each model has its own limits. For one not known here only a typing slip is
+// stopped; the provider says what it takes.
+export const MAX_SECONDS = 600;
+export function secondsOf(model: string): { min: number; max: number } {
+  if (/omni/i.test(model)) return { min: 3, max: 15 };
+  if (/grok-imagine/i.test(model)) return { min: 1, max: 15 };
+  return { min: 1, max: MAX_SECONDS };
+}
 const MAX_BYTES = 200 * 1024 * 1024;
 const POLL_MS = 5_000;
 
@@ -148,17 +154,18 @@ export async function makeVideo(c: VideoChoice, o: Clip & { conv?: Pick<Conversa
 export function videoTool(store: PictureStore, conv: Pick<ConversationRow, 'id' | 'project_id'>, o: { approval?: string | null | (() => string | null); held?: () => void } = {}): [string, Entry][] {
   const choice = videoChoice();
   if (!choice) return [];
+  const { min, max } = secondsOf(choice.model);
   return [
     [
       'video_create',
       {
         def: fn(
           'video_create',
-          'Make a short video clip (3 to 15 seconds, with sound) for the user, from words or starting from a picture (give it in "from"). Only when the user asks for a video: each one costs money, more for a longer or sharper one. Call it at once, writing nothing before it. Write the prompt in English and in detail: the subject, the action, the camera, the style, the light, the sound. But when the user gives the prompt themselves, put exactly their words in prompt. The video is shown to the user under your reply; you do not see it.',
+          'Make a short video clip (with sound) for the user, from words or starting from a picture (give it in "from"). Only when the user asks for a video: each one costs money, more for a longer or sharper one. Call it at once, writing nothing before it. Write the prompt in English and in detail: the subject, the action, the camera, the style, the light, the sound. But when the user gives the prompt themselves, put exactly their words in prompt. The video is shown to the user under your reply; you do not see it.',
           {
             prompt: { type: 'string', description: "What happens in the clip, in English and in detail. The user's own prompt: copied exactly" },
             name: { type: 'string', description: 'File name, e.g. marble-run.mp4' },
-            seconds: { type: 'integer', minimum: MIN_SECONDS, maximum: MAX_SECONDS, description: 'Length in seconds (5 when left out); longer only when the user asks' },
+            seconds: { type: 'integer', minimum: min, maximum: max, description: 'Length in seconds (5 when left out); longer only when the user asks' },
             resolution: { type: 'string', enum: [...RESOLUTIONS], description: '720p when left out; higher only when the user asks (it costs more)' },
             aspect: { type: 'string', enum: [...VIDEO_ASPECTS], description: '16:9 wide (when left out) or 9:16 tall' },
             from: { type: 'string', description: 'A picture to start from, by file name: one the user sent, one made earlier, or one in the files' },
@@ -170,7 +177,9 @@ export function videoTool(store: PictureStore, conv: Pick<ConversationRow, 'id' 
           o.held?.();
           const prompt = String(a.prompt ?? '').trim();
           if (!prompt) return { ok: false, text: 'Give a prompt: what happens in the clip' };
-          const seconds = Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, Math.round(Number(a.seconds) || 5)));
+          const now = videoChoice() ?? choice;
+          const limits = secondsOf(now.model);
+          const seconds = Math.min(limits.max, Math.max(limits.min, Math.round(Number(a.seconds) || 5)));
           const resolution = (RESOLUTIONS as readonly string[]).includes(String(a.resolution).toLowerCase()) ? (String(a.resolution).toLowerCase() as Resolution) : '720p';
           const aspect = (VIDEO_ASPECTS as readonly string[]).includes(String(a.aspect)) ? (String(a.aspect) as VideoAspect) : '16:9';
           let from: Picture | undefined;
@@ -179,7 +188,7 @@ export function videoTool(store: PictureStore, conv: Pick<ConversationRow, 'id' 
             if (!found) return { ok: false, text: `No picture "${String(a.from)}": no video was made.${store.names().length ? ` Pictures here: ${store.names().join(', ')}.` : ''}` };
             from = found;
           }
-          const clip = await makeVideo(videoChoice() ?? choice, { prompt, seconds, resolution, aspect, from, conv }, signal);
+          const clip = await makeVideo(now, { prompt, seconds, resolution, aspect, from, conv }, signal);
           const file = store.save(pictureName(String(a.name ?? ''), clip.mime), clip);
           return { ok: true, text: `Made ${file.path} (${seconds} s, ${resolution}): it is shown to the user under your reply.`, file };
         },

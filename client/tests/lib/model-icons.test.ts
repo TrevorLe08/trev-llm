@@ -18,6 +18,8 @@ const logo = (model: string) => {
 test('the logo is guessed from the model name, wherever the company sits in it', () => {
   assert.equal(logo('gemini/gemini-3.6-flash'), 'gemini');
   assert.equal(logo('gemini-flash-lite-latest'), 'gemini');
+  assert.equal(logo('gemini-nano-banana-2.1'), 'nanobanana');
+  assert.equal(logo('cf/@cf/black-forest-labs/flux-2-klein-4b'), 'flux');
   assert.equal(logo('google_gemma-4-E4B-it-IQ4_XS'), 'gemma');
   assert.equal(logo('groq/openai/gpt-oss-120b'), 'openai');
   assert.equal(logo('o3-mini'), 'openai');

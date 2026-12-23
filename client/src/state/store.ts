@@ -51,6 +51,7 @@ interface State {
   skipCloudFileConfirm: boolean; // skip confirmation when sending files/images to a cloud provider
   locked: boolean; // the server answered "app locked": show the lock screen
   effort: Effort | ''; // reasoning picked in the chat box for chats (effortOf: up to high)
+  boardEffort: Effort; // …for a generation's agent: high, as the prompt decides how good the picture is
   agentEffort: Effort | ''; // the same for agent runs (up to ultra)
   sidebarWidth: number;
   paramsWidth: number;
@@ -145,6 +146,7 @@ export const useStore = create<State>()(
       skipCloudFileConfirm: false,
       locked: false,
       effort: '',
+      boardEffort: 'high',
       agentEffort: '',
       sidebarWidth: 256,
       paramsWidth: 340, // PanelHeader's PANEL_MIN
@@ -178,8 +180,8 @@ export const useStore = create<State>()(
     {
       name: 'web-genai',
       version: 3,
-      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, skipCloudFileConfirm, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound, showPet }) =>
-        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, skipCloudFileConfirm, effort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound, showPet }),
+      partialize: ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, skipCloudFileConfirm, effort, boardEffort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound, showPet }) =>
+        ({ showParams, showSidebar, folded, toolsEnabled, overview, searchFirst, shareProfile, shareWithCloud, skipCloudFileConfirm, effort, boardEffort, agentEffort, sidebarWidth, paramsWidth, artifactWidth, panelSide, fileView, notebookPanels, theme, textSize, providerId, model, legacy, profile, style, intelligentUi, taskTemplates, notify, notifySound, showPet }),
       // v0 kept one global system prompt + params here; keep them aside until useLegacySettings() moves them to the server.
       // Before v2 a light/dark choice was stored as `dark`. Before v3 Personalization had its own custom instructions:
       // they join the default system prompt too.
@@ -255,6 +257,7 @@ export const setTextSize = (textSize: number) => {
 };
 // '': none picked; for a chat with Auto that is the decision model's pick (server models/decision.ts), else Medium
 export const setEffort = (effort: Effort | '', agent: boolean) => set(agent ? { agentEffort: effort } : { effort });
+export const setBoardEffort = (boardEffort: Effort) => set({ boardEffort });
 export const toggleShareProfile = () => set((s) => ({ shareProfile: !s.shareProfile }));
 export const setShareWithCloud = (shareWithCloud: boolean) => set({ shareWithCloud });
 export const setSkipCloudFileConfirm = (skipCloudFileConfirm: boolean) => set({ skipCloudFileConfirm });

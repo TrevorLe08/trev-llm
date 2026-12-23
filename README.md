@@ -268,7 +268,7 @@ A **Trev** (a project) has **instructions** and **sources**: single files or who
 
 ### Pictures and voices
 
-- **Pictures:** in ordinary chats, Trevs and agent runs, the AI draws or edits pictures with `image_create`, using the **Image** model (Roles; 9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebooks have no picture tool.
+- **Pictures:** in ordinary chats, Trevs and agent runs, the AI draws or edits pictures with `image_create`, using the **Image** model (Roles; 9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebooks have no picture tool. The **Generation** page makes pictures and clips straight from a prompt, with versions and reusable characters, or through an agent chat beside the board that writes the English prompts and makes them.
 - **Voices:** only notebooks speak, for podcasts. 9router's **edge-tts** is free and has Vietnamese voices (Hoài My, Nam Minh); Gemini's TTS models have 30 voices.
 
 ### MCP, skills and /compact

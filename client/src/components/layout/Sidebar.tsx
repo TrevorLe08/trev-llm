@@ -2,7 +2,7 @@ import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
-import { Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Code2, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, SlidersHorizontal, Sun, Trash2, Wrench } from 'lucide-react';
+import { WandSparkles, Activity, BookOpen, ImageIcon, BookOpenText, BookPlus, Boxes, Check, CircleHelp, ChevronDown, ChevronUp, Code2, Lock, Folder, FolderInput, FolderOpen, FolderPlus, MessageSquare, Monitor, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Search, Settings, SlidersHorizontal, Sun, Trash2, Wrench } from 'lucide-react';
 import { closeDrawer, setTheme, sidebarVisible, toggleFold, toggleSidebar, useStore, type Theme } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
 import { deleteAgentProject, deleteConversation, deleteConversations, renameConversation } from '@/state/chat.ts';
@@ -522,6 +522,9 @@ export default function Sidebar() {
           <NavLink to="/notebooks" className={navClass} aria-label="Notebooks" title="Notebooks">
             {notebooksBusy ? <Working label="Notebooks: the AI is replying" /> : <BookOpen />}
           </NavLink>
+          <NavLink to="/generation" className={navClass} aria-label="Generation" title="Generation: make pictures and videos">
+            <WandSparkles />
+          </NavLink>
           <NavLink to="/agent" className={(s) => cn(navClass(s), 'relative')} aria-label={agentWaits ? 'Code: a run is waiting for you' : 'Code'} title={agentWaits ? 'Code: a run is waiting for you' : 'Code'}>
             {agentBusy ? <Working label="Code: a run is going on" /> : <Code2 />}
             {waitDot}
@@ -583,6 +586,11 @@ export default function Sidebar() {
           <span className="flex-1 text-left">Search</span>
           <kbd className="rounded border border-sidebar-border px-1 font-sans text-[0.6875rem] text-muted-foreground">Ctrl K</kbd>
         </button>
+        {!agentMode && (
+          <NavLink to="/generation" className={({ isActive }) => cn('flex h-9 items-center gap-2.5 rounded-lg px-2 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground', isActive && 'bg-sidebar-accent text-foreground')}>
+            <WandSparkles className="mx-0.5 size-4" /> Generation
+          </NavLink>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {agentMode ? (

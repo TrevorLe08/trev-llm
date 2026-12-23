@@ -21,6 +21,8 @@ import { mcpOAuth, tools } from './routes/tools.ts';
 import { modelSettings } from './routes/model-settings.ts';
 import { llama } from './routes/llama.ts';
 import { uploads } from './routes/uploads.ts';
+import { boards } from './routes/boards.ts';
+import { markInterruptedItems } from './chat/boards.ts';
 import { usage } from './routes/usage.ts';
 import { backfillUsage } from './core/usage.ts';
 import { internetUp } from './core/network.ts';
@@ -60,6 +62,7 @@ app.use('/api/projects', projects);
 app.use('/api/agent-projects', agentProjects);
 app.use('/api/notebooks', notebooks);
 app.use('/api/uploads', uploads);
+app.use('/api/boards', boards);
 app.use('/api', chat);
 app.use('/api', tools);
 app.use('/api', modelSettings);
@@ -92,6 +95,7 @@ const onError: ErrorRequestHandler = (err, _req, res, _next) => {
 app.use(onError);
 
 sweepUnsentUploads();
+markInterruptedItems(); // pictures and clips on the Generation page, too
 markInterruptedRuns(); // agent runs the last stop cut short
 void sweepWorktrees().catch((err: Error) => console.error(`Worktree sweep: ${err.message}`)); // worktrees of chats deleted meanwhile
 backfillUsage(); // a database from before the usage log: what its chats, Studio and summaries still hold

@@ -4,7 +4,8 @@ import { createContext, useContext } from 'react';
 // with every check the chat box makes (model, cloud, streaming).
 const EVENT = 'trev:compose';
 
-export const compose = (text: string) => window.dispatchEvent(new CustomEvent(EVENT, { detail: text }));
+// `add`: after what is typed there already, instead of in its place
+export const compose = (text: string, add = false) => window.dispatchEvent(new CustomEvent(EVENT, { detail: { text, add } }));
 
 // Only the latest answer's interface writes into the chat box: in an older one (UiOld, set by MessageItem) these
 // buttons show but are off, so a block from earlier in the chat cannot put words in the user's mouth now. Ticking,
@@ -22,8 +23,11 @@ export const takeCompose = () => {
   return t;
 };
 
-export function onCompose(f: (text: string) => void) {
-  const h = (e: Event) => f((e as CustomEvent<string>).detail);
+export function onCompose(f: (text: string, add: boolean) => void) {
+  const h = (e: Event) => {
+    const { text, add } = (e as CustomEvent<{ text: string; add: boolean }>).detail;
+    f(text, add);
+  };
   window.addEventListener(EVENT, h);
   return () => window.removeEventListener(EVENT, h);
 }

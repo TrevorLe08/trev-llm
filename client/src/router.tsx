@@ -20,6 +20,8 @@ import HelpPage from '@/pages/HelpPage.tsx';
 import HelpSectionPage from '@/pages/HelpSectionPage.tsx';
 import AgentPage from '@/pages/AgentPage.tsx';
 import ChatsPage from '@/pages/ChatsPage.tsx';
+import GenerationPage from '@/pages/GenerationPage.tsx';
+import BoardPage from '@/pages/BoardPage.tsx';
 import VideoFramesPage from '@/pages/VideoFramesPage.tsx';
 import { chatPath } from '@/lib/paths.ts';
 
@@ -40,7 +42,7 @@ const prefetchModels = () => {
 // Old links (/chat/:id of a project chat) and wrong project or notebook ids are sent to the right one.
 const loadChat = async ({ params, request }: LoaderFunctionArgs) => {
   const { conversation } = await queryClient.ensureQueryData(conversationQuery(params.conversationId!));
-  const want = chatPath(conversation.id, conversation.project_id, conversation.notebook_id, conversation.agent_dir);
+  const want = chatPath(conversation.id, conversation.project_id, conversation.notebook_id, conversation.agent_dir, conversation.board_id);
   return new URL(request.url).pathname === want ? null : redirect(want);
 };
 
@@ -77,6 +79,8 @@ export const router = createBrowserRouter([
           { path: 'chat/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },
         ],
       },
+      { path: 'generation', element: <GenerationPage /> },
+      { path: 'generation/:boardId', element: <BoardPage /> },
       { path: 'agent', element: <AgentPage />, loader: prefetchModels },
       { path: 'chats', element: <Page children={<ChatsPage />} /> }, // Settings → Storage → All chats
       { path: 'agent/:conversationId', element: <ChatPage />, errorElement: <RouteError />, loader: loadChat },

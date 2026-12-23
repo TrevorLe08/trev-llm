@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { MAX_SECONDS, MIN_SECONDS, RESOLUTIONS, VIDEO_ASPECTS, VideoChoice, makeVideo, setVideoChoice, videoChoice, videoModels } from '../chat/videos.ts';
-import { ASPECTS, PICTURE_SIZES, ImageChoice, saveUpload, defaultAspect, setDefaultAspect, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
+import { MAX_SECONDS, RESOLUTIONS, VIDEO_ASPECTS, VideoChoice, makeVideo, setVideoChoice, videoChoice, videoModels } from '../chat/videos.ts';
+import { ASPECTS, PICTURE_SIZES, PICTURE_THINKING, setPictureThinking, ImageChoice, saveUpload, defaultAspect, setDefaultAspect, imageChoice, imageModels, makeImage, setImageChoice } from '../chat/images.ts';
 import { checkPaidRequest } from '../chat/paid-guard.ts';
 import { assertMayUse, localOnlyMode, setLocalOnlyMode } from '../chat/privacy.ts';
 import { streamRound } from '../chat/stream.ts';
@@ -523,6 +523,12 @@ settings.put('/image/aspect', (req, res) => {
   res.json({ choice: publicChoice(imageChoice()), aspect: defaultAspect() });
 });
 
+// How long the picture model thinks before it draws, where it has levels.
+settings.put('/image/thinking', (req, res) => {
+  setPictureThinking(z.object({ thinking: z.enum(PICTURE_THINKING) }).parse(req.body).thinking);
+  res.json({ ok: true });
+});
+
 settings.put('/image', (req, res) => {
   const choice = withSavedKey(z.object({ choice: ImageChoice.nullable() }).parse(req.body).choice, imageChoice());
   if (choice) assertMayUse(choiceProvider(choice));
@@ -552,7 +558,7 @@ settings.put('/video', (req, res) => {
 // One clip to see what the model makes, kept as an upload so the page can play it (a data: URL of a long clip is too big).
 settings.post('/video/test', async (req, res) => {
   const b = z
-    .object({ choice: VideoChoice, prompt: z.string().trim().min(1).max(4000), seconds: z.number().int().min(MIN_SECONDS).max(MAX_SECONDS).default(5), resolution: z.enum(RESOLUTIONS).default('720p'), aspect: z.enum(VIDEO_ASPECTS).default('16:9') })
+    .object({ choice: VideoChoice, prompt: z.string().trim().min(1).max(4000), seconds: z.number().int().min(1).max(MAX_SECONDS).default(5), resolution: z.enum(RESOLUTIONS).default('720p'), aspect: z.enum(VIDEO_ASPECTS).default('16:9') })
     .parse(req.body);
   try {
     const v = await makeVideo(withSavedKey(b.choice, videoChoice())!, { prompt: b.prompt, seconds: b.seconds, resolution: b.resolution, aspect: b.aspect }, AbortSignal.timeout(900_000));

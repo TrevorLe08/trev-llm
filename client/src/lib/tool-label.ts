@@ -8,13 +8,13 @@ export interface ToolAction {
   verb: string;
   target: string;
   file?: boolean;
-  noun?: 'chat' | 'note' | 'guide' | 'page'; // what the summary counts it as, instead of a file
+  noun?: 'chat' | 'note' | 'guide' | 'page' | 'picture' | 'video' | 'setup'; // what the summary counts it as, instead of a file
   add?: number;
   del?: number;
   lines?: string; // the lines read, "#L1-29"
 }
 
-export const argsOf = (c: ToolCall): Record<string, unknown> => {
+export const argsOf = (c: Pick<ToolCall, 'args'>): Record<string, unknown> => {
   try {
     return JSON.parse(c.args) ?? {};
   } catch {
@@ -195,10 +195,19 @@ export function toolAction(c: ToolCall): ToolAction {
       return { kind: 'edit', verb: c.result?.startsWith('Replaced') ? 'Wrote' : 'Created', target: str(a.path ?? a.name), file: true, ...written(c, a) };
     case 'project_edit_file': // one section of a file the AI wrote in a Trev (server chat/projects.ts)
       return { kind: 'edit', verb: a.section ? `Edited "${str(a.section)}" in` : 'Edited', target: str(a.path), file: true, add: lineCount(str(a.content)) };
-    case 'image_create': // the name it was saved under, once known (the extension follows the picture)
-      return { kind: 'edit', verb: Array.isArray(a.from) && a.from.length ? 'Edited picture' : 'Drew', target: c.file?.path ?? str(a.name), file: true };
+    case 'image_create': { // its prompt shows under the line (tool-view.ts); the file's name only once there is a file
+      // a generation's agent names pictures to draw from by #id: a new picture, not a change
+      const change = a.edit || (Array.isArray(a.from) && a.from.some((x) => !/^#?[0-9a-f]{8}$/i.test(str(x).trim())));
+      return { kind: 'edit', verb: c.file ? (change ? 'Edited' : 'Drew') : change ? 'Editing a picture' : 'Drawing a picture', target: c.file?.path ?? '', ...(c.file && { file: true }), noun: 'picture' };
+    }
     case 'video_create':
-      return { kind: 'edit', verb: 'Made video', target: c.file?.path ?? str(a.name), file: true };
+      return { kind: 'edit', verb: c.file ? 'Made' : 'Making a video', target: c.file?.path ?? '', ...(c.file && { file: true }), noun: 'video' };
+    case 'board_look': // a generation's agent looks at a picture of its board
+      return { kind: 'read', verb: 'Looked at', target: str(a.id), noun: 'picture' };
+    case 'board_note':
+      return { kind: 'edit', verb: 'Updated', target: 'NOTES.md', noun: 'note', file: true };
+    case 'board_move':
+      return { kind: 'other', verb: 'Moved', target: `${some(Array.isArray(a.ids) ? a.ids.length : 1, 'item')} ${a.folder ? `to "${str(a.folder)}"` : 'out of the folder'}` };
     case 'notebook_create_note':
       return { kind: 'edit', verb: 'Created note', target: str(a.name ?? a.title), add: lineCount(str(a.content)) };
     case 'run_command': // background: it was started and left running (server agent/background.ts)
@@ -227,10 +236,10 @@ export function toolAction(c: ToolCall): ToolAction {
     case 'browser_snapshot':
       return browserStep(c, { kind: 'read', verb: a.zoom ? 'Zoomed into' : a.look === true ? 'Looked at' : 'Read', target: a.zoom ? `the open page ${zoomAt(a.zoom)}` : 'the open page', noun: 'page' });
     case 'ui_format': // a model on this computer reads the shapes of the blocks it is about to draw (server chat/ui-blocks.ts)
-      return { kind: 'read', verb: 'Read the layout of', target: Array.isArray(a.types) ? a.types.map(str).join(', ') : 'a block' };
+      return { kind: 'read', verb: 'Read the layout of', target: Array.isArray(a.types) ? a.types.map(str).join(', ') : 'a block', noun: 'setup' };
     case 'mcp_schema': // its name in older chats
     case 'tool_schema': // the arguments of tools sent as a name and a line (server tools/index.ts slimTools)
-      return { kind: 'read', verb: 'Loaded tools', target: Array.isArray(a.tools) ? a.tools.map(str).join(', ') : '' };
+      return { kind: 'read', verb: 'Loaded tools', target: Array.isArray(a.tools) ? a.tools.map(str).join(', ') : '', noun: 'setup' }; // not a file it read
     case 'browser_find':
       return browserStep(c, { kind: 'search', verb: 'Found on page', target: `"${str(a.text)}"` });
     case 'browser_inspect':
@@ -335,10 +344,19 @@ export function toolNotifyBody(c: ToolCall): string {
     return desc && cmd ? `${desc}: ${cmd}` : cmd || fallback;
   }
   const act = toolAction(c);
+  if (isMaking(c)) return `${act.verb}: ${promptStart(c)}`;
   return [act.verb, act.target].filter(Boolean).join(' ').trim() || c.name;
 }
 
 const some = (n: number, one: string, many = `${one}s`) => (n === 1 ? `a ${one}` : `${n} ${many}`);
+
+// What the AI asked a picture or video model to make, in its own words.
+export const isMaking = (c: ToolCall) => c.name === 'image_create' || c.name === 'video_create';
+// The first words of its prompt, for a question or a notification: the whole one is a hundred words.
+export function promptStart(c: ToolCall) {
+  const s = str(argsOf(c).prompt).replace(/\s+/g, ' ').trim();
+  return s.length > 60 ? `${s.slice(0, 60).trimEnd()}…` : s;
+}
 
 // One line for all the calls of a reply: "Read 2 files, searched code, ran a command, 1 failed", and the lines
 // its finished edits added and removed.
@@ -360,11 +378,18 @@ export function stepsSummary(calls: ToolCall[]) {
     count('read', 'chat') && `read ${some(count('read', 'chat'), 'chat')}`,
     count('read', 'guide') && `read ${some(count('read', 'guide'), 'help guide')}`,
     count('read', 'page') && `read ${some(count('read', 'page'), 'web page')}`,
+    count('read', 'picture') && `looked at ${some(count('read', 'picture'), 'picture')}`,
     searches && (searches === 1 ? 'searched once' : `searched ${searches} times`),
     of('list').some((x) => x.c.name === 'nb_overview') && 'looked over the notebooks',
     of('list').some((x) => x.c.name === 'app_overview') && 'looked over the app',
     of('list').some((x) => !/^(nb|app)_overview$/.test(x.c.name)) && 'listed files',
     count('edit') && `changed ${some(count('edit'), 'file')}`,
+    ...(['picture', 'video'] as const).flatMap((noun) => {
+      const all = of('edit').filter((x) => x.a.noun === noun);
+      const made = all.filter((x) => x.c.file).length;
+      const now = all.filter((x) => x.c.status === 'running' || x.c.status === 'pending').length;
+      return [made && `made ${some(made, noun)}`, now && `${noun === 'picture' ? 'drawing' : 'making'} ${some(now, noun)}`];
+    }),
     count('edit', 'note') && `wrote ${some(count('edit', 'note'), 'note')}`,
     of('run').length && `ran ${some(of('run').length, 'command')}`,
     of('plan').length && 'planned',

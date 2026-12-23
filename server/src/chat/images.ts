@@ -6,7 +6,7 @@ import { get, run, UPLOAD_DIR, type ConversationRow, type ProviderRow } from '..
 import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
 import { inDir, inWorkspace, workspaceRoots } from '../agent/tools.ts';
-import type { GenerateContentResponse } from '@google/genai';
+import type { GenerateContentResponse, ThinkingLevel } from '@google/genai';
 import { apiOf, asSaved, choiceProvider, resolveChoice, geminiModels, ModelChoice } from '../models/endpoint.ts';
 import { googleClient } from '../models/gemini.ts';
 import { openaiClient } from '../models/providers.ts';
@@ -33,14 +33,41 @@ export function imageChoice(): ImageChoice | null {
 export const setImageChoice = (c: ImageChoice | null) => setSetting('image', c && JSON.stringify(asSaved(c)));
 
 export const ASPECTS = ['1:1', '16:9', '9:16', '4:3', '3:4'] as const;
-export type Aspect = (typeof ASPECTS)[number];
+// Every shape Google's newer models draw, widest first; the five above are the ones any provider takes.
+export const ALL_ASPECTS = ['8:1', '4:1', '21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16', '1:4', '1:8'] as const;
+export type Aspect = (typeof ALL_ASPECTS)[number];
 // The shape of a picture when the AI names none (Image tab).
 export const defaultAspect = (): Aspect => ((ASPECTS as readonly string[]).includes(getSetting('image-aspect') ?? '') ? (getSetting('image-aspect') as Aspect) : '1:1');
 export const setDefaultAspect = (a: Aspect) => setSetting('image-aspect', a);
 // Picture sizes Google's image models take (imageSize); other providers draw at their own size and ignore it.
 export const PICTURE_SIZES = ['1K', '2K', '4K', '8K'] as const;
 export type PictureSize = (typeof PICTURE_SIZES)[number];
-const SIZES: Record<Aspect, string> = { '1:1': '1024x1024', '16:9': '1536x1024', '9:16': '1024x1536', '4:3': '1024x768', '3:4': '768x1024' };
+// How long a Google picture model thinks before it draws.
+export const PICTURE_THINKING = ['minimal', 'medium', 'high'] as const;
+export type PictureThinking = (typeof PICTURE_THINKING)[number];
+
+// What each of Google's picture models takes, and USD a picture by size (ai.google.dev/gemini-api/docs/image-generation
+// and each model's page, Dec 2026). One not listed, and any other provider's, gets the five common shapes and no thinking.
+type Caps = { aspects: readonly Aspect[]; sizes: readonly PictureSize[]; thinking: readonly PictureThinking[]; usd: Partial<Record<PictureSize, number>> };
+const COMMON = ALL_ASPECTS.filter((a) => !['8:1', '4:1', '1:4', '1:8'].includes(a));
+const CAPS: [RegExp, Caps][] = [
+  [/nano-banana-3/, { aspects: ALL_ASPECTS, sizes: PICTURE_SIZES, thinking: PICTURE_THINKING, usd: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113, '8K': 0.3402 } }],
+  [/nano-banana-2\.1/, { aspects: ALL_ASPECTS, sizes: ['1K', '2K', '4K'], thinking: PICTURE_THINKING, usd: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 } }],
+  [/3\.1-flash-lite-image/, { aspects: ASPECTS, sizes: ['1K'], thinking: ['minimal', 'high'], usd: { '1K': 0.0336 } }],
+  [/3\.1-flash-image/, { aspects: ALL_ASPECTS, sizes: ['1K', '2K', '4K'], thinking: ['minimal', 'high'], usd: { '1K': 0.067, '2K': 0.101, '4K': 0.151 } }],
+  [/3-pro-image/, { aspects: COMMON, sizes: ['1K', '2K', '4K'], thinking: [], usd: { '1K': 0.134, '2K': 0.134, '4K': 0.24 } }],
+  [/2\.5-flash-image/, { aspects: COMMON, sizes: ['1K'], thinking: [], usd: {} }],
+];
+export function pictureCaps(model: string, google: boolean): Caps {
+  return (google && CAPS.find(([re]) => re.test(model))?.[1]) || { aspects: ASPECTS, sizes: google ? PICTURE_SIZES : [], thinking: [], usd: {} };
+}
+// The level picked for the model in use, High until one is; none for a model without levels.
+export function pictureThinking(model: string, google: boolean): PictureThinking | undefined {
+  const { thinking } = pictureCaps(model, google);
+  return thinking.find((t) => t === getSetting('image-thinking')) ?? thinking.at(-1);
+}
+export const setPictureThinking = (t: PictureThinking) => setSetting('image-thinking', t);
+const SIZES: Partial<Record<Aspect, string>> = { '1:1': '1024x1024', '16:9': '1536x1024', '9:16': '1024x1536', '4:3': '1024x768', '3:4': '768x1024' };
 const MAX_BYTES = 20 * 1024 * 1024;
 const NAMED = /image|imagen|dall-e|gpt-image|flux|sdxl|stable-diffusion|banana/i;
 
@@ -57,6 +84,11 @@ export function pictureType(b: Uint8Array) {
 const dataUrl = (p: Picture) => `data:${p.mime};base64,${Buffer.from(p.bytes).toString('base64')}`;
 const EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'video/mp4': '.mp4', 'video/webm': '.webm' }; // videos: chat/videos.ts
 
+// Models that take words only: a picture sent along is ignored without an error, so an edit comes back as another picture.
+const WORDS_ONLY = /lucid-origin|phoenix-1|flux-1-schnell|imagen|dall-e-3/i;
+export const wordsOnly = (model: string) => WORDS_ONLY.test(model);
+export const wordsOnlyError = (model: string) => `${model} only draws from words and would ignore the picture. Pick a model that edits pictures, such as a Gemini image model`;
+
 // What can be picked: 9Router's own list of image models (its usual list leaves them out), else the provider's models
 // named like one. llama.cpp makes no pictures: a local image server is added as an OpenAI-compatible provider.
 export async function imageModels(p: ProviderRow, c?: Pick<ModelChoice, 'custom'>): Promise<string[]> {
@@ -71,10 +103,10 @@ export async function imageModels(p: ProviderRow, c?: Pick<ModelChoice, 'custom'
 }
 
 // Gemini's own generateContent request (Google SDK): the pictures to start from, then the words.
-export function geminiBody(prompt: string, aspect: Aspect, inputs: Picture[], size: PictureSize = '1K') {
+export function geminiBody(prompt: string, aspect: Aspect, inputs: Picture[], size: PictureSize = '1K', thinking?: PictureThinking) {
   return {
     contents: [{ role: 'user', parts: [...inputs.map((p) => ({ inlineData: { mimeType: p.mime, data: Buffer.from(p.bytes).toString('base64') } })), { text: prompt }] }],
-    config: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspect, ...(size !== '1K' && { imageSize: size }) } }, // 1K is Google's default; older models refuse the field
+    config: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: aspect, ...(size !== '1K' && { imageSize: size }) }, ...(thinking && { thinkingConfig: { thinkingLevel: thinking.toUpperCase() as ThinkingLevel } }) }, // 1K is Google's default; older models refuse the field
   };
 }
 export function geminiPicture(r: Pick<GenerateContentResponse, 'candidates' | 'promptFeedback'>): Uint8Array {
@@ -87,16 +119,15 @@ export function geminiPicture(r: Pick<GenerateContentResponse, 'candidates' | 'p
 }
 
 // Through Google's SDK: Imagen (generateImages: words only) or a Gemini image model (generateContent: words and pictures).
-async function googlePicture(p: ProviderRow, model: string, prompt: string, aspect: Aspect, size: PictureSize, inputs: Picture[], signal?: AbortSignal) {
+async function googlePicture(p: ProviderRow, model: string, prompt: string, aspect: Aspect, size: PictureSize, inputs: Picture[], thinking?: PictureThinking, signal?: AbortSignal) {
   const ai = googleClient(p);
   if (/^imagen/i.test(model)) {
-    if (inputs.length) throw new Error(`${model} only draws from words; pick a Gemini image model to change a picture`);
     const r = await ai.models.generateImages({ model, prompt, config: { numberOfImages: 1, aspectRatio: aspect, ...(size !== '1K' && { imageSize: size }), abortSignal: signal } });
     const g = r.generatedImages?.[0];
     if (!g?.image?.imageBytes) throw new Error(`The model sent no picture${g?.raiFilteredReason ? `: ${g.raiFilteredReason}` : ''}`);
     return { bytes: Buffer.from(g.image.imageBytes, 'base64'), input: 0, cached: undefined, output: 0, picture: 0 };
   }
-  const b = geminiBody(prompt, aspect, inputs, size);
+  const b = geminiBody(prompt, aspect, inputs, size, thinking);
   const r = await ai.models.generateContent({ model, contents: b.contents, config: { ...b.config, abortSignal: signal } });
   return { bytes: geminiPicture(r), input: r.usageMetadata?.promptTokenCount ?? 0, cached: r.usageMetadata?.cachedContentTokenCount || undefined, ...geminiOut(r.usageMetadata) };
 }
@@ -112,6 +143,7 @@ export function geminiOut(u: GenerateContentResponse['usageMetadata']): { output
 // mode or a local-only Trev, like every request to a model.
 export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: Aspect; size?: PictureSize; inputs?: Picture[]; conv?: Pick<ConversationRow, 'id' | 'project_id'>; studioId?: string }, signal?: AbortSignal): Promise<Picture> {
   const p = choiceProvider(c);
+  if (o.inputs?.length && wordsOnly(c.model)) throw new Error(wordsOnlyError(c.model));
   assertMayUse(p, o.conv);
   checkPaidRequest(p, { kind: 'image', conversationId: o.conv?.id, isExplicit: true, consumeBypass: true });
   const aspect = o.aspect ?? defaultAspect();
@@ -120,7 +152,7 @@ export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: As
   let bytes: Uint8Array;
   const vendor = vendorOf(p);
   if (apiOf(p, c) === 'gemini') {
-    const r = await googlePicture(p, modelId(c.model), o.prompt, aspect, o.size ?? '1K', inputs, signal);
+    const r = await googlePicture(p, modelId(c.model), o.prompt, aspect, o.size ?? '1K', inputs, o.studioId ? undefined : pictureThinking(c.model, true), signal);
     logUsage(use, p.id, c.model, { input: r.input, cached: r.cached, output: r.output, picture: r.picture });
     bytes = r.bytes;
   } else {

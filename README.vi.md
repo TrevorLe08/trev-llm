@@ -267,7 +267,7 @@ Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặ
 
 ### Ảnh và giọng đọc
 
-- **Ảnh:** trong chat thường, Trev và Agent, AI vẽ hoặc sửa ảnh bằng `image_create`, dùng model **Image** (Roles; 9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebook không có công cụ tạo ảnh.
+- **Ảnh:** trong chat thường, Trev và Agent, AI vẽ hoặc sửa ảnh bằng `image_create`, dùng model **Image** (Roles; 9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebook không có công cụ tạo ảnh. Trang **Generation** tạo ảnh và clip thẳng từ mô tả, có phiên bản và nhân vật dùng lại, hoặc qua khung chat agent cạnh bảng ảnh, tự viết prompt tiếng Anh rồi tạo.
 - **Giọng đọc:** chỉ notebook mới có, dùng cho podcast. **edge-tts** của 9router miễn phí, có giọng tiếng Việt (Hoài My, Nam Minh); model TTS của Gemini có 30 giọng.
 
 ### MCP, skill và /compact

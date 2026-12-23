@@ -14,6 +14,7 @@ import { PLAN_KEY, allowAlways, approvalKey, buildToolset, deferTools, deniedTex
 import { SKILL_TOKEN } from '../tools/skills.ts';
 import { AUTO_COMPACT_RATIO, aboutUser, autoCompactRatio, countMessageImages, estMessages, estTokens, shouldAutoCompact, splitContext, styleGuide, sum, toolParts, userPrompt, type ContextParts, type ContextSplit } from './context.ts';
 import { createFileTool } from './files.ts';
+import { boardPrompt, boardTools } from './boards.ts';
 import { chatPictures, folderPictures, imageTool, saveUpload, trevPictures } from './images.ts';
 import { videoTool } from './videos.ts';
 import { NOT_RUN, midRun, thoughtOf, toApiMessages, toolCallParams } from './history.ts';
@@ -101,6 +102,7 @@ function stripForeign(msgs: ChatCompletionMessageParam[]): ChatCompletionMessage
 const MAX_TOOL_ROUNDS = 50; // back-to-back tool rounds before the model must answer with what it has
 // A notebook chat: each round sends all the passages found so far again, so a model that keeps reading costs fast.
 const NOTEBOOK_TOOL_ROUNDS = 8;
+const BOARD_TOOL_ROUNDS = 20; // a generation's agent: look things up, make, look, put right
 const MAX_NUDGES = 2; // agent rounds in a row with no tool call that get a reminder, before the run stops
 // Model-facing: an agent round that called no tool (layer 3).
 // DeepSeek V4.1 Flash wrote a 3.6k answer as text and, reminded, wrote it all again in finish: twice the time and tokens.
@@ -248,7 +250,7 @@ const answerOnly = () => {
   };
 };
 
-const SEES = new Set(['project_view_image', 'source_view_page']);
+const SEES = new Set(['board_look', 'project_view_image', 'source_view_page']);
 
 // The user asking for subagents in a task ("use subagents", "dùng sub-agent"): only then does the agent get sub_agent
 // (Ultracode always). A message naming them is put to the decision model, as "build a subagent feature" names them too;
@@ -489,7 +491,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       );
     }
     // After `start`, so the UI shows the reply box while slow MCP servers start up.
-    const withTools = s.tools && !compact;
+    const withTools = (s.tools || !!conv.board_id) && !compact; // a generation's agent is nothing without them
     if (withTools) send('phase', { label: 'Starting tools (MCP, skills)…' });
     // Project chats always get the project file tools ("Tools" in the chat box is for MCP and skills), notebook chats
     // their sources, Studio and notes (no files: what they write stays in the notebook), ordinary chats create_file.
@@ -513,7 +515,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       const row = get<{ agent_json: string | null }>('SELECT agent_json FROM conversations WHERE id = ?', conv.id);
       return agentOptions(row ? row.agent_json : conv.agent_json).approval;
     };
-    const nbChat = !!conv.notebook_id && !agent;
+    const nbChat = (!!conv.notebook_id || !!conv.board_id) && !agent;
     if (!compact) history = await compactBefore(history, !!agent);
     // /plan: a task the user began with /plan; until a reply of it showed the plan (ask_user's "plan"), every change,
     // command and page action asks the user whatever the approval mode (PLAN_KEY), so the plan is seen before anything
@@ -660,7 +662,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const applyPaidAgentDefaults = !!agent && !!paidGuard && !paidGuard.unrestricted && !agent.unlimited;
     const paidStepCap = applyPaidAgentDefaults && paidGuard.agentDefaultMaxSteps > 0 ? paidGuard.agentDefaultMaxSteps : 0;
     const paidTokenCap = applyPaidAgentDefaults && paidGuard.agentDefaultMaxTokens > 0 ? paidGuard.agentDefaultMaxTokens : 0;
-    const effectiveMaxSteps = agent ? (agent.maxSteps || paidStepCap || Infinity) : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
+    const effectiveMaxSteps = agent ? (agent.maxSteps || paidStepCap || Infinity) : conv.notebook_id ? NOTEBOOK_TOOL_ROUNDS : conv.board_id ? BOARD_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
     const effectiveMaxTokens = agent ? (agent.maxTokens || paidTokenCap) : 0;
     let planInfos: ModelInfo[] | undefined;
     let subInfos: ModelInfo[] | undefined;
@@ -670,7 +672,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     // A model on this computer gets the ```ui shapes from ui_format when it draws: its context is small and nothing is
     // billed for the extra round; a cloud model keeps them in its cached prompt, which costs it little.
     const caps = providerCapabilities(provider);
-    const uiLazy = !!s.ui && !compact && !agent && conv.agent_dir === null && caps.isLocal;
+    const uiLazy = !!s.ui && !compact && !agent && conv.agent_dir === null && !conv.board_id && caps.isLocal;
     const isCloud = caps.isCloud;
     let getCurrentRounds: () => Round[] = () => [];
     const priorMessages: { id: string; rounds: Round[] }[] = [];
@@ -749,7 +751,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           ]
         : [];
     const toolset = withEntries(
-      // a notebook chat answers from its sources: no MCP, and a skill only once the user names it with /name
+      // a notebook chat answers from its sources, a generation's agent makes pictures: no MCP, and a skill only once the user names it with /name
       withTools ? await (nbChat ? buildToolset(false, invokedSkills, false, undefined, false, localOnly) : buildToolset(agent ? { approval: liveApproval, mustPlan: mustPlan, workspaceDirs: dirs } : false, undefined, true, invokedSkills, web, localOnly)) : null,
       compact ? []
       : agent
@@ -788,12 +790,12 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             }),
           ]
       : [
-          ...(conv.project_id || conv.notebook_id ? attachedTools() : [createFileTool(), ...imageTool(chatPictures(conv.id), conv), ...videoTool(chatPictures(conv.id), conv)]),
+          ...(conv.project_id || conv.notebook_id ? attachedTools() : conv.board_id ? [...boardTools(conv.board_id, () => info?.vision !== false), ...(localOnly ? [] : webTools('ask'))] : [createFileTool(), ...imageTool(chatPictures(conv.id), conv), ...videoTool(chatPictures(conv.id), conv)]),
           ...(uiLazy ? [uiFormatTool()] : []),
           ...(APP_ASKED.test(lastUserText) ? [appHelpTool()] : []), // a question about the app: its Help, not a guess
         ],
     );
-    if (toolset && lazyTools()) deferTools(toolset);
+    if (toolset && lazyTools() && !conv.board_id) deferTools(toolset); // a board's agent lives on them
     // Adds or updates tool entries on `toolset` without duplicating function definitions in `toolset.defs`.
     const upsertEntries = (ts: Toolset, extra: [string, Entry][]) => {
       for (const [name, e] of extra) {
@@ -993,7 +995,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const messages = toApiMessages(rest, '', useTools, !!conv.notebook_id, thoughts, !!agent, { currentId: provider.id, switched: switchedProvider, keepFullTools: isCloud && !!agent, window: picked?.loaded[0]?.contextLength ?? picked?.maxContext ?? undefined });
     if (compact) messages.push({ role: 'user', content: [COMPACT_PROMPT, compact.instructions && `Also: ${compact.instructions}`].filter(Boolean).join('\n\n') });
     // An agent's results are files, not drawn answers: the ```ui format would only teach a small model to write JSON as text.
-    const ui = s.ui && !compact && conv.agent_dir === null;
+    const ui = s.ui && !compact && conv.agent_dir === null && !conv.board_id; // a generation's agent shows pictures, not blocks
     // Model-facing: what an agent run may read besides its folder.
     const trevObj = agent && conv.project_id ? getProject(conv.project_id) : null;
     const trevInstructions = trevObj?.instructions.trim() ?? '';
@@ -1033,6 +1035,9 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
         : projectContext(conv.project_id, budget, vision, provider.location === 'cloud');
     let project = await contextFor(fileBudget(), true); // until the model is known
     const asked = messages.findLastIndex((m) => m.role === 'user'); // the message being answered: what a notebook found for it goes with it
+    // once per reply, so it stays cached: what the reply makes is in its tool results
+    const boardNow = () => (conv.board_id && !compact ? boardPrompt(conv.board_id, info?.vision !== false, !localOnly) : { guide: '', board: '' });
+    let board = boardNow();
     const systemMessages = (): ChatCompletionMessageParam[] => {
       if (compact) return earlier ? [{ role: 'system', content: earlier }] : [];
       // The app's guidance first, then the user's own (which wins where they disagree), then what changes with the files,
@@ -1041,8 +1046,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       // day, an edited AGENTS.md or a new file keeps that cached
       const date = agent ? agentContext : `Today is ${today()}.`;
       // where it runs first (an agent's appPrompt in agentText says it): the same words each time, so cached
-      const here = agent ? '' : appLine(conv.notebook_id ? 'notebook' : conv.project_id ? 'trev' : 'chat');
-      const text = [here, useTools ? TOOL_RULE : '', agentText, dualPhase ? DUAL_PHASE_PROMPT : '', useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
+      const here = agent ? '' : appLine(conv.board_id ? 'generation' : conv.notebook_id ? 'notebook' : conv.project_id ? 'trev' : 'chat');
+      const text = [here, useTools ? TOOL_RULE : '', agentText, board.guide, dualPhase ? DUAL_PHASE_PROMPT : '', useTools ? toolset!.prompt : '', about, userPrompt(cfg.systemPrompt), date, board.board, project.lead ?? project.text, earlier].filter(Boolean).join('\n\n');
       return text ? [{ role: 'system', content: text }] : [];
     };
     const tp = toolParts(useTools ? toolset : null);
@@ -1053,6 +1058,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
     const systemItems = [
       { name: 'Agent system prompt', tokens: agentCoreTokens },
       { name: 'Tool usage rules', tokens: useTools ? estTokens(TOOL_RULE) : 0 },
+      { name: 'Generation: agent and board', tokens: board.guide ? estTokens(board.guide + board.board) : 0 },
       { name: 'Interactive UI guide', tokens: estTokens(uiGuideText) },
       { name: 'Skills system guide', tokens: tp.skillGuide },
     ].filter((i) => i.tokens > 0);
@@ -1320,11 +1326,12 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             );
           useModel(candidates[0]);
         }
-        if ((effort || conv.project_id || conv.notebook_id || conv.agent_dir !== null) && !infos) infos = await listModels(provider).catch(() => []);
+        if ((effort || conv.project_id || conv.notebook_id || conv.board_id || conv.agent_dir !== null) && !infos) infos = await listModels(provider).catch(() => []);
         if (planTarget && planTarget.provider.id !== provider.id && !planInfos) planInfos = await listModels(planTarget.provider).catch(() => []);
         if (subTarget && subTarget.provider.id !== provider.id && !subInfos) subInfos = await listModels(subTarget.provider).catch(() => []);
         if (explicitBrowserTarget && explicitBrowserTarget.provider.id !== provider.id && !browserInfos) browserInfos = await listModels(explicitBrowserTarget.provider).catch(() => []);
         info = infos?.find((i) => i.id === model);
+        if (info?.vision === false) board = boardNow(); // it is not told to look at pictures
         subInfo = subTarget ? (subTarget.provider.id === provider.id ? infos : subInfos)?.find((i) => i.id === subTarget.model) : info;
         if ((conv.project_id || conv.notebook_id) && !agent) {
           project = await contextFor(fileBudget(info), info?.vision !== false, model);
@@ -1791,7 +1798,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
             send('note', { content: round.content });
           }
           // "Drawing it now, wait…" written before image_create: the picture shows it, the words only clutter the reply
-          if (calls.every((c) => c.name === 'image_create' || c.name === 'video_create')) round.content = '';
+          // (a generation's agent says what it is doing as it goes: DIRECTOR)
+          if (!conv.board_id && calls.every((c) => c.name === 'image_create' || c.name === 'video_create')) round.content = '';
           // a model (or gateway) may give two calls the same id: each gets its own, or the second would take the first's result
           round.calls = calls.map((c) => {
             const id = c.id && !usedIds.has(c.id) ? c.id : randomUUID();

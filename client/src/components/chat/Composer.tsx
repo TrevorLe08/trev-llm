@@ -1,7 +1,7 @@
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { ArrowUp, BookOpenText, BookmarkPlus, Cat, Cloud, FileText, Paperclip, Plus, Puzzle, SearchCheck, ShieldCheck, Square, UserRound, Wrench, X, type LucideIcon } from 'lucide-react';
 import { api } from '@/api/client.ts';
@@ -34,6 +34,8 @@ import { skillAllowedIn } from '@/components/skills/ToolPermissions.tsx';
 import ModelPicker from '@/components/chat/ModelPicker.tsx';
 import ChatStrip from '@/components/chat/ChatStrip.tsx';
 import EffortPicker from '@/components/chat/EffortPicker.tsx';
+import { addPictures, boardQuery, shortId } from '@/components/generation/boards.ts';
+import { NamedPictures, useMentions } from '@/components/generation/Mentions.tsx';
 import AskCard from '@/components/chat/AskCard.tsx';
 import { ComposerPet } from '@/components/mascot/Mascot.tsx';
 
@@ -43,7 +45,8 @@ const CHIP = 'inline-flex items-center gap-1.5 rounded-full border border-primar
 // `projectId` / `notebookId`: a new chat started here is created in that project or notebook; `agentDir`: as an agent
 // run working in that folder (with `agent`: its approval mode and limits; a project or notebook then is what it may read).
 // `strip`: what the page adds to the strip over the box (an agent run's folder and buttons), after the provider.
-export default function Composer({ conversationId, projectId, notebookId, agentDir, agentProjectId, agent, onApprovalChange, placeholder, strip }: { conversationId?: string; projectId?: string; notebookId?: string; agentDir?: string; agentProjectId?: string; agent?: AgentOptions; onApprovalChange?: (approval: AgentOptions['approval']) => void; placeholder?: string; strip?: React.ReactNode }) {
+// `boardId`: with the agent of that generation; a picture given to it goes on the board.
+export default function Composer({ conversationId, projectId, notebookId, boardId, agentDir, agentProjectId, agent, onApprovalChange, placeholder, strip }: { conversationId?: string; projectId?: string; notebookId?: string; boardId?: string; agentDir?: string; agentProjectId?: string; agent?: AgentOptions; onApprovalChange?: (approval: AgentOptions['approval']) => void; placeholder?: string; strip?: React.ReactNode }) {
   const toolsEnabled = useStore((s) => s.toolsEnabled);
   const overview = useStore((s) => s.overview);
   const searchFirst = useStore((s) => s.searchFirst);
@@ -54,6 +57,11 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   const chat = convData?.conversation;
   const inProject = projectId ?? chat?.project_id ?? undefined; // files dropped here go to this project, not into a message
   const inNotebook = notebookId ?? chat?.notebook_id ?? undefined; // …or become this notebook's sources
+  const inBoard = boardId ?? chat?.board_id ?? undefined;
+  const boardItems = useQuery({ ...boardQuery(inBoard ?? ''), enabled: !!inBoard }).data?.items;
+  // the picture or clip open beside the chat (BoardPage keeps it in the address) goes with every message, until it is closed
+  const [params] = useSearchParams();
+  const attached = inBoard ? boardItems?.find((i) => i.id === params.get('item') && i.status === 'done') : undefined;
   const { provider, cloud, blocked } = useDestination(inProject);
   const projectTokens = useQuery({ ...projectQuery(inProject ?? ''), enabled: !!inProject }).data?.tokens ?? 0;
   const notebookData = useQuery({ ...notebookQuery(inNotebook ?? ''), enabled: !!inNotebook }).data;
@@ -124,11 +132,12 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
   // A button in a reply's interface (ui-intelligent) hands its prompt over to be read and sent from here.
   useEffect(
     () =>
-      onCompose((t) => {
-        setText(t);
+      onCompose((t, add) => {
+        setText((was) => (add && was.trim() ? `${was.trimEnd()} ${t}` : t));
         requestAnimationFrame(() => {
-          area.current?.focus();
-          area.current?.setSelectionRange(t.length, t.length);
+          const el = area.current;
+          el?.focus();
+          el?.setSelectionRange(el.value.length, el.value.length);
         });
       }),
     [],
@@ -194,6 +203,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     if (!all.length) return;
     if (inProject) return addToProject(inProject, all);
     if (inNotebook) return addToNotebook(inNotebook, all);
+    if (inBoard) return addToBoard(inBoard, all);
     const rejected = all.map((f) => rejectReason(f, true)).filter((r): r is string => !!r);
     rejected.forEach(showError);
     let arr = all.filter((f) => !rejectReason(f, true));
@@ -284,6 +294,23 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     if (n) toast.success(`Added ${n} source${n > 1 ? 's' : ''} to the notebook`);
   };
 
+  // A generation's agent works with what is on the board, so a picture given to it goes there first.
+  const addToBoard = async (id: string, list: File[]) => {
+    const ok = list.filter((f) => f.type.startsWith('image/'));
+    if (ok.length < list.length) showError('Only pictures can be given to the agent');
+    if (!ok.length || !(await confirmCloudSend(provider, ok.length))) return;
+    setAdding(`Adding ${ok.length} picture${ok.length > 1 ? 's' : ''}…`);
+    try {
+      const added = await addPictures(id, ok);
+      setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${added.map(shortId).join(' ')} `);
+    } catch (e) {
+      showError(e as Error);
+    } finally {
+      setAdding('');
+    }
+  };
+
+  const mentions = useMentions({ text, caret, items: boardItems, pictures: true, area, onChange: (t, c) => (setText(t), setCaret(c)) });
   const { dragging, dropProps } = useFileDrop((list) => void upload(list), !!inProject);
 
   const skillsAhead = chosen.map((n) => `/${n} `).join('');
@@ -320,7 +347,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
     // a project's files go along once its first chat starts; attached files every time they are new
     if (!(await confirmCloudSend(provider, files.length, conversationId ? undefined : projectId, conversationId ? undefined : notebookId))) return;
     if (!(await confirmSecretSend(provider, text))) return;
-    const said = command ? body : skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text}` : text);
+    const about = attached && !text.includes(shortId(attached)) ? `${shortId(attached)} ` : '';
+    const said = command ? body : skillsAhead + (quote ? `${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${about}${text}` : about + text);
     const lastPrompt = [...(convData?.messages ?? [])].reverse().find((m) => m.role === 'assistant' && m.stats?.promptTokens)?.stats?.promptTokens;
     const historyEst = lastPrompt ?? (convData?.messages ?? []).reduce((a, m) => a + estTokens(m.content), 0);
     const filesEst = files.reduce((a, f) => a + (f.mime.startsWith('image/') ? 1000 : Math.ceil((fileBytes.current.get(f.id) ?? 4000) / 4)), 0);
@@ -331,7 +359,11 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       if (!(await confirmLargePaidPrompt(provider, estTotal))) return;
       confirmedLargePrompt = true;
     }
-    void send(conversationId, said, files.map((f) => f.id), (id) => navigate(chatPath(id, projectId, notebookId, agentDir)), projectId, notebookId, agentDir, agent, agentProjectId, confirmedLargePrompt || undefined);
+    void send(conversationId, said, files.map((f) => f.id), (id) => {
+      const kept = new URLSearchParams(params); // the item and folder open beside it
+      kept.set('chat', id);
+      navigate(boardId ? `/generation/${boardId}?${kept}` : chatPath(id, projectId, notebookId, agentDir));
+    }, projectId, notebookId, agentDir, agent, agentProjectId, confirmedLargePrompt || undefined, boardId);
     clearTyping();
     setText('');
     setQuote('');
@@ -350,7 +382,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
 
   // The + menu's switches: what the AI may use and know (the notebook's two only in a notebook chat)
   const notebookChat = inNotebook && chat?.agent_dir == null && agentDir === undefined && agentProjectId === undefined;
-  const switches: { label: string; hint: string; title: string; icon: LucideIcon; on: boolean; flip: () => void }[] = [
+  const allSwitches: { label: string; hint: string; title: string; icon: LucideIcon; on: boolean; flip: () => void }[] = [
     {
       label: 'Tools',
       hint: notebookChat ? 'A /skill may read its files' : 'MCP and skills',
@@ -403,6 +435,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       : []),
   ];
 
+  const switches = inBoard ? allSwitches.filter((s) => s.label !== 'Tools') : allSwitches; // its agent always has its tools
+
   const approval = agent?.approval ?? parseApproval(chat?.agent_json);
   const changeApproval = (v: AgentOptions['approval']) => {
     if (onApprovalChange) onApprovalChange(v);
@@ -416,7 +450,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
       {/* over the chat's last lines, not in the column: coming and going, it pushed the chat up and back down */}
       {conversationId && (
         <div className="absolute inset-x-4 bottom-full z-20">
-          <AskCard conversationId={conversationId} agent={chat?.agent_dir != null} onAnswer={answer} />
+          <AskCard conversationId={conversationId} onAnswer={answer} />
         </div>
       )}
       {/* the strip and the box in one frame, as Antigravity's: three layers apart, the page, the frame and the box,
@@ -437,8 +471,9 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
         )}
         {...dropProps}
       >
+        {mentions.menu}
         {menuOpen && <SlashMenu options={options} active={active} skills={eligibleSkills} below={below} onHover={setActive} onPick={pick} />}
-        {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the Trev' : inNotebook ? 'Drop documents to add them as sources' : 'Drop files here to attach'} className="rounded-3xl" />}
+        {dragging && <DropOverlay label={inProject ? 'Drop files or folders to add them to the Trev' : inNotebook ? 'Drop documents to add them as sources' : inBoard ? 'Drop pictures to give them to the agent' : 'Drop files here to attach'} className="rounded-3xl" />}
         {adding && (
           <div className="flex items-center gap-1.5 px-3 pt-3 text-xs text-muted-foreground">
             <Spinner kind="busy" className="size-3.5" /> {adding}
@@ -519,13 +554,22 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
             </Button>
           </div>
         )}
+        {boardItems && (
+          <NamedPictures
+            text={attached ? `${shortId(attached)} ${text}` : text}
+            items={boardItems}
+            open={attached?.id}
+            onRemove={(w) => setText((t) => t.replaceAll(w, '').replace(/ {2,}/g, ' ').trimStart())}
+            className="px-3 pt-3"
+          />
+        )}
         <textarea
           ref={area}
           rows={1}
           aria-controls={menuOpen ? 'skill-menu' : undefined}
           aria-activedescendant={menuOpen && options.length ? `slash-opt-${active}` : undefined}
           value={text}
-          placeholder={runBusy && !subWaiting ? 'Enter: queue it for after the run · Ctrl+Enter: tell the agent now…' : quote ? 'Reply…' : (placeholder ?? 'Message…  / for commands and skills')}
+          placeholder={runBusy && !subWaiting ? 'Enter: queue it for after the run · Ctrl+Enter: tell the agent now…' : quote ? 'Reply…' : (placeholder ?? (inBoard ? 'What do you want to see?  @ a character, # a picture' : 'Message…  / for commands and skills'))}
           aria-label="Message"
           title="Enter to send, Shift+Enter for a new line, / for commands and skills; drop or paste files"
           className="field-sizing-content block max-h-60 min-h-12 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[0.9375rem] outline-none placeholder:text-muted-foreground/80"
@@ -536,6 +580,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           onKeyDown={(e) => {
+            if (mentions.onKeyDown(e)) return;
             if (menuOpen && e.key === 'Escape') {
               e.preventDefault();
               return setDismissed(true);
@@ -580,8 +625,8 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
             <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-72 rounded-xl p-1.5">
               {!inProject && !inNotebook && (
                 <>
-                  <DropdownMenuItem disabled={uploading} onSelect={() => fileInput.current?.click()} className="gap-3 rounded-lg px-2.5 py-2" title="Images or documents: PDF, Word, Excel, PowerPoint, text, Markdown, CSV (up to 20 MB). Code and folders go in a Trev.">
-                    <Paperclip /> Attach files
+                  <DropdownMenuItem disabled={uploading} onSelect={() => fileInput.current?.click()} className="gap-3 rounded-lg px-2.5 py-2" title={inBoard ? 'They go on the board, and the agent is told about them' : 'Images or documents: PDF, Word, Excel, PowerPoint, text, Markdown, CSV (up to 20 MB). Code and folders go in a Trev.'}>
+                    <Paperclip /> {inBoard ? 'Add pictures' : 'Attach files'}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                 </>
@@ -644,7 +689,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
             type="file"
             multiple
             hidden
-            accept={CHAT_ACCEPT}
+            accept={inBoard ? 'image/png,image/jpeg,image/webp' : CHAT_ACCEPT}
             onChange={(e) => {
               if (e.target.files) void upload(e.target.files);
               e.target.value = '';
@@ -653,7 +698,7 @@ export default function Composer({ conversationId, projectId, notebookId, agentD
           <ModelPicker />
           <span className="min-w-0 flex-1" />
           {isAgent && <ApprovalPicker value={approval} onChange={changeApproval} locked={locked} />}
-          <EffortPicker agent={isAgent} locked={locked} />
+          <EffortPicker agent={isAgent} board={!!inBoard} locked={locked} />
           {streaming && !subWaiting ? (
             <>
               {runBusy && text.trim() && (

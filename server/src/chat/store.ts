@@ -82,7 +82,8 @@ export const attachmentUsed = (id: string) =>
     get('SELECT 1 FROM project_files WHERE attachment_id = ?', id) ||
     get('SELECT 1 FROM file_versions WHERE attachment_id = ?', id) ||
     get('SELECT 1 FROM notebook_sources WHERE attachment_id = ?', id) ||
-    get('SELECT 1 FROM source_images WHERE image_id = ?', id)
+    get('SELECT 1 FROM source_images WHERE image_id = ?', id) ||
+    get('SELECT 1 FROM board_items WHERE attachment_id = ?', id)
   );
 export function dropUnusedAttachments(ids: string[]) {
   for (const id of ids) {

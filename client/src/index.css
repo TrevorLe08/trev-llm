@@ -922,3 +922,81 @@ code,
     animation: none !important;
   }
 }
+
+/* A picture being made (components/generation/Making.tsx): soft light drifting under a grid of dots. Only transforms move. */
+.making {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #161618;
+}
+.making-dots {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  --dot: radial-gradient(circle, #000 12%, rgb(0 0 0 / 0.16) 42%);
+  mask: var(--dot) 0 0 / 6px 10px, var(--dot) 3px 5px / 6px 10px;
+}
+.making-dots i {
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: screen;
+  color: rgb(175 40 40);
+  --lag: 0s;
+}
+.making-dots i:nth-child(2) { color: rgb(40 175 40); --lag: -0.06s; }
+.making-dots i:nth-child(3) { color: rgb(40 40 185); --lag: -0.12s; }
+.making-dots i::before,
+.making-dots i::after {
+  content: '';
+  position: absolute;
+  inset: -10% -45%;
+  background: radial-gradient(closest-side, currentColor, rgb(from currentColor r g b / 0.55) 45%, transparent);
+  animation: making-a 6s ease-in-out calc(var(--at) + var(--lag)) infinite alternate;
+}
+.making-dots i::after {
+  inset: 5% -30%;
+  animation: making-b 8.5s ease-in-out calc(var(--at) + var(--lag)) infinite alternate;
+}
+@keyframes making-a {
+  0% { transform: translate(-48%, 42%) rotate(38deg) scaleY(0.75); }
+  35% { transform: translate(-8%, 4%) rotate(52deg) scaleY(0.6); }
+  70% { transform: translate(22%, -26%) rotate(24deg) scaleY(0.85); }
+  100% { transform: translate(52%, -50%) rotate(-12deg) scaleY(0.7); }
+}
+@keyframes making-b {
+  0% { transform: translate(56%, 60%) rotate(-30deg) scaleY(0.6); }
+  50% { transform: translate(38%, -58%) rotate(-64deg) scaleY(0.45); }
+  100% { transform: translate(-58%, -46%) rotate(-24deg) scaleY(0.7); }
+}
+.making-leave { animation: making-leave 0.7s ease-out forwards; }
+@keyframes making-leave { to { opacity: 0; } }
+
+/* The finished picture spreads out from the middle, blurred and bright at first, with a ring of dots at its edge. */
+@property --made {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 0%;
+}
+.made { animation: made 1.5s cubic-bezier(0.3, 0.1, 0.3, 1) forwards; }
+@keyframes made { from { --made: 0%; } to { --made: 150%; } }
+.made .made-in {
+  position: relative;
+  z-index: 1;
+  mask: radial-gradient(ellipse farthest-corner at 50% 45%, #000 calc(var(--made) - 45%), transparent var(--made));
+  animation: made-in 1.5s ease-out;
+}
+@keyframes made-in { from { filter: blur(22px) brightness(1.5); } to { filter: none; } }
+.made-sparks {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: radial-gradient(circle, rgb(255 255 255 / 0.9) 18%, transparent 30%) 0 0 / 7px 7px;
+  mask: radial-gradient(ellipse farthest-corner at 50% 45%, transparent calc(var(--made) - 50%), rgb(0 0 0 / 0.8) calc(var(--made) - 25%), transparent var(--made));
+}
+@media (prefers-reduced-motion: reduce) {
+  .making-dots i::before, .making-dots i::after { animation-play-state: paused; }
+  .made { animation-duration: 1ms; }
+  .making-leave, .made .made-in { animation: none; }
+}

@@ -7,7 +7,8 @@ import { LOBE, type LobeGroup } from './lobe-icon-list.ts';
 export type LogoKey = (typeof LOBE)[number][0];
 const GUESS: [LogoKey, RegExp | null][] = [
   ['gemma', /gemma/],
-  ['gemini', /gemini/],
+  ['gemini', /gemini(?!.*banana)/],
+  ['nanobanana', /banana/],
   ['google', /(^|\/)google\//],
   ['claude', /claude|anthropic/],
   ['anthropic', null],
@@ -32,6 +33,11 @@ const GUESS: [LogoKey, RegExp | null][] = [
   ['stepfun', /stepfun|(^|[/_-])step-\d/],
   ['baichuan', /baichuan/],
   ['internlm', /internlm/],
+  ['flux', /flux/],
+  ['stability', /stable-diffusion|sdxl|stability/],
+  ['ideogram', /ideogram/],
+  ['recraft', /recraft/],
+  ['kling', /kling/],
   ['nova', /amazon|(^|[/_-])nova-/],
   ['huggingface', /huggingface|hf\.co\//],
   ['ollama', null],

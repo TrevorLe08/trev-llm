@@ -32,6 +32,8 @@ import { FoundInChat } from '@/components/notebooks/WebResearch.tsx';
 import CiteCheck from '@/components/chat/CiteCheck.tsx';
 import { UiOld } from '@/components/ui-intelligent/compose.ts';
 import { cacheHitRate, fmtPct, fmtUsd, replyCost } from '@/lib/cost.ts';
+import { PointedAt } from '@/components/generation/Mentions.tsx';
+import MakingInChat from '@/components/generation/MakingInChat.tsx';
 import CreatedFiles, { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
@@ -273,25 +275,28 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
           <AskAnswers questions={asked} text={content} />
         ) : isUser ? (
           content && (
-            <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap text-primary-foreground">
-              {/* a long message shows its first lines, fading out, until Show more */}
-              <div ref={bubble} className={cn(!full && 'max-h-72 overflow-hidden', !full && long && '[mask-image:linear-gradient(to_bottom,#000_65%,transparent)]')}>
-                {quoted && <p className="mb-2 border-l-2 border-primary-foreground/50 pl-2.5 text-primary-foreground/75">{quoted[1].replace(/^> ?/gm, '').trimEnd()}</p>}
-                {quoted ? content.slice(quoted[0].length) : content}
+            <>
+              <PointedAt conversationId={m.conversation_id} text={content} />
+              <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-[0.9375rem] leading-relaxed whitespace-pre-wrap text-primary-foreground">
+                {/* a long message shows its first lines, fading out, until Show more */}
+                <div ref={bubble} className={cn(!full && 'max-h-72 overflow-hidden', !full && long && '[mask-image:linear-gradient(to_bottom,#000_65%,transparent)]')}>
+                  {quoted && <p className="mb-2 border-l-2 border-primary-foreground/50 pl-2.5 text-primary-foreground/75">{quoted[1].replace(/^> ?/gm, '').trimEnd()}</p>}
+                  {quoted ? content.slice(quoted[0].length) : content}
+                </div>
+                {long && (
+                  <button
+                    className="mt-1 cursor-pointer text-xs font-medium text-primary-foreground/80 underline-offset-2 hover:text-primary-foreground hover:underline"
+                    aria-expanded={full}
+                    onClick={() => {
+                      setFull(!full);
+                      if (full) requestAnimationFrame(() => bubble.current?.scrollIntoView({ block: 'nearest' })); // back to the message, not far below it
+                    }}
+                  >
+                    {full ? 'Show less' : 'Show more'}
+                  </button>
+                )}
               </div>
-              {long && (
-                <button
-                  className="mt-1 cursor-pointer text-xs font-medium text-primary-foreground/80 underline-offset-2 hover:text-primary-foreground hover:underline"
-                  aria-expanded={full}
-                  onClick={() => {
-                    setFull(!full);
-                    if (full) requestAnimationFrame(() => bubble.current?.scrollIntoView({ block: 'nearest' })); // back to the message, not far below it
-                  }}
-                >
-                  {full ? 'Show less' : 'Show more'}
-                </button>
-              )}
-            </div>
+            </>
           )
         ) : (
           <UiOld.Provider value={!isLast}>
@@ -302,7 +307,8 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
                   {planAsk && <Markdown text={planAsk} />}
                   {plan && <PlanCard conversationId={m.conversation_id} plan={plan} proceed={proceed} />}
                   {answer &&<Markdown text={answer} cites={m.stats?.sources} live={!!live} />}
-                  {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} />}
+                  {rounds && <MakingInChat rounds={rounds} live={!!live} />}
+                  {rounds && <CreatedFiles conversationId={m.conversation_id} rounds={rounds} live={!!live} />}
                   {rounds && <StudioInChat rounds={rounds} />}
                   {rounds && <FoundInChat rounds={rounds} />}
                   {m.attachments.length > 0 && <ReplyFiles files={m.attachments} />}

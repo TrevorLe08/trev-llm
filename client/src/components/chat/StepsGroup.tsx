@@ -5,7 +5,7 @@ import { cn, fmtDuration } from '@/lib/utils';
 import Markdown from '@/components/chat/Markdown.tsx';
 import Thinking from '@/components/chat/Thinking.tsx';
 import ToolCallCard, { LineCounts, ShotThumb } from '@/components/chat/ToolCallCard.tsx';
-import { argsOf, lastShotOf, latestTodo, splitLiveSteps, stepsSummary, type LiveSegment } from '@/lib/tool-label.ts';
+import { argsOf, isMaking, lastShotOf, latestTodo, splitLiveSteps, stepsSummary, type LiveSegment } from '@/lib/tool-label.ts';
 import TodoBlock from '@/components/chat/TodoBlock.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 
@@ -46,8 +46,8 @@ function LiveWorkBlock({ seg, lastRoundIdx, active }: { seg: Extract<LiveSegment
 
   const waiting = seg.calls.some((c) => c.status === 'running' && (c.sub?.steps?.some((s) => s.status === 'pending') ?? false)) || seg.calls.some((c) => c.status === 'pending');
   const hasLiveBrowserSub = seg.calls.some((c) => c.name === 'sub_agent' && c.sub?.mode === 'browser');
-  // folded while it runs: the line above says what it is doing; open for approvals, live browser subagents, or a click
-  const open = waiting || (userOpen ?? hasLiveBrowserSub);
+  // folded while it runs: the line above says what it is doing; open for approvals, or, until the user clicks, a picture being drawn (its prompt) and live browser subagents
+  const open = waiting || (userOpen ?? (hasLiveBrowserSub || seg.calls.some((c) => c.status === 'running' && isMaking(c))));
   const summary = stepsSummary(seg.calls);
   const ms = seg.items.reduce((n, it) => n + (it.kind === 'think' ? (it.ms ?? 0) : it.kind === 'call' ? (it.call.ms ?? 0) : 0), 0);
   const shot = lastShotOf(seg.calls);

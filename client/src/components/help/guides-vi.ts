@@ -155,11 +155,27 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 
 ![Vai trò Image: model đang dùng, giá và ảnh vẽ thử](help:image-tab)
 
-**Video** làm giống vậy ở **Roles → Video**: Gemini Omni với key Google, hoặc model video của 9Router mà bạn gõ tên (ví dụ \`xai/grok-imagine-video\`). Nhờ "làm video 5 giây con cáo chạy trong tuyết": AI gọi \`video_create\`, mặc định 5 giây, 720p, khung ngang (3 đến 15 giây; 360p, 480p, 720p, 1080p hoặc 4K; 16:9, 9:16 hoặc 1:1), hoặc làm từ một ảnh ("biến fox.png thành video"). Một clip mất từ vài giây đến vài phút và phát ở đúng chỗ ảnh hiện. Video tính giá theo giây: có sẵn giá Omni của Google (720p: khoảng $0,07 một giây), model khác thì nhập giá mỗi giây ở **Price** của model; **Usage** liệt kê ở mục **Videos**.
+**Video** làm giống vậy ở **Roles → Video**: Gemini Omni với key Google, hoặc model video của 9Router mà bạn gõ tên (ví dụ \`xai/grok-imagine-video\`). Nhờ "làm video 5 giây con cáo chạy trong tuyết": AI gọi \`video_create\`, mặc định 5 giây, 720p, khung ngang (3 đến 15 giây với Gemini Omni, model khác có giới hạn riêng; 360p, 480p, 720p, 1080p hoặc 4K; 16:9, 9:16 hoặc 1:1), hoặc làm từ một ảnh ("biến fox.png thành video"). Một clip mất từ vài giây đến vài phút và phát ở đúng chỗ ảnh hiện. Video tính giá theo giây: có sẵn giá Omni của Google (720p: khoảng $0,07 một giây), model khác thì nhập giá mỗi giây ở **Price** của model; **Usage** liệt kê ở mục **Videos**.
 
 ![Vai trò Video: clip thử 360p, 3 giây](help:video-tab)
 
 ![Clip AI làm trong chat của Trev, lưu trong file của Trev](help:trev-video)
+
+### Trang Generation
+
+**Generation** ở sidebar tạo ảnh và clip thẳng từ mô tả, hoặc qua một **Agent** để bạn trò chuyện. Trang này dùng chung model **Image** và **Video**, nên server ảnh chạy trên máy cũng được (vẽ từng ảnh một). Mọi thứ được lưu theo từng **generation**; bấm **New generation** và đặt tên để mở cái mới. **Search** (Ctrl+K) cũng tìm được generation.
+
+- Một nút cạnh **Make** cho biết sẽ tạo thế nào: model, tỷ lệ, số lượng. Bấm vào để đổi: ảnh hay video, tỷ lệ, model, kích thước hoặc độ phân giải, mức suy nghĩ trước khi vẽ, độ dài clip (gõ số giây) và tối đa 4 cái một lần, dưới cùng là giá ước tính. Bảng chỉ hiện những gì model đang chọn nhận được, nên các model Nano Banana của Google có nhiều tỷ lệ và kích thước hơn. Mức suy nghĩ là một cài đặt chung, agent và chat cũng dùng (trong khung agent, bấm tên model ảnh để đổi); nó tốn thêm một ít so với giá hiển thị.
+- Trong lúc tạo, thẻ có ánh sáng trôi kèm thời gian đã chạy, hoặc *Waiting its turn* nếu đang chờ; xong thì ảnh lan ra từ giữa. Trong chat cũng vậy.
+- Rê chuột lên thẻ để thấy các nút: dùng lại mô tả, tải về, xoá, **Make video**. Bấm vào để xem lớn: gõ điều muốn sửa, kết quả là phiên bản mới (V2, V3…) ở bên cạnh. **Use as reference** (tối đa 4 ảnh) nằm phía trên.
+- **Agent** (công tắc có hình tia sáng trong ô nhập) mở khung chat cạnh bảng ảnh. Cứ nói điều bạn muốn bằng tiếng gì cũng được: nó suy nghĩ kỹ về bức ảnh, viết prompt tiếng Anh chi tiết (đa số model ảnh hiểu tốt hơn nhiều) rồi tạo ngay trên bảng. Nó cũng gợi ý tưởng, sửa ảnh, tạo nhân vật và dựng clip. Agent dùng model chat bạn chọn tại đó và suy nghĩ ở mức **High** (mức riêng, với model có hỗ trợ); model mạnh hơn viết prompt hay hơn. Nó chỉ xem được ảnh đã xong nếu model đó nhìn được ảnh. Như trong chat, nó hỏi trước khi tạo ảnh hoặc clip cho tới khi bạn chọn **Always allow**, và tạo tối đa 12 cái mỗi lượt trả lời. Trong lúc làm, nó nói đang làm gì, và dưới mỗi ảnh trong các bước có ghi những ảnh nào được gửi kèm (**Sent along**), hoặc không gửi ảnh nào. Nó tìm web được khi cần tra địa danh, trang phục hay phong cách; nó hỏi trước, và **Local only mode** sẽ tắt việc này.
+- **Info, Chats và Notes** mở đè lên khung chat của agent (nút ⓘ và nút đồng hồ). **Info** cho biết context đang chứa gì, có nút **Compact**. **Chats** liệt kê các chat của generation này để mở, đổi tên hoặc xoá; chúng không hiện ở sidebar. **Notes** là file Markdown cho project lớn: phong cách, nhân vật, danh sách cảnh. Agent đọc nó trước mỗi lượt trả lời và ghi thêm khi bạn chốt điều gì; bạn cũng sửa được.
+- **@ và #:** gõ \`@\` để chọn nhân vật. Khi nói chuyện với agent, gõ \`#\` để chọn ảnh hoặc clip trên bảng, hoặc kéo thẻ thả vào khung chat. Ảnh hoặc clip đang mở tự đi kèm mọi tin nhắn, cho tới khi bạn đóng nó hoặc mở cái khác.
+- **Kéo thẻ** vào ô nhập để bắt đầu từ nó; video thì lấy khung hình cuối. Nút mũi tên ở trên cùng để sắp xếp thẻ: mới nhất, cũ nhất, mới sửa, theo tên hoặc **By type** (nhân vật, ảnh, video). Bấm tiêu đề một nhóm để thu gọn nhóm đó.
+- **Thư mục:** nút thư mục ở trên cùng để tạo. Kéo thẻ thả vào thư mục, hoặc bấm nút thư mục trên thẻ; mọi phiên bản của ảnh đi cùng. Những gì bạn hoặc agent tạo khi đang mở thư mục sẽ nằm trong thư mục đó. Có thể nhờ agent xếp giúp ("cho ảnh cảnh đầu vào một thư mục"). Tìm kiếm hoặc lọc ở ngoài bảng sẽ tìm trong mọi thư mục. Xoá thư mục thì ảnh vẫn còn.
+- Ảnh tạo lỗi thì lý do hiện chữ đỏ ngay trong khung ảnh, trong chat cũng vậy. Model chỉ vẽ từ chữ (Lucid Origin, Flux 1 Schnell, Imagen…) không sửa được ảnh: ô nhập sẽ báo và nút **Make** bị tắt.
+- **Nhân vật:** **+ → New character** vẽ một nhân vật từ bốn góc. Sau đó viết \`@tên\` trong mô tả, ảnh nhân vật được gửi kèm để giữ đúng ngoại hình. **Keep as a character** biến ảnh bất kỳ thành nhân vật. Model phải nhận được ảnh đầu vào.
+- **Esc** đóng ảnh đang mở. Rời trang thì việc tạo vẫn chạy tiếp. Xoá ảnh đang tạo là dừng nó, nhưng nhà cung cấp có thể vẫn tính tiền.
 
 ## Mẹo
 
@@ -801,7 +817,7 @@ Mỗi tin nhắn kèm khoảng 1.000 token hướng dẫn vẽ. Không cần th�
 |---|---|
 | **Embedding** và **Reranker** | Notebook tìm theo nghĩa, và xếp lại các đoạn tốt nhất, xem [Embedding](/help/embedding) |
 | **Image** | Vẽ ảnh khi bạn nhờ trong chat, Trev, Agent |
-| **Video** | Làm clip ngắn (3–15 giây) khi bạn nhờ trong chat, Trev, Agent; tính giá theo giây |
+| **Video** | Làm clip ngắn khi bạn nhờ trong chat, Trev, Agent; tính giá theo giây |
 | **Voice** | Đọc podcast và video của notebook |
 | **Vision OCR** | Đọc lại trang PDF scan mờ/khó hoặc đoạn viết tay (**Re-read with vision**), đồng thời làm fallback vision tự crop sơ đồ PDF trong Studio Slide & Video. Mặc định **Same as chat** |
 | **Title** | Đặt tên chat sau câu trả lời đầu tiên, bằng ngôn ngữ của chat. Không chọn (hoặc **Turn off**) thì chat lấy dòng đầu tin nhắn làm tên. Chat bạn đã đổi tên thì giữ nguyên |
@@ -1036,7 +1052,7 @@ Có cấu hình kiểu Claude Desktop? **Import JSON** rồi dán khối \`mcpSe
 
 ## Quyền
 
-Mỗi lần AI gọi một công cụ MCP, thẻ hỏi hiện trên ô chat (bấm hoặc nhấn phím số, rồi **Confirm**): **Allow** (lần này), **Always allow** (từ nay), **Deny**. Các công cụ "Always allow" xem và gỡ ở **Settings → Tool permissions**.
+Mỗi lần AI gọi một công cụ MCP, thẻ hỏi hiện trên ô chat (bấm hoặc nhấn phím số, rồi **Confirm**): **Allow** (lần này), **Always allow** (từ nay), **Deny**, hoặc gõ vào dòng cuối để từ chối kèm lý do: AI đọc và làm lại theo ý bạn. Thẻ này cũng hỏi trước khi tạo ảnh hay video. Các công cụ "Always allow" xem và gỡ ở **Settings → Tool permissions**.
 
 ## An toàn
 

@@ -7,7 +7,7 @@ import { useStore } from '@/state/store.ts';
 import { decideTool } from '@/state/chat.ts';
 import { useCurrentProvider } from '@/state/models.ts';
 import { answersText, askQuestions, planOf, type AskAnswer } from '@/lib/ask.ts';
-import { toolAction } from '@/lib/tool-label.ts';
+import { isMaking, promptStart, toolAction } from '@/lib/tool-label.ts';
 import { toolParts, type ToolPart } from '@/lib/tool-view.ts';
 import { Code } from '@/components/chat/Markdown.tsx';
 import { helperName } from '@/components/agent/HelperChat.tsx';
@@ -23,7 +23,7 @@ interface Card {
   key: string; // a new key starts the card afresh
   kind: 'ask' | 'approve';
   questions: { title: string; options: Option[]; multi: boolean; code?: ToolPart }[]; // code: the command an approval is for
-  other: string; // the placeholder of the write-your-own row; '' = none
+  other: string; // the placeholder of the write-your-own row
   skip: boolean;
 }
 
@@ -37,7 +37,7 @@ const APPROVE: Option[] = [
 // What waits on the user above the chat box: the tool calls of the reply running now that need an OK, else the
 // questions an agent asked (ask_user) at the end of its run, unless they came with a plan. Answering a question sends it as the next message
 // (`onAnswer`, through the chat box's own checks); an approval goes straight to the run.
-export default function AskCard({ conversationId, agent, onAnswer }: { conversationId: string; agent: boolean; onAnswer: (text: string) => void }) {
+export default function AskCard({ conversationId, onAnswer }: { conversationId: string; onAnswer: (text: string) => void }) {
   const run = useStore((s) => (s.streaming?.conversationId === conversationId ? s.streaming : null));
   const messages = useQuery(conversationQuery(conversationId)).data?.messages;
   const provider = useCurrentProvider();
@@ -85,9 +85,10 @@ export default function AskCard({ conversationId, agent, onAnswer }: { conversat
           const options = c.once ? APPROVE.filter((o) => o.label !== 'Always allow') : APPROVE;
           if (a.kind === 'run') return { title: `${lead}Allow to run this command?${c.risky ? ' It may delete, overwrite, change the system or send data out, so it asks this once.' : ''}`, options, multi: false, code: toolParts(c)[0] };
           const held = c.firstTest === 'locked' ? ' /first-test locked the tests: it wants to change one after seeing it fail.' : c.firstTest ? ' /first-test: no test has failed yet, and it wants to write code.' : '';
+          if (isMaking(c)) return { title: `${lead}${c.name === 'video_create' ? 'Make this video' : a.verb.startsWith('Edit') ? 'Change this picture' : 'Draw this picture'}? “${promptStart(c)}”`, options, multi: false };
           return { title: `${lead}Allow: ${a.verb}${a.target ? ` ${a.target}` : ''}?${held}`, options, multi: false };
         }),
-        other: agent ? 'Deny, and tell it what to do instead' : '',
+        other: 'Deny, and tell it what to do instead',
         skip: false,
       }
     : qs.length && last
@@ -214,25 +215,21 @@ function Questions({ card, cloud, onDone }: { card: Card; cloud: string; onDone:
               </button>
             );
           })}
-          <div className="flex items-center gap-3 px-2.5 py-1">
-            {card.other && (
-              <>
-                <Badge on={!!a?.other.trim()}>{q.options.length + 1}</Badge>
-                <input
-                  value={a?.other ?? ''}
-                  onChange={(e) => set({ picked: q.multi ? (a?.picked ?? []) : [], other: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && answered) {
-                      e.preventDefault();
-                      next();
-                    }
-                  }}
-                  placeholder={card.other}
-                  aria-label={card.other}
-                  className="min-w-0 flex-1 bg-transparent py-1.5 text-sm outline-none placeholder:text-muted-foreground"
-                />
-              </>
-            )}
+          <div className="flex flex-wrap items-center gap-x-3 px-2.5 py-1">
+            <Badge on={!!a?.other.trim()}>{q.options.length + 1}</Badge>
+            <input
+              value={a?.other ?? ''}
+              onChange={(e) => set({ picked: q.multi ? (a?.picked ?? []) : [], other: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && answered) {
+                  e.preventDefault();
+                  next();
+                }
+              }}
+              placeholder={card.other}
+              aria-label={card.other}
+              className="min-w-52 flex-1 bg-transparent py-1.5 text-sm outline-none placeholder:text-muted-foreground"
+            />
             <span className="ml-auto flex shrink-0 items-center gap-1">
               {card.skip && (
                 <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => next(true)}>

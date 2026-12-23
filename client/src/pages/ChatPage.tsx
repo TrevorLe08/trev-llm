@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useMatch, useParams, useSearchParams } from 'react-router';
 import { BookOpen, Bot, FolderOpen, GitBranch, Globe, MessageSquare, PanelLeftOpen, PanelRightOpen, Pencil, Play, Undo2, X } from 'lucide-react';
@@ -10,11 +10,12 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { closeDrawer, setArtifactFull, setArtifactWidth, setParamsWidth, sidebarVisible, toggleParams, useStore } from '@/state/store.ts';
 import Drawer from '@/components/layout/Drawer.tsx';
-import { applyConversationSettings, resume, send } from '@/state/chat.ts';
-import { agentProjectsQuery, conversationQuery, notebooksQuery } from '@/api/queries.ts';
+import { send } from '@/state/chat.ts';
+import { agentProjectsQuery, notebooksQuery } from '@/api/queries.ts';
 import ResizeHandle from '@/components/layout/ResizeHandle.tsx';
 import { PANEL_MIN } from '@/components/layout/PanelHeader.tsx';
 import ChatView from '@/components/chat/ChatView.tsx';
+import { useOpenChat } from '@/components/chat/useOpenChat.ts';
 import InfoPanel from '@/components/chat/InfoPanel.tsx';
 import RunPanel, { undoRun } from '@/components/agent/RunPanel.tsx';
 import TrevPanel from '@/components/projects/TrevPanel.tsx';
@@ -51,28 +52,10 @@ export function ChatPage() {
   const sidebarOpen = useStore(sidebarVisible); // always called: see Layout
   const artifactFocus = useStore((s) => s.artifactFocus);
   const sidebarGone = (inAgent || artifactFocus) && !sidebarOpen;
-  // while a run waits on a background command it goes on by itself: asked again every few seconds, the reply it starts
-  // shows up as `active` and is followed like any
-  const { data } = useQuery({ ...conversationQuery(conversationId ?? ''), enabled: !!conversationId, refetchInterval: (q) => (q.state.data?.waiting ? 5000 : false) });
+  const data = useOpenChat(conversationId);
   const agentProject = useQuery({ ...agentProjectsQuery, enabled: !!data?.conversation.agent_project_id }).data?.find((p) => p.id === data?.conversation.agent_project_id);
   const [editingAgentProject, setEditingAgentProject] = useState(false);
   const notebook = useQuery({ ...notebooksQuery, enabled: !!data?.conversation.notebook_id }).data?.find((n) => n.id === data?.conversation.notebook_id);
-  const applied = useRef<string | null>(null);
-  // Restore that conversation's model/settings once when it is opened, not on every update while chatting.
-  useEffect(() => {
-    if (!conversationId) {
-      applied.current = null;
-      return;
-    }
-    if (!data || applied.current === data.conversation.id) return;
-    applied.current = data.conversation.id;
-    applyConversationSettings(data);
-  }, [conversationId, data]);
-  // The server is still writing a reply here (page was reloaded, or we came back): follow it.
-  const active = data?.active;
-  useEffect(() => {
-    if (conversationId && active) void resume(conversationId, active);
-  }, [conversationId, active]);
 
   // An agent run's helpers open as pages of their own: ?helper=<call id> is the one shown, `opened` the ones with a tab.
   const [params, setParams] = useSearchParams();

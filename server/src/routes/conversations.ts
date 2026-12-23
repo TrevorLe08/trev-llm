@@ -37,12 +37,12 @@ conversations.get('/', (req, res) => {
   const has = (col: string) => (wide ? `instr(fold(${col}), ?1)` : `${col} LIKE ?1 ESCAPE '\\'`);
   const rows = q
     ? all<ConversationRow>(
-        `SELECT * FROM conversations c WHERE ${has('title')}
-         OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND ${has('m.content')})
+        `SELECT * FROM conversations c WHERE board_id IS NULL AND (${has('title')}
+         OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND ${has('m.content')}))
          ORDER BY updated_at DESC`,
         wide ? q.toLowerCase() : `%${q.replace(/[\\%_]/g, '\\$&')}%`,
       )
-    : all<ConversationRow>('SELECT * FROM conversations ORDER BY updated_at DESC');
+    : all<ConversationRow>('SELECT * FROM conversations WHERE board_id IS NULL ORDER BY updated_at DESC'); // a generation lists its own
   const apMap = new Map(all<AgentProjectRow>('SELECT * FROM agent_projects').map((r) => [r.id, parseAgentProject(r)]));
   res.json(
     rows.map(({ id, title, model, project_id, notebook_id, agent_dir, agent_project_id, leaf_id, updated_at }) => {
@@ -79,16 +79,19 @@ conversations.post('/', (req, res) => {
     .object({
       projectId: z.string().min(1).optional(),
       notebookId: z.string().min(1).optional(),
+      boardId: z.string().min(1).optional(),
       agentDir: z.string().trim().min(1).max(1000).optional(),
       agentProjectId: z.string().min(1).optional(),
       agent: AgentOptions.optional(),
     })
     .parse(req.body ?? {});
-  const { projectId, notebookId } = b;
+  const { projectId, notebookId, boardId } = b;
   // an agent run may read one notebook or one Trev besides its folder
   if (projectId && notebookId) throw new HttpError(400, 'A chat is in a Trev or a notebook, not both');
   if (projectId) getProject(projectId);
   if (notebookId) getNotebook(notebookId);
+  if (boardId && (projectId || notebookId || b.agent || b.agentDir || b.agentProjectId)) throw new HttpError(400, 'A chat in a generation is only that');
+  if (boardId && !get('SELECT 1 FROM boards WHERE id = ?', boardId)) throw new HttpError(404, 'Generation not found');
   // an agent run has a project/folder, or '' when it has none (it works in the app: its notebooks, Trevs, Help); null is an ordinary chat
   const now = Date.now();
   let agentDir: string | null = null;
@@ -104,11 +107,12 @@ conversations.post('/', (req, res) => {
   }
   const id = randomUUID();
   run(
-    'INSERT INTO conversations (id, title, project_id, notebook_id, agent_dir, agent_project_id, agent_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO conversations (id, title, project_id, notebook_id, board_id, agent_dir, agent_project_id, agent_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     agentDir !== null ? 'New task' : 'New chat',
     projectId ?? null,
     notebookId ?? null,
+    boardId ?? null,
     agentDir,
     agentProjectId,
     agentDir !== null && b.agent ? JSON.stringify(b.agent) : null,
@@ -151,6 +155,7 @@ conversations.patch('/:id', (req, res) => {
   // A project chat belongs to its project for good; only a plain chat can join one.
   if (b.projectId !== undefined && c.project_id && b.projectId !== c.project_id) throw new HttpError(400, 'A chat in a Trev stays in that Trev');
   if (b.projectId && c.notebook_id) throw new HttpError(400, 'A chat in a notebook stays in that notebook');
+  if (b.projectId && c.board_id) throw new HttpError(400, 'A chat in a generation stays in that generation');
   if (b.projectId !== undefined && c.agent_dir !== null) throw new HttpError(400, 'An agent run stays on the Agent tab');
   if (b.approval !== undefined) {
     if (c.agent_dir === null) throw new HttpError(400, 'Only an agent run has an approval mode');

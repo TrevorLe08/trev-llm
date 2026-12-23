@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { api } from '@/api/client.ts';
 import { modelsQuery, providersQuery, queryClient } from '@/api/queries.ts';
 import { agentModelsQuery, type AgentModelsConfig } from '@/components/models/AgentModelsPanel.tsx';
-import { setEffort, useStore } from '@/state/store.ts';
+import { setBoardEffort, setEffort, useStore } from '@/state/store.ts';
 import { AUTO, useSelectedModel } from '@/state/models.ts';
 import { reducedMotion } from '@/state/appearance.ts';
 import { AGENT_LEVELS, CHAT_LEVELS, EFFORT_LABEL, PLAN_EFFORTS, capEffort, effortOf, type Effort } from '@/types.ts';
@@ -30,10 +30,11 @@ const SPARKS = [[30, 2.6, 0, 3], [62, 3.4, 1.2, 2], [45, 2.2, 0.5, 4], [72, 3, 2
 // How hard the model thinks for the next replies: the levels this mode and model take. Chats go up to High; an agent
 // run up to Ultracode. A level picked earlier above what this model takes is shown at its cap. Null: the model has
 // no reasoning control.
-export function useEffort(agent: boolean) {
+// `board`: a generation's agent, which keeps its own level.
+export function useEffort(agent: boolean, board = false) {
   const isAuto = useStore((s) => s.model === AUTO);
   const info = useSelectedModel();
-  const raw = useStore((s) => (agent ? s.agentEffort : s.effort));
+  const raw = useStore((s) => (agent ? s.agentEffort : board ? s.boardEffort : s.effort));
   const picked = effortOf(raw, agent);
   const auto = !agent && isAuto && !raw; // a chat with Auto and no level picked: the decision model picks it per message
   const all = agent ? AGENT_LEVELS : CHAT_LEVELS;
@@ -49,8 +50,8 @@ export function useEffort(agent: boolean) {
 }
 
 // The effort slider, with what the level is for under it.
-export function EffortSlider({ agent }: { agent: boolean }) {
-  const e = useEffort(agent);
+export function EffortSlider({ agent, board }: { agent: boolean; board?: boolean }) {
+  const e = useEffort(agent, board);
   const providerId = useStore((s) => s.providerId);
   const activeModel = useStore((s) => s.model);
   const { data: agentModels } = useQuery({ ...agentModelsQuery, enabled: agent });
@@ -95,7 +96,7 @@ export function EffortSlider({ agent }: { agent: boolean }) {
         )}
       </p>
       {/* a chat with Auto: the decision model may pick the level per message; moving the slider picks one instead */}
-      {isAuto && !agent && (
+      {isAuto && !agent && !board && (
         <button
           type="button"
           aria-pressed={auto}
@@ -112,7 +113,8 @@ export function EffortSlider({ agent }: { agent: boolean }) {
         value={[i]}
         disabled={levels.length < 2}
         onValueChange={([v]) => {
-          setEffort(levels[v], agent);
+          if (board) setBoardEffort(levels[v]);
+          else setEffort(levels[v], agent);
           if (agent && v === levels.length - 1 && v > levels.indexOf('high')) setBurst(Date.now());
         }}
         // the knob (Radix's wrapper span) and the fill glide to each level instead of jumping
@@ -194,10 +196,10 @@ export function EffortSlider({ agent }: { agent: boolean }) {
 
 // How hard the model thinks, beside Send in the chat box: "⚡ High", Ultracode in its gradient. It opens the slider.
 // Nothing for a model without reasoning control.
-export default function EffortPicker({ agent, locked }: { agent: boolean; locked?: boolean }) {
+export default function EffortPicker({ agent, board, locked }: { agent: boolean; board?: boolean; locked?: boolean }) {
   const [open, setOpen] = useState(false);
   const gradId = useId();
-  const e = useEffort(agent);
+  const e = useEffort(agent, board);
   const providerId = useStore((s) => s.providerId);
   const activeModel = useStore((s) => s.model);
   const { data: agentModels } = useQuery({ ...agentModelsQuery, enabled: agent });
@@ -230,8 +232,9 @@ export default function EffortPicker({ agent, locked }: { agent: boolean; locked
           className={cn('size-3.5 shrink-0 fill-current', !ultra && 'text-muted-foreground')}
           style={ultra ? { fill: `url(#${gradId})`, stroke: `url(#${gradId})` } : undefined}
         />
-        <span className={cn('hidden font-medium @[400px]:inline', ultra ? 'ultracode-text' : e.tone)}>{e.auto ? 'Auto' : EFFORT_LABEL[e.level]}</span>
-        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180" />
+        {/* the narrow box of a generation's agent: the level always in sight, in short, and the room goes to the model's name */}
+        <span className={cn('font-medium', !board && 'hidden @[400px]:inline', ultra ? 'ultracode-text' : e.tone)}>{e.auto ? 'Auto' : board && e.level !== 'ultra' ? SHORT_LABEL[e.level] : EFFORT_LABEL[e.level]}</span>
+        {!board && <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180" />}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
@@ -241,7 +244,7 @@ export default function EffortPicker({ agent, locked }: { agent: boolean; locked
           collisionPadding={8}
           className="effort-popover relative z-50 w-64 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border bg-popover p-0 text-popover-foreground shadow-lg transition-[box-shadow,border-color] duration-700 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
         >
-          <EffortSlider agent={agent} />
+          <EffortSlider agent={agent} board={board} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

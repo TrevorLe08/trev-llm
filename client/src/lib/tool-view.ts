@@ -1,5 +1,5 @@
 import type { ToolCall } from '../types.ts';
-import { argsOf, toolAction } from './tool-label.ts';
+import { argsOf, isMaking, toolAction } from './tool-label.ts';
 
 // What a tool call shows when opened, in every mode: code blocks drawn like the chat's own (Code in
 // components/chat/Markdown.tsx), instead of its arguments as JSON and its result as plain text. A file read shows as
@@ -87,10 +87,12 @@ export function toolParts(c: ToolCall): ToolPart[] {
   const failed = c.status === 'error' || c.status === 'denied';
   const lang = act.noun === 'note' ? 'md' : langOf(act.target); // of the file or note the call is about
   const result = (): ToolPart[] => (c.result ? [{ lang: 'text', text: noAnsi(c.result), failed, plain: true }] : []);
+  // a picture or a clip: what it was asked for, in words; it shows under the reply
+  if (isMaking(c)) return [{ lang: 'text', text: String(a.prompt ?? ''), plain: true }, ...(failed ? result() : [])];
   // an edit (a file's or a note's): its result repeats the lines, so it shows only when the edit failed
-  if (typeof a.old_str === 'string' && typeof a.new_str === 'string') {
+  if ((typeof a.old_str === 'string' || c.name === 'board_note') && typeof a.new_str === 'string') {
     const at = c.status === 'done' ? Number(/\blines? (\d+)/.exec(c.result ?? '')?.[1]) || undefined : undefined;
-    return [{ lang, ...diff(a.old_str, a.new_str, at) }, ...(c.status === 'done' ? [] : result())];
+    return [{ lang, ...diff(String(a.old_str ?? ''), a.new_str, at) }, ...(c.status === 'done' ? [] : result())];
   }
   if (Array.isArray(a.edits) && a.edits.length) {
     const parts: ToolPart[] = a.edits

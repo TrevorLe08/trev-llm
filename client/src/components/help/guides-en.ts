@@ -155,11 +155,27 @@ Pictures appear under the answer (ordinary chats), in the Trev's **Files** (Trev
 
 ![The Image role: the model in use, its price and a test picture](help:image-tab)
 
-**Videos** work the same way under **Roles → Video**: Gemini Omni with a Google key, or a 9Router video model you type the name of (e.g. \`xai/grok-imagine-video\`). Ask "make a 5-second video of a fox running in the snow": the AI calls \`video_create\`, 5 seconds, 720p, landscape unless you say otherwise (3 to 15 seconds; 360p, 480p, 720p, 1080p or 4K; 16:9, 9:16 or 1:1), or from a picture ("turn fox.png into a video"). A clip takes from a few seconds to a few minutes and plays where pictures appear. Videos are priced per second: Google's Omni rates are built in (720p: about $0.07 a second), for other models type a price per second on the model's **Price**; **Usage** lists them under **Videos**.
+**Videos** work the same way under **Roles → Video**: Gemini Omni with a Google key, or a 9Router video model you type the name of (e.g. \`xai/grok-imagine-video\`). Ask "make a 5-second video of a fox running in the snow": the AI calls \`video_create\`, 5 seconds, 720p, landscape unless you say otherwise (3 to 15 seconds with Gemini Omni, other models have their own limits; 360p, 480p, 720p, 1080p or 4K; 16:9, 9:16 or 1:1), or from a picture ("turn fox.png into a video"). A clip takes from a few seconds to a few minutes and plays where pictures appear. Videos are priced per second: Google's Omni rates are built in (720p: about $0.07 a second), for other models type a price per second on the model's **Price**; **Usage** lists them under **Videos**.
 
 ![The Video role: a test clip at 360p, 3 seconds](help:video-tab)
 
 ![A clip the AI made in a Trev chat, kept in the Trev's files](help:trev-video)
+
+### The Generation page
+
+**Generation** in the sidebar makes pictures and clips straight from a description, or through an **Agent** you chat with. It uses the same **Image** and **Video** models, so a local picture server works too (one picture at a time). Everything is kept in **generations**; **New generation** starts one: give it a name. **Search** (Ctrl+K) finds them too.
+
+- One button beside **Make** says how it will be made: model, shape, how many. Click it to change them: picture or video, shape, the model, size or resolution, how long it thinks first, a clip's length in seconds and up to 4 at once, with the rough cost at the bottom. Only what the picked model takes is shown, so Google's Nano Banana models list more shapes and sizes than others. How long it thinks is one setting, also used by the agent and in chats (click the picture model's name to change it there); it adds a little to the cost shown.
+- While something is made, light drifts over its card with the time so far, or *Waiting its turn*; then the picture spreads out from the middle. Chats show the same.
+- Point at a card for its buttons: reuse the prompt, download, delete, **Make video**. Click it to open it large: type what to change and the result is a new version (V2, V3…) at the side. **Use as reference** (up to 4) is at the top.
+- **Agent** (the switch with the spark in the box) opens a chat beside the board. Say what you want in any language: it thinks the picture through, writes a detailed English prompt, which most picture models follow much better, and makes it on the board. It can also suggest ideas, change a picture, make a character or a clip. It uses the chat model you pick there and thinks at **High** (a level of its own, on models that have one); a stronger model writes better prompts. It looks at finished pictures only if that model can see images. As in chats, it asks before making a picture or a clip until you choose **Always allow**, and makes at most 12 in one reply. While it works it says what it is doing, and under each picture its steps show which of your pictures were **Sent along** (or that none was). It can search the web for a real place, clothes or a style; it asks first, and **Local only mode** turns this off.
+- **Info, Chats and Notes** open over the agent's chat (the ⓘ and clock buttons). **Info** shows what fills the context, with **Compact**. **Chats** lists this generation's chats to open, rename or delete; they are not in the sidebar. **Notes** is a Markdown file for a bigger project: style, characters, list of scenes. The agent reads it before every reply and adds to it as you decide things; you can edit it too.
+- **@ and #:** type \`@\` to pick a character. When talking to the agent, type \`#\` to pick a picture or clip of the board, or drag its card onto the chat. The picture or clip you have open goes with every message by itself, until you close it or open another.
+- **Drag a card** onto the box to start from it; a video gives its last frame. The arrows button at the top sorts the cards: newest, oldest, last changed, by name or **By type** (characters, pictures, videos). Click a group's heading to fold it.
+- **Folders:** the folder button at the top makes one. Drag a card onto it, or use the card's folder button; all its versions move along. What you or the agent make while a folder is open goes in it. Ask the agent to sort for you ("put the pictures of the first scene in a folder"). A search or a filter on the board looks in every folder. Deleting a folder keeps its pictures.
+- A picture that fails says why in red, in its own frame, in chats too. Models that only draw from words (Lucid Origin, Flux 1 Schnell, Imagen…) cannot edit a picture: the box says so and **Make** stays off.
+- **Characters:** **+ → New character** draws someone from four sides. Write \`@name\` in a later prompt and that sheet is sent along, so they look the same. **Keep as a character** does it for any picture. The model must accept pictures as input.
+- **Esc** closes an open picture. Making goes on when you leave the page. Deleting one that is being made stops it; the provider may still bill it.
 
 ## Tips
 
@@ -801,7 +817,7 @@ Each message carries about 1,000 tokens of drawing instructions. Not needed? Tur
 |---|---|
 | **Embedding** and **Reranker** | Notebook search by meaning, and reordering the best passages, see [Embedding](/help/embedding) |
 | **Image** | Drawing when you ask in a chat, Trev or agent run |
-| **Video** | Short clips (3–15 s) when you ask in a chat, Trev or agent run; priced per second |
+| **Video** | Short clips when you ask in a chat, Trev or agent run; priced per second |
 | **Voice** | Reading notebook podcasts and videos |
 | **Vision OCR** | Re-reading blurry/poorly scanned PDF pages or handwritten sections (**Re-read with vision**), plus vision fallback for auto-cropping PDF diagrams in Studio Slides & Video. Default **Same as chat** |
 | **Title** | Naming a chat after its first answer, in the chat's language. None picked (or **Turn off**): a chat is named after its first line. Chats you renamed keep their name |
@@ -1036,7 +1052,7 @@ Have a Claude Desktop-style config? **Import JSON** and paste the \`mcpServers\`
 
 ## Permissions
 
-Each time the AI calls an MCP tool, a card appears above the message box (click or press a number key, then **Confirm**): **Allow** (this time), **Always allow** (from now on), **Deny**. See and remove "Always allow" tools in **Settings → Tool permissions**.
+Each time the AI calls an MCP tool, a card appears above the message box (click or press a number key, then **Confirm**): **Allow** (this time), **Always allow** (from now on), **Deny**, or type in the last line to say no and why: the AI reads it and does it that way instead. The same card asks before a picture or a video is made. See and remove "Always allow" tools in **Settings → Tool permissions**.
 
 ## Safety
 

@@ -19,7 +19,7 @@ const { notebooks } = await import('../../src/routes/notebooks.ts');
 const { settings } = await import('../../src/routes/settings.ts');
 const { allowAlways } = await import('../../src/tools/index.ts');
 const { setLocalOnlyMode } = await import('../../src/chat/privacy.ts');
-const { geminiBody, geminiOut, geminiPicture, pictureName, pictureType } = await import('../../src/chat/images.ts');
+const { geminiBody, geminiOut, geminiPicture, pictureCaps, pictureName, pictureThinking, setPictureThinking, pictureType } = await import('../../src/chat/images.ts');
 type FinishReason = import('@google/genai').FinishReason;
 
 const work = mkdtempSync(path.join(tmpdir(), 'webgenai-pictures-'));
@@ -126,7 +126,7 @@ test('the Image tab: 9Router-style list, pick, try; a cloud provider is refused 
 });
 
 test('a chat: the picture is kept with the reply, and the next one starts from it by name', async () => {
-  await call('PUT', '/settings/image', { choice: { providerId: 'lm', model: 'cf/flux-1-schnell' } }); // its own image model, so it runs alone too
+  await call('PUT', '/settings/image', { choice: { providerId: 'lm', model: 'cf/flux-2-klein' } }); // its own image model, so it runs alone too
   allowAlways('image_create');
   const conv = (await call('POST', '/conversations', {})).data.conversation.id;
   // "drawing it now…" said before the call is dropped (Gemini 3.5 Flash Lite wrote it as a ```ui block)
@@ -218,4 +218,17 @@ test("a Gemini picture's own tokens are counted apart from its text output", () 
   assert.deepEqual(geminiOut({ candidatesTokenCount: 40 }), { output: 40, picture: 0 });
   assert.deepEqual(geminiOut(undefined), { output: 0, picture: 0 });
   assert.equal(geminiBody('a fox', '1:1', [], '4K').config.imageConfig.imageSize, '4K');
+  assert.equal('thinkingConfig' in geminiBody('a fox', '1:1', []).config, false);
+  assert.deepEqual(geminiBody('a fox', '1:1', [], '1K', 'high').config.thinkingConfig, { thinkingLevel: 'HIGH' });
+});
+
+test('a picture model is offered only what it takes', () => {
+  assert.deepEqual([pictureCaps('gemini-nano-banana-2.1', true).sizes, pictureCaps('gemini-nano-banana-2.1', true).aspects.length], [['1K', '2K', '4K'], 14]);
+  assert.deepEqual(pictureCaps('gemini-3.1-flash-lite-image', true).thinking, ['minimal', 'high']);
+  assert.deepEqual(pictureCaps('gemini-3-pro-image-preview', true).thinking, []);
+  const level = (m: string) => pictureThinking(m, true);
+  assert.deepEqual([level('gemini-nano-banana-3'), level('gemini-3-pro-image-preview')], ['high', undefined]);
+  setPictureThinking('medium');
+  assert.deepEqual([level('gemini-nano-banana-3'), level('gemini-3.1-flash-lite-image')], ['medium', 'high']); // one it does not have: its highest
+  assert.deepEqual([pictureCaps('gemini-nano-banana-3', false).sizes, pictureCaps('gemini-nano-banana-3', false).aspects.length], [[], 5]); // through a gateway
 });

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { Activity, BookOpen, BookPlus, Bot, Boxes, CircleHelp, Folder, FolderPlus, MessageSquare, Plug, Plus, Puzzle, Search, Settings } from 'lucide-react';
+import { Activity, BookOpen, BookPlus, Bot, Boxes, CircleHelp, Folder, FolderPlus, MessageSquare, Plug, Plus, Puzzle, Search, Settings, WandSparkles } from 'lucide-react';
 import { conversationsQuery, notebooksQuery, projectsQuery } from '@/api/queries.ts';
+import { boardsQuery } from '@/components/generation/boards.ts';
+import { askNewBoard } from '@/state/generations.ts';
 import { askNewNotebook } from '@/state/notebooks.ts';
 import { chatPath } from '@/lib/paths.ts';
 import { cn } from '@/lib/utils';
@@ -12,7 +14,7 @@ import { SECTIONS } from '@/components/help/sections.ts';
 import { GUIDES } from '@/components/help/guides.ts';
 import { useHelpLang } from '@/components/help/HelpLang.tsx';
 
-type Kind = 'chat' | 'project' | 'notebook' | 'help' | 'page' | 'action';
+type Kind = 'chat' | 'project' | 'notebook' | 'board' | 'help' | 'page' | 'action';
 interface Item {
   key: string;
   kind: Kind;
@@ -32,6 +34,7 @@ const TABS = [
   ['chat', 'Chats'],
   ['project', 'Trevs'],
   ['notebook', 'Notebooks'],
+  ['board', 'Generations'],
   ['help', 'Help'],
   ['page', 'Pages'],
 ] as const;
@@ -40,6 +43,7 @@ type Tab = (typeof TABS)[number][0];
 const PAGES = [
   ['/trevs', Folder, 'Trevs'],
   ['/notebooks', BookOpen, 'Notebooks'],
+  ['/generation', WandSparkles, 'Generation'],
   ['/agent', Bot, 'Agent'],
   ['/settings/providers', Boxes, 'Providers and models'],
   ['/models', Boxes, 'Roles'],
@@ -50,11 +54,11 @@ const PAGES = [
   ['/help', CircleHelp, 'Help'],
 ] as const;
 
-const RECENTS = 6; // chats shown before anything is typed
+const RECENTS = 6; // chats and generations shown before anything is typed
 const PER_SECTION = 6; // per kind on the "All" tab once a query is typed
-const SECTION_TITLE: Record<Kind, string> = { chat: 'Chats', project: 'Trevs', notebook: 'Notebooks', help: 'Help', page: 'Pages', action: 'Actions' };
+const SECTION_TITLE: Record<Kind, string> = { chat: 'Chats', project: 'Trevs', notebook: 'Notebooks', board: 'Generations', help: 'Help', page: 'Pages', action: 'Actions' };
 
-// Search palette: chats and agent runs (their titles and messages, searched by the server), projects, notebooks, the Help
+// Search palette: chats and agent runs (their titles and messages, searched by the server), projects, notebooks, generations, the Help
 // guides (their titles and text, in both languages), pages, and quick actions.
 export default function SearchDialog({ open, onOpenChange, onNewProject }: { open: boolean; onOpenChange: (open: boolean) => void; onNewProject: () => void }) {
   const navigate = useNavigate();
@@ -81,6 +85,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
   const { data: chats = [] } = useQuery({ ...conversationsQuery(debounced), placeholderData: keepPreviousData, enabled: open });
   const { data: projects = [] } = useQuery({ ...projectsQuery, enabled: open });
   const { data: notebooks = [] } = useQuery({ ...notebooksQuery, enabled: open });
+  const { data: boards = [] } = useQuery({ ...boardsQuery, enabled: open });
 
   const sections = useMemo((): Section[] => {
     const go = (to: string) => () => {
@@ -115,6 +120,17 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
           if (id) navigate(`/notebooks/${id}`);
         },
       },
+      {
+        key: 'a:board',
+        kind: 'action',
+        label: 'New generation',
+        icon: <WandSparkles />,
+        run: async () => {
+          onOpenChange(false);
+          const id = await askNewBoard();
+          if (id) navigate(`/generation/${id}`);
+        },
+      },
     ];
     const all: Record<Kind, Item[]> = {
       // the server already filtered the chats by `debounced`; until it catches up the previous list stays
@@ -140,17 +156,20 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
           run: go(`/help/${h.id}`),
         })),
       notebook: notebooks.filter((n) => match(n.name)).map((n) => ({ key: `n:${n.id}`, kind: 'notebook', label: n.name, icon: n.icon ? <EmojiImg emoji={n.icon} className="size-4" /> : <BookOpen />, run: go(`/notebooks/${n.id}`) })),
+      board: boards.filter((b) => match(b.name)).map((b) => ({ key: `b:${b.id}`, kind: 'board', label: b.name, hint: `${b.items ?? 0} item${b.items === 1 ? '' : 's'}`, icon: <WandSparkles />, run: go(`/generation/${b.id}`) })),
       page: PAGES.filter(([, , name]) => match(name)).map(([to, Icon, name]) => ({ key: `g:${to}`, kind: 'page', label: name, icon: <Icon />, run: go(to) })),
       action: actions.filter((a) => match(a.label)),
     };
     if (tab !== 'all') return [{ kind: tab, items: all[tab] }];
-    if (!needle)
+    if (!needle) {
+      const at = new Map<string, number>([...chats.map((c) => [`c:${c.id}`, c.updated_at] as const), ...boards.map((b) => [`b:${b.id}`, b.updated_at] as const)]);
       return [
-        { kind: 'chat', title: 'Recents', items: all.chat.slice(0, RECENTS) },
+        { kind: 'chat', title: 'Recents', items: [...all.chat, ...all.board].sort((x, y) => at.get(y.key)! - at.get(x.key)!).slice(0, RECENTS) },
         { kind: 'action', items: all.action },
       ];
-    return (['chat', 'project', 'notebook', 'help', 'page', 'action'] as Kind[]).map((kind) => ({ kind, items: all[kind].slice(0, PER_SECTION) }));
-  }, [q, tab, chats, projects, notebooks, lang, navigate, onOpenChange, onNewProject]);
+    }
+    return (['chat', 'project', 'notebook', 'board', 'help', 'page', 'action'] as Kind[]).map((kind) => ({ kind, items: all[kind].slice(0, PER_SECTION) }));
+  }, [q, tab, chats, projects, notebooks, boards, lang, navigate, onOpenChange, onNewProject]);
 
   const flat = sections.flatMap((s) => s.items);
 
@@ -183,7 +202,7 @@ export default function SearchDialog({ open, onOpenChange, onNewProject }: { ope
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search chats, agent runs, Trevs, notebooks, Help and pages…"
+            placeholder="Search chats, agent runs, Trevs, notebooks, generations, Help…"
             aria-label="Search"
             className="min-w-0 flex-1 bg-transparent py-1 pr-6 text-base outline-hidden placeholder:text-muted-foreground"
           />

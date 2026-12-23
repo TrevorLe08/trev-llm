@@ -1,3 +1,4 @@
+import { conversationQuery, queryClient } from '@/api/queries.ts';
 import { useStore } from '@/state/store.ts';
 import { AUTO, useModels } from '@/state/models.ts';
 import ModelIcon from '@/components/models/ModelIcon.tsx';
@@ -12,7 +13,12 @@ import { modelLabel } from '@/lib/model-name.ts';
 export function useReplyEffort(m: Message, agent: boolean): Effort | undefined {
   // Auto effort (a chat with Auto, none picked): the level the server sends with the model it picked ('model' event)
   const sent = useStore((s) => (s.streaming?.id === m.id ? s.streaming.effort : undefined));
-  const picked = useStore((s) => (s.streaming?.id === m.id && (agent || s.model !== AUTO || s.effort) ? effortOf(agent ? s.agentEffort : s.effort, agent) : null));
+  const picked = useStore((s) => {
+    if (s.streaming?.id !== m.id) return null;
+    // a generation's agent has a level of its own (state/chat.ts sends that one)
+    const level = agent ? s.agentEffort : queryClient.getQueryData(conversationQuery(m.conversation_id).queryKey)?.conversation.board_id ? s.boardEffort : s.effort;
+    return agent || s.model !== AUTO || level ? effortOf(level, agent) : null;
+  });
   const model = useStore((s) => (s.streaming?.id === m.id ? s.streaming.model : null)) ?? m.model;
   const ok = useModels().models.find((x) => x.id === model)?.reasoning;
   if (m.stats) return m.stats.effort;

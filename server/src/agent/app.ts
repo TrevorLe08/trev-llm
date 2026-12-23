@@ -19,16 +19,17 @@ const MCP_WAIT = 8_000; // ms a server gets to answer for the overview
 
 // Model-facing: the lines of the agent prompt about the app, for the tools the run has.
 // What every mode's model is told about where it runs, first in its system message (the same text each time, so cached).
-export type AppMode = 'chat' | 'trev' | 'notebook' | 'agent';
+export type AppMode = 'chat' | 'trev' | 'notebook' | 'generation' | 'agent';
 const HERE: Record<AppMode, string> = {
   chat: 'This is a plain chat.',
   trev: 'This chat is in a Trev.',
   notebook: 'This chat is in a notebook.',
+  generation: 'This chat is in a generation.',
   agent: 'This is an Agent run.',
 };
 export const appLine = (mode: AppMode) =>
-  "You run inside Trev LLM, an app on the user's computer with four places: Chat (plain chats), Trevs (projects: files and instructions the AI reads in each of their chats), " +
-  'Notebooks (study and research over sources, with a Studio that makes podcasts, videos, slides, quizzes, mind maps and more) and Agent (runs that work in folders: code, commands, a browser). ' +
+  "You run inside Trev LLM, an app on the user's computer with five places: Chat (plain chats), Trevs (projects: files and instructions the AI reads in each of their chats), " +
+  'Notebooks (study and research over sources, with a Studio that makes podcasts, videos, slides, quizzes, mind maps and more), Generation (boards of pictures and clips) and Agent (runs that work in folders: code, commands, a browser). ' +
   `Pictures, videos and voices come from the models set under Manage → Roles. ${HERE[mode]} ` +
   'When the user says "the app" or "this app" about code they work on, they mean their own project, not Trev LLM, unless they name Trev LLM.';
 

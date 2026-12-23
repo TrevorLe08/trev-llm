@@ -70,7 +70,7 @@ export default function VideoPanel() {
   return (
     <div className="space-y-4">
       <RoleHeader
-        summary="Makes short video clips (3–15 s, with sound) in chats, Trevs and agent runs (video_create)."
+        summary="Makes short video clips (with sound; how long depends on the model) in chats, Trevs and agent runs (video_create)."
         details={
           <>
             <p>Without a model here the AI is not offered videos. Google providers make them with Gemini Omni (priced by Google's rate per second for each resolution unless you type your own). 9Router and xAI make them with their video models: type the name under the list (9Router keeps them off its model list), e.g. xai/grok-imagine-video.</p>

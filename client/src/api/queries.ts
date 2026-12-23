@@ -108,7 +108,7 @@ export const llamaQuery = queryOptions({ queryKey: ['llama'], queryFn: () => api
 export const llamaConfigQuery = queryOptions({ queryKey: ['llama-config'], queryFn: () => api<Record<string, LlamaLoadConfig>>('/llama/config') });
 
 export const setConversation = (v: ConvView) => queryClient.setQueryData(conversationQuery(v.conversation.id).queryKey, v);
-export const refreshConversations = () => queryClient.invalidateQueries({ queryKey: ['conversations'] });
+export const refreshConversations = () => Promise.all([queryClient.invalidateQueries({ queryKey: ['conversations'] }), queryClient.invalidateQueries({ queryKey: ['board'] })]); // a generation lists its agent's chats
 // Models removed from this app's lists (the provider still has them), to bring back.
 export const removedModelsQuery = (providerId: string) => queryOptions({ queryKey: ['models-removed', providerId], queryFn: () => api<string[]>(`/providers/${providerId}/removed`) });
 export const refreshModels = (providerId: string) => queryClient.invalidateQueries({ queryKey: ['models', providerId] });

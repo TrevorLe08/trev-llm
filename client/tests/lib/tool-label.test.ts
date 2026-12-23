@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { flattenBrowserCalls, hasBrowserCall, lastShotOf, latestTodo, lineDiff, splitLiveSteps, stepText, stepsSummary, todoOf, toolAction, toolNotifyBody } from '../../src/lib/tool-label.ts';
+import { flattenBrowserCalls, hasBrowserCall, lastShotOf, latestTodo, lineDiff, promptStart, splitLiveSteps, stepText, stepsSummary, todoOf, toolAction, toolNotifyBody } from '../../src/lib/tool-label.ts';
+import { toolParts } from '../../src/lib/tool-view.ts';
 import type { Round, ToolCall } from '../../src/types.ts';
 
 const call = (name: string, args: object, status: ToolCall['status'] = 'done', result?: string) => ({ id: name, name, args: JSON.stringify(args), status, result }) as ToolCall;
@@ -41,8 +42,13 @@ test('toolAction: verbs, targets and line counts', () => {
   assert.equal(toolAction(call('nb_add_source', { notebook: 'B', path: 'c.pdf' })).target, 'c.pdf');
   assert.equal(toolAction(call('nb_find_sources', { notebook: 'B', query: 'cache' })).target, 'B: "cache"');
   // a picture: the name it was saved under once known, "Edited picture" when it started from another
-  assert.deepEqual(toolAction({ ...call('image_create', { prompt: 'fox', name: 'fox.jpg' }), file: { id: 'a', path: 'fox.png' } }), { kind: 'edit', verb: 'Drew', target: 'fox.png', file: true });
-  assert.deepEqual([toolAction(call('image_create', { prompt: 'blue', name: 'fox2.png', from: ['fox.png'] }, 'running'))].map((a) => [a.verb, a.target]), [['Edited picture', 'fox2.png']]);
+  assert.deepEqual(toolAction({ ...call('image_create', { prompt: 'fox', name: 'fox.jpg' }), file: { id: 'a', path: 'fox.png' } }), { kind: 'edit', verb: 'Drew', target: 'fox.png', file: true, noun: 'picture' });
+  assert.equal(promptStart(call('image_create', { prompt: 'an old woman '.repeat(20) })).length, 61); // a long prompt does not fill the approval card
+  assert.deepEqual([toolAction(call('image_create', { prompt: 'blue', name: 'fox2.png', from: ['fox.png'] }, 'running'))].map((a) => [a.verb, a.target]), [['Editing a picture', '']]);
+  // loading a tool is not reading a file, and pictures are counted as they stand
+  const fox = { ...call('image_create', { prompt: 'fox' }), file: { id: 'a', path: 'fox.png' } };
+  assert.equal(stepsSummary([call('tool_schema', { tools: ['image_create'] }), fox, call('image_create', { prompt: 'x' }, 'running'), call('image_create', { prompt: 'y' }, 'pending')]).text, 'Made a picture, drawing 2 pictures');
+  assert.deepEqual(toolParts(call('image_create', { prompt: 'a fox', name: 'fox.png' }, 'running')), [{ lang: 'text', text: 'a fox', plain: true }]);
 });
 
 test('stepText: a ui block written between tool calls reads as its plain words', () => {

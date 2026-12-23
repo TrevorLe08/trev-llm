@@ -30,6 +30,17 @@ export const CHANGELOG: ChangelogRelease[] = [
       {
         "tag": "new",
         "title": {
+          "vi": "Generation",
+          "en": "Generation"
+        },
+        "text": {
+          "vi": "tạo ảnh và clip thẳng từ mô tả; sửa ảnh thành phiên bản mới, làm video từ ảnh, giữ nhân vật để gọi lại bằng `@tên`, xếp vào thư mục. Bật **Agent** để nói bằng lời của bạn: AI suy nghĩ, viết prompt tiếng Anh rồi vẽ, sửa và dựng clip ngay cạnh bảng ảnh; nó tra web được và giữ ghi chú Markdown cho cả project.",
+          "en": "make pictures and clips straight from a description; edit a picture into a new version, turn it into a video, keep characters to call back with `@name`, sort things into folders. Turn on **Agent** to say it in your own words: an AI thinks it through, writes the English prompt, then draws, edits and films right beside the board; it can look things up on the web and keeps Markdown notes for the project."
+        }
+      },
+      {
+        "tag": "new",
+        "title": {
           "vi": "Nạp tool khi cần",
           "en": "Tools loaded when needed"
         },
