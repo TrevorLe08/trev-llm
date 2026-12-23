@@ -20,7 +20,7 @@ export interface ProviderDailyUsage {
 export interface Provider {
   id: string;
   name: string;
-  kind: 'openai' | 'anthropic' | 'gemini' | 'llamacpp'; // the API it speaks (anthropic: Anthropic-compatible, gemini: Google SDK); llamacpp: run by this app, no address/key
+  kind: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | 'sdcpp'; // the API it speaks (anthropic: Anthropic-compatible, gemini: Google SDK); llamacpp, sdcpp: run by this app, no address/key
   base_url: string;
   hasKey: boolean;
   location: 'local' | 'cloud'; // local: runs on this computer, prompts never leave it
@@ -724,6 +724,33 @@ export interface LlamaStatus {
   devices: { id: string; name: string }[];
   router: { running: boolean; url?: string; pid?: number };
   files: number; // GGUF files found in the folders
+  log: string[];
+}
+
+// stable-diffusion.cpp run by this app (see server/src/models/sd.ts): each model is a set of files and how to sample it.
+export type SdFile = 'diffusion-model' | 'model' | 'llm' | 't5xxl' | 'clip_l' | 'clip_g' | 'vae' | 'llm_vision' | 'high-noise-diffusion-model' | 'audio-vae' | 'embeddings-connectors';
+export interface SdModel {
+  name: string;
+  kind: 'image' | 'video';
+  files: Partial<Record<SdFile, string>>;
+  lora: string;
+  loraStrength: number;
+  steps: number;
+  cfg: number;
+  sampler: string; // '' = the model's own
+  scheduler: string;
+  sigmas: number[]; // empty = worked out from the steps
+  fps: number;
+}
+export interface SdSettings {
+  binary: string;
+  models: SdModel[];
+}
+export interface SdStatus {
+  settings: SdSettings;
+  sizes: Record<string, number | null>; // bytes of each model file, by path; null: not on the disk
+  install: { can: boolean; installed: string | null; latest: boolean; gpu: string; size: number; progress: { done: number; total: number; unpacking: boolean } | null; error: string };
+  running: string | null; // the model the server was started with
   log: string[];
 }
 

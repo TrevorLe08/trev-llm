@@ -114,7 +114,7 @@ fn home(app: &AppHandle) -> Result<PathBuf, String> {
 
 // The folders picked on the first start: made (and checked writable), then kept in the config file.
 #[tauri::command]
-fn choose(app: AppHandle, data: String, llama: String) -> Result<(), String> {
+fn choose(app: AppHandle, data: String, llama: String, sd: bool) -> Result<(), String> {
     let (data, llama) = (PathBuf::from(data.trim()), PathBuf::from(llama.trim()));
     if !data.is_absolute() || !llama.is_absolute() {
         return Err("Give each folder's whole path, e.g. D:\\Trev LLM\\data".into());
@@ -130,6 +130,9 @@ fn choose(app: AppHandle, data: String, llama: String) -> Result<(), String> {
     c.insert("dataDir".into(), Value::String(data.display().to_string()));
     if llama != data.join("llama") {
         c.insert("llamaDir".into(), Value::String(llama.display().to_string()));
+    }
+    if sd {
+        c.insert("installSd".into(), true.into()); // the server downloads it on this start (models/sd-install.ts)
     }
     let file = config_file(&app)?;
     fs::create_dir_all(file.parent().unwrap()).map_err(fail)?;

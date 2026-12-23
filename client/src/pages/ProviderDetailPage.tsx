@@ -21,7 +21,7 @@ import { modelsQuery, providersQuery, queryClient, refreshModels, removedModelsQ
 import { loadModels } from '@/state/models.ts';
 import { showError, useStore } from '@/state/store.ts';
 import type { PaidGuard, Provider, ProviderCategory } from '@/types.ts';
-import { guessCategory, isPlainRemote } from '@/lib/location';
+import { guessCategory, isBuiltIn, isPlainRemote } from '@/lib/location';
 import { providerIconFor } from '@/lib/model-icons.ts';
 import { DEFAULT_PAID_GUARD, dailyQuotaRemaining, formatTokenCount, paidGuardStatus } from '@/lib/paid-guard.ts';
 import { PROVIDER_CATALOG } from '@/lib/provider-presets.ts';
@@ -31,6 +31,7 @@ import { ask } from '@/components/layout/AskDialog.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
 import IconPicker from '@/components/models/IconPicker.tsx';
 import ProviderModels from '@/components/models/ProviderModels.tsx';
+import SdPanel from '@/components/models/SdPanel.tsx';
 import { ProviderIcon } from '@/components/models/ModelIcon.tsx';
 import {
   KIND_URL,
@@ -53,6 +54,7 @@ const KIND_LABEL: Record<Provider['kind'], string> = {
   anthropic: 'Anthropic-compatible',
   gemini: 'Google SDK',
   llamacpp: 'llama.cpp',
+  sdcpp: 'stable-diffusion.cpp',
 };
 
 const CATEGORY_LABEL: Record<ProviderCategory, string> = {
@@ -119,7 +121,7 @@ function ConnectionTab({ provider, onSaved }: { provider: Provider; onSaved: () 
   const [category, setCategory] = useState<ProviderCategory>(initialCategory);
   const [saving, setSaving] = useState(false);
 
-  const resolvedCategory: ProviderCategory = kind === 'llamacpp' ? 'local' : category;
+  const resolvedCategory: ProviderCategory = isBuiltIn(kind) ? 'local' : category;
   const where: Provider['location'] = resolvedCategory === 'local' ? 'local' : 'cloud';
   const normalizedUrl = baseUrl.replace(/\/+$/, '');
   const matchedPreset = PROVIDER_CATALOG.find((x) => !x.custom && x.keys && x.kind === kind && x.url === normalizedUrl);
@@ -127,21 +129,21 @@ function ConnectionTab({ provider, onSaved }: { provider: Provider; onSaved: () 
   const isDirty =
     name !== provider.name ||
     kind !== provider.kind ||
-    (kind !== 'llamacpp' && baseUrl !== provider.base_url) ||
-    (kind !== 'llamacpp' && resolvedCategory !== initialCategory) ||
+    (!isBuiltIn(kind) && baseUrl !== provider.base_url) ||
+    (!isBuiltIn(kind) && resolvedCategory !== initialCategory) ||
     key.length > 0;
 
-  const canSave = !!name.trim() && (kind === 'llamacpp' || !!baseUrl.trim()) && !saving && isDirty;
+  const canSave = !!name.trim() && (isBuiltIn(kind) || !!baseUrl.trim()) && !saving && isDirty;
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || (kind !== 'llamacpp' && !baseUrl.trim())) return;
+    if (!name.trim() || (!isBuiltIn(kind) && !baseUrl.trim())) return;
     setSaving(true);
     try {
       await api<Provider>(
         `/providers/${provider.id}`,
         'PUT',
-        kind === 'llamacpp'
+        isBuiltIn(kind)
           ? { name: name.trim(), icon, kind }
           : {
               name: name.trim(),
@@ -196,14 +198,14 @@ function ConnectionTab({ provider, onSaved }: { provider: Provider; onSaved: () 
             <Label htmlFor="conn-kind">Type</Label>
             <Select
               value={kind}
-              disabled={provider.kind === 'llamacpp'}
+              disabled={isBuiltIn(provider.kind)}
               onValueChange={(v) => {
                 const k = v as Provider['kind'];
                 setKind(k);
-                if (k !== 'llamacpp' && (!baseUrl.trim() || Object.values(KIND_URL).includes(normalizedUrl) || PROVIDER_CATALOG.some((x) => x.url && x.url === normalizedUrl))) {
+                if (!isBuiltIn(k) && (!baseUrl.trim() || Object.values(KIND_URL).includes(normalizedUrl) || PROVIDER_CATALOG.some((x) => x.url && x.url === normalizedUrl))) {
                   setBaseUrl(KIND_URL[k]!);
                 }
-                if (k !== 'llamacpp') {
+                if (!isBuiltIn(k)) {
                   setCategory((prev) => prev || guessCategory(k, KIND_URL[k] ?? baseUrl));
                 }
               }}
@@ -216,13 +218,14 @@ function ConnectionTab({ provider, onSaved }: { provider: Provider; onSaved: () 
                 <SelectItem value="anthropic">Anthropic-compatible</SelectItem>
                 <SelectItem value="gemini">Google SDK (Gemini)</SelectItem>
                 {provider.kind === 'llamacpp' && <SelectItem value="llamacpp">llama.cpp (built-in)</SelectItem>}
+                {provider.kind === 'sdcpp' && <SelectItem value="sdcpp">stable-diffusion.cpp (built-in)</SelectItem>}
               </SelectContent>
             </Select>
           </div>
 
-          {kind === 'llamacpp' ? (
+          {isBuiltIn(kind) ? (
             <p className="text-sm text-muted-foreground sm:col-span-2">
-              The app starts llama-server when needed. Choose model folders, GPU and load settings on the{' '}
+              {kind === 'sdcpp' ? 'The app starts sd-server when needed. Set its path and put models together from their files on the' : 'The app starts llama-server when needed. Choose model folders, GPU and load settings on the'}{' '}
               <Link to="?tab=models" className="underline">
                 Models
               </Link>{' '}
@@ -632,12 +635,12 @@ export default function ProviderDetailPage() {
         : null;
 
   const tabs: { id: DetailTab; label: string; dotClass?: string | null }[] = [
-    { id: 'models', label: `Models · ${models.length}` },
+    { id: 'models', label: provider.kind === 'sdcpp' ? 'Models' : `Models · ${models.length}` },
     { id: 'connection', label: 'Connection' },
     ...(cat === 'paid' ? [{ id: 'guardrails' as const, label: 'Guardrails', dotClass: guardDotClass }] : []),
   ];
 
-  const showMenu = (provider.hasKey && provider.kind !== 'llamacpp') || provider.kind !== 'llamacpp';
+  const showMenu = (provider.hasKey && !isBuiltIn(provider.kind)) || !isBuiltIn(provider.kind);
 
   return (
     <div className="flex-1 overflow-y-auto p-6">
@@ -648,7 +651,7 @@ export default function ProviderDetailPage() {
 
         <div className={cn('flex flex-wrap items-center gap-4 rounded-xl border bg-card p-4 shadow-xs', guardStatus === 'unrestricted' && 'border-destructive/50')}>
           <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-muted">
-            {provider.kind === 'llamacpp' && !provider.icon ? (
+            {isBuiltIn(provider.kind) && !provider.icon ? (
               <Cpu className="size-6 text-muted-foreground" />
             ) : (
               <ProviderIcon provider={provider} className="size-6" />
@@ -676,12 +679,12 @@ export default function ProviderDetailPage() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
-                  {provider.hasKey && provider.kind !== 'llamacpp' && (
+                  {provider.hasKey && !isBuiltIn(provider.kind) && (
                     <DropdownMenuItem onSelect={() => void removeApiKey()}>
                       <KeyRound /> Remove API key
                     </DropdownMenuItem>
                   )}
-                  {provider.kind !== 'llamacpp' && (
+                  {!isBuiltIn(provider.kind) && (
                     <DropdownMenuItem variant="destructive" onSelect={() => void deleteProvider()}>
                       <Trash2 /> Delete provider
                     </DropdownMenuItem>
@@ -737,6 +740,8 @@ export default function ProviderDetailPage() {
           />
         ) : tab === 'guardrails' && cat === 'paid' ? (
           <GuardrailsTab key={`${provider.id}:${JSON.stringify(provider.guard ?? null)}`} provider={provider} />
+        ) : provider.kind === 'sdcpp' ? (
+          <SdPanel />
         ) : (
           <ProviderModels
             key={provider.id}

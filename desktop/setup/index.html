@@ -123,6 +123,14 @@
         opacity: 0.6;
         cursor: default;
       }
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .check input {
+        flex: none;
+      }
       .hint {
         margin-top: 6px;
         font-size: 12px;
@@ -182,6 +190,9 @@
         </div>
         <p class="hint">To run models on this computer, put a llama.cpp build in its bin folder (bin\&lt;any name&gt;\llama-server.exe): the app finds it there.</p>
 
+        <label class="check"><input type="checkbox" id="sd" /> Install stable-diffusion.cpp too</label>
+        <p class="hint">To make pictures and videos on this computer. Downloaded in the background after the start: about 1 GB with an NVIDIA card, 33 MB with others. You can also install it later in Settings → Providers. The model files are yours to pick.</p>
+
         <button class="primary" type="submit">Start</button>
         <p id="error" class="error" role="alert"></p>
       </form>
@@ -224,7 +235,7 @@
         button.disabled = true;
         $('error').textContent = '';
         try {
-          await invoke('choose', { data: $('data').value, llama: $('llama').value });
+          await invoke('choose', { data: $('data').value, llama: $('llama').value, sd: $('sd').checked });
           await start();
         } catch (err) {
           $('error').textContent = String(err);

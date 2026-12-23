@@ -540,7 +540,7 @@ settings.put('/image', (req, res) => {
 settings.post('/image/test', async (req, res) => {
   const b = z.object({ choice: ImageChoice, prompt: z.string().trim().min(1).max(4000), aspect: z.enum(ASPECTS).default('1:1'), size: z.enum(PICTURE_SIZES).default('1K') }).parse(req.body);
   try {
-    const p = await makeImage(withSavedKey(b.choice, imageChoice())!, { prompt: b.prompt, aspect: b.aspect, size: b.size }, AbortSignal.timeout(180_000));
+    const p = await makeImage(withSavedKey(b.choice, imageChoice())!, { prompt: b.prompt, aspect: b.aspect, size: b.size }, AbortSignal.timeout(b.choice.providerId === 'sdcpp' ? 900_000 : 180_000));
     res.json({ url: `data:${p.mime};base64,${Buffer.from(p.bytes).toString('base64')}`, bytes: p.bytes.length });
   } catch (err) {
     throw new HttpError(400, friendlyError(err, b.choice.model));

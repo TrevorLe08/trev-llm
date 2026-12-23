@@ -7,7 +7,8 @@ import { streamRound } from '../chat/stream.ts';
 import { HttpError, friendlyError } from '../core/http.ts';
 import { clearModelError, noteModelError } from '../models/model-errors.ts';
 import { routerApi } from '../models/llama.ts';
-import { defaultCategory, defaultLocation } from '../core/location.ts';
+import { sdBinary, sdSettings } from '../models/sd.ts';
+import { defaultCategory, defaultLocation, isBuiltIn } from '../core/location.ts';
 import { assertMayUse } from '../chat/privacy.ts';
 import { isMetadataUrl, ownApp } from '../agent/screenshot.ts';
 import { PaidGuardSchema, dailyUsageOf, grantAllowOnce, guardOf, serializeGuard } from '../chat/paid-guard.ts';
@@ -27,6 +28,7 @@ const publicProvider = ({ api_key, guard_json, ...p }: ProviderRow) => {
   };
 };
 
+const ENGINE = { llamacpp: 'llama.cpp', sdcpp: 'stable-diffusion.cpp' }; // the built-in ones, by kind
 const Icon = z.string().trim().max(64); // '' = guessed from the name
 const Category = z.enum(['local', 'cloud', 'paid']);
 
@@ -47,7 +49,7 @@ const ProviderBody = z.union([
   z.object({
     name: z.string().trim().min(1).max(100),
     icon: Icon.optional(),
-    kind: z.literal('llamacpp'),
+    kind: z.enum(['llamacpp', 'sdcpp']),
     base_url: z.literal('').default(''),
     api_key: z.undefined().optional(),
     location: z.literal('local').optional(),
@@ -61,14 +63,14 @@ providers.get('/', (_req, res) => {
 
 providers.post('/', (req, res) => {
   const b = ProviderBody.parse(req.body);
-  if (b.kind === 'llamacpp' && get("SELECT 1 FROM providers WHERE kind = 'llamacpp' LIMIT 1")) {
-    throw new HttpError(400, 'llama.cpp is a built-in provider and cannot be added more than once');
+  if (isBuiltIn(b.kind) && get('SELECT 1 FROM providers WHERE kind = ? LIMIT 1', b.kind)) {
+    throw new HttpError(400, `${ENGINE[b.kind as keyof typeof ENGINE]} is a built-in provider and cannot be added more than once`);
   }
   const id = randomUUID();
   const url = b.base_url.replace(/\/+$/, '');
-  const location = b.kind === 'llamacpp' ? 'local' : b.category ? (b.category === 'local' ? 'local' : 'cloud') : (b.location ?? defaultLocation(b.kind, url));
-  const category = b.kind === 'llamacpp' ? 'local' : (b.category ?? defaultCategory(b.kind, url, location));
-  const guardJson = b.kind !== 'llamacpp' && b.guard ? serializeGuard(b.guard) : '{}';
+  const location = isBuiltIn(b.kind) ? 'local' : b.category ? (b.category === 'local' ? 'local' : 'cloud') : (b.location ?? defaultLocation(b.kind, url));
+  const category = isBuiltIn(b.kind) ? 'local' : (b.category ?? defaultCategory(b.kind, url, location));
+  const guardJson = 'guard' in b && b.guard ? serializeGuard(b.guard) : '{}';
   run(
     'INSERT INTO providers (id, name, kind, base_url, api_key, location, category, icon, guard_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id, b.name, b.kind, url, b.api_key ?? '', location, category, b.icon ?? '', guardJson,
@@ -87,12 +89,12 @@ const sameOrigin = (a: string, b: string) => {
 providers.put('/:id', (req, res) => {
   const p = getProvider(req.params.id);
   const b = ProviderBody.parse(req.body);
-  if (p.kind === 'llamacpp' && b.kind !== 'llamacpp') throw new HttpError(400, 'Built-in llama.cpp cannot change its type');
-  if (p.kind !== 'llamacpp' && b.kind === 'llamacpp') throw new HttpError(400, 'llama.cpp is a built-in provider and cannot be duplicated');
+  if (isBuiltIn(p.kind) && b.kind !== p.kind) throw new HttpError(400, `Built-in ${ENGINE[p.kind as keyof typeof ENGINE]} cannot change its type`);
+  if (!isBuiltIn(p.kind) && isBuiltIn(b.kind)) throw new HttpError(400, `${ENGINE[b.kind as keyof typeof ENGINE]} is a built-in provider and cannot be duplicated`);
   const url = b.base_url.replace(/\/+$/, '');
-  const location = b.kind === 'llamacpp' ? 'local' : b.category ? (b.category === 'local' ? 'local' : 'cloud') : (b.location ?? p.location);
+  const location = isBuiltIn(b.kind) ? 'local' : b.category ? (b.category === 'local' ? 'local' : 'cloud') : (b.location ?? p.location);
   const category =
-    b.kind === 'llamacpp'
+    isBuiltIn(b.kind)
       ? 'local'
       : b.category
         ? b.category
@@ -101,7 +103,7 @@ providers.put('/:id', (req, res) => {
             ? 'local'
             : defaultCategory(b.kind, url, 'cloud')
           : p.category || defaultCategory(b.kind, url, location);
-  const guardJson = b.kind !== 'llamacpp' && b.guard ? serializeGuard(b.guard, p.guard_json) : (p.guard_json ?? '{}');
+  const guardJson = 'guard' in b && b.guard ? serializeGuard(b.guard, p.guard_json) : (p.guard_json ?? '{}');
   const nextKey = b.api_key !== undefined ? b.api_key : sameOrigin(url, p.base_url) ? p.api_key : '';
   run(
     'UPDATE providers SET name = ?, kind = ?, base_url = ?, api_key = ?, location = ?, category = ?, icon = ?, guard_json = ? WHERE id = ?',
@@ -127,7 +129,7 @@ providers.put('/:id/icon', (req, res) => {
 
 providers.delete('/:id', (req, res) => {
   const p = get<ProviderRow>('SELECT * FROM providers WHERE id = ?', req.params.id);
-  if (p?.kind === 'llamacpp') throw new HttpError(400, 'Built-in llama.cpp cannot be deleted');
+  if (p && isBuiltIn(p.kind)) throw new HttpError(400, `Built-in ${ENGINE[p.kind as keyof typeof ENGINE]} cannot be deleted`);
   // what was saved per model goes with the provider, so a new one that reuses the id starts clean
   deleteProviderData(req.params.id);
   clearModelListCache(req.params.id);
@@ -179,6 +181,7 @@ providers.post('/:id/custom-models', (req, res) => {
   const { model, name } = z.object({ model: z.string().trim().min(1).max(300), name: z.string().trim().max(120).optional() }).parse(req.body);
   const p = getProvider(req.params.id);
   if (p.kind === 'llamacpp') throw new HttpError(400, 'Built-in llama.cpp scans local model files automatically');
+  if (p.kind === 'sdcpp') throw new HttpError(400, 'Add its models from their files, on its Models tab');
   run(
     'INSERT INTO model_custom (provider_id, model, name) VALUES (?, ?, ?) ON CONFLICT (provider_id, model) DO UPDATE SET name = excluded.name',
     p.id, model, name ?? '',
@@ -217,6 +220,9 @@ providers.put('/:id/icons', (req, res) => {
 providers.post('/:id/test', async (req, res) => {
   const p = getProvider(req.params.id);
   assertMayUse(p);
+  if (p.kind === 'sdcpp') {
+    return void res.json(sdBinary() ? { ok: true, count: sdSettings().models.length } : { ok: false, error: 'Not installed: press Install on the Models tab' });
+  }
   try {
     res.json({ ok: true, count: (await listModels(p, { refresh: true })).length });
   } catch (err) {

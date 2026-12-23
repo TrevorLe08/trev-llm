@@ -8,7 +8,7 @@ import { providersQuery, queryClient } from '@/api/queries.ts';
 import { loadModels } from '@/state/models.ts';
 import { showError, useStore } from '@/state/store.ts';
 import type { Provider, ProviderCategory } from '@/types.ts';
-import { guessCategory, isPlainRemote } from '@/lib/location';
+import { guessCategory, isBuiltIn, isPlainRemote } from '@/lib/location';
 import { providerIconFor } from '@/lib/model-icons.ts';
 import { DEFAULT_PAID_GUARD, formatTokenCount, guardDisabledReasons, paidGuardStatus } from '@/lib/paid-guard.ts';
 import { COMPATIBLE_PRESETS, PROVIDER_CATALOG, matchPreset, type ProviderPreset } from '@/lib/provider-presets.ts';
@@ -54,7 +54,7 @@ export const URL_HINT: Partial<Record<Provider['kind'], string>> = {
 export const categoryOf = (p: Provider): ProviderCategory => p.category || guessCategory(p.kind, p.base_url, p.location);
 
 export function displayHost(p: Provider): string {
-  if (p.kind === 'llamacpp') return 'Managed locally';
+  if (isBuiltIn(p.kind)) return 'Managed locally';
   try {
     return new URL(p.base_url).host || p.base_url;
   } catch {
@@ -88,7 +88,7 @@ export function ProviderForm({
   const [key, setKey] = useState('');
   const [icon, setIcon] = useState(p?.icon ?? ''); // '' = guessed from the name and address
   const [category, setCategory] = useState<ProviderCategory | null>(p ? categoryOf(p) : (preset?.category ?? null));
-  const resolvedCategory: ProviderCategory = kind === 'llamacpp' ? 'local' : (category ?? guessCategory(kind, baseUrl));
+  const resolvedCategory: ProviderCategory = isBuiltIn(kind) ? 'local' : (category ?? guessCategory(kind, baseUrl));
   const where: Provider['location'] = resolvedCategory === 'local' ? 'local' : 'cloud';
 
   const normalizedUrl = baseUrl.replace(/\/+$/, '');
@@ -99,7 +99,7 @@ export function ProviderForm({
       const saved = await api<Provider>(
         p ? `/providers/${p.id}` : '/providers',
         p ? 'PUT' : 'POST',
-        kind === 'llamacpp'
+        isBuiltIn(kind)
           ? { name, icon, kind }
           : {
               name,
@@ -165,12 +165,12 @@ export function ProviderForm({
           <Label htmlFor={`kind-${id}`}>Type</Label>
           <Select
             value={kind}
-            disabled={p?.kind === 'llamacpp'}
+            disabled={!!p && isBuiltIn(p.kind)}
             onValueChange={(v) => {
               const k = v as Provider['kind'];
               setKind(k);
               // the address another type starts with is swapped for this type's; one the user typed stays
-              if (k !== 'llamacpp' && (!baseUrl.trim() || Object.values(KIND_URL).includes(normalizedUrl) || PROVIDER_CATALOG.some((x) => x.url && x.url === normalizedUrl))) {
+              if (!isBuiltIn(k) && (!baseUrl.trim() || Object.values(KIND_URL).includes(normalizedUrl) || PROVIDER_CATALOG.some((x) => x.url && x.url === normalizedUrl))) {
                 setBaseUrl(KIND_URL[k]!);
               }
             }}
@@ -186,7 +186,7 @@ export function ProviderForm({
             </SelectContent>
           </Select>
         </div>
-        {kind === 'llamacpp' ? (
+        {isBuiltIn(kind) ? (
           <p className="text-sm text-muted-foreground sm:col-span-2">
             The app starts llama-server when needed. Choose model folders, GPU and load settings on its Models tab.
           </p>
@@ -245,7 +245,7 @@ export function ProviderForm({
   const actionsBar = (
     <>
       <div className="flex flex-wrap items-center gap-2 pt-1">
-        <Button type="submit" disabled={!name.trim() || (kind !== 'llamacpp' && !baseUrl.trim())}>
+        <Button type="submit" disabled={!name.trim() || (!isBuiltIn(kind) && !baseUrl.trim())}>
           {p ? 'Save' : 'Add'}
         </Button>
         {p ? (
@@ -258,7 +258,7 @@ export function ProviderForm({
                 Remove API key
               </Button>
             )}
-            {p.kind !== 'llamacpp' && (
+            {!isBuiltIn(p.kind) && (
               <Button type="button" variant="ghost" className="ml-auto text-destructive hover:text-destructive" onClick={() => void remove()}>
                 Delete provider
               </Button>
@@ -282,7 +282,7 @@ export function ProviderForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (name.trim() && (kind === 'llamacpp' || baseUrl.trim())) void save();
+        if (name.trim() && (isBuiltIn(kind) || baseUrl.trim())) void save();
       }}
     >
       <div className="space-y-4">
@@ -327,7 +327,7 @@ function ConnectionStatusPill({ conns, statuses, requiresKey }: { conns: Provide
       </Badge>
     );
   }
-  if (conns.length === 1 && conns[0].kind === 'llamacpp') {
+  if (conns.length === 1 && isBuiltIn(conns[0].kind)) {
     return (
       <Badge variant="success" className="h-5 px-1.5 text-[11px]">
         <span className="size-1.5 rounded-full bg-current" /> Ready
@@ -402,7 +402,7 @@ export function SingleStatusBadge({ provider, status }: { provider: Provider; st
       </Badge>
     );
   }
-  if (provider.kind === 'llamacpp') {
+  if (isBuiltIn(provider.kind)) {
     return (
       <Badge variant="success" className="h-5 px-1.5 text-[11px]">
         <span className="size-1.5 rounded-full bg-current" /> Ready
@@ -461,7 +461,7 @@ export function ProvidersSettings() {
     const cardErr = conns.map((c) => statuses[c.id]).find((s): s is Extract<TestStatus, { kind: 'error' }> => s?.kind === 'error');
     const title = single && single.name !== preset.name ? single.name : preset.name;
     const showGenericServer = preset.genericIcon && (!single || !single.icon);
-    const showBuiltinCpu = preset.kind === 'llamacpp' && (!single || !single.icon);
+    const showBuiltinCpu = isBuiltIn(preset.kind) && (!single || !single.icon);
     const hasUnrestricted = conns.some((c) => paidGuardStatus(c) === 'unrestricted');
 
     return (
@@ -759,7 +759,7 @@ export function ProvidersSettings() {
                     );
                   })}
                 </div>
-                {modal.preset.kind !== 'llamacpp' && (
+                {!isBuiltIn(modal.preset.kind) && (
                   <div className="flex justify-end pt-1">
                     <Button type="button" size="sm" onClick={() => setModal({ mode: 'add', preset: modal.preset })}>
                       <Plus className="size-3.5" /> Add connection

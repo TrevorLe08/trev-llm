@@ -410,6 +410,8 @@ if (!get("SELECT 1 FROM llama_settings WHERE key = 'seeded'")) {
 if (!get("SELECT 1 FROM providers WHERE kind = 'llamacpp' LIMIT 1")) {
   run(`INSERT OR IGNORE INTO providers (id, name, kind, base_url, location, category) VALUES ('llamacpp', 'llama.cpp', 'llamacpp', '', 'local', 'local')`);
 }
+// stable-diffusion.cpp, which draws and films (models/sd.ts), the same way.
+run(`INSERT OR IGNORE INTO providers (id, name, kind, base_url, location, category) VALUES ('sdcpp', 'stable-diffusion.cpp', 'sdcpp', '', 'local', 'local')`);
 // Providers from before the Local/Cloud label (and the seeds above) get their guessed location once.
 for (const p of all<{ id: string; kind: string; base_url: string }>("SELECT id, kind, base_url FROM providers WHERE location = ''"))
   run('UPDATE providers SET location = ? WHERE id = ?', defaultLocation(p.kind, p.base_url), p.id);
@@ -439,7 +441,7 @@ for (const { agent_dir: dir } of all<{ agent_dir: string }>("SELECT DISTINCT age
 export interface ProviderRow {
   id: string;
   name: string;
-  kind: 'openai' | 'anthropic' | 'gemini' | 'llamacpp'; // anthropic, gemini: their own APIs; llamacpp: base_url/api_key unused, the app runs the server
+  kind: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | 'sdcpp'; // anthropic, gemini: their own APIs; llamacpp, sdcpp: base_url/api_key unused, the app runs the server
   base_url: string;
   api_key: string;
   location: 'local' | 'cloud';

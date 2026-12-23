@@ -78,7 +78,7 @@ export default function ImagePanel() {
             <p>
               Without a model here the AI is not offered pictures at all (notebooks never draw). Gateways like 9Router list image models, Google SDK providers draw with Gemini and Imagen models, or you can add a sub provider.
             </p>
-            {target?.kind === 'llamacpp' && <p>llama.cpp cannot draw — add a local image server with an OpenAI images API as a provider or sub provider.</p>}
+            {target?.kind === 'llamacpp' && <p>llama.cpp cannot draw: pick stable-diffusion.cpp to draw on this computer.</p>}
           </>
         }
         warning={target?.location === 'cloud' ? <>Cloud: each prompt and starting image is sent to {target.name}, and each picture may incur cost (tracked on Usage).</> : undefined}

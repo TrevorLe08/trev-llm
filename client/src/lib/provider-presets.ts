@@ -22,6 +22,7 @@ export const PROVIDER_CATALOG: ProviderPreset[] = [
   { id: 'colab', name: 'Google Colab', kind: 'openai', url: '', category: 'cloud', desc: 'Colab / tunnel endpoint', placeholderUrl: 'https://xxxx.trycloudflare.com/v1' },
   // Local
   { id: 'llamacpp', name: 'llama.cpp', kind: 'llamacpp', url: '', category: 'local', desc: 'Managed by this app', tag: 'Built-in · llama.cpp' },
+  { id: 'sdcpp', name: 'stable-diffusion.cpp', kind: 'sdcpp', url: '', category: 'local', desc: 'Pictures and videos', tag: 'Built-in · sd.cpp' },
   { id: 'ollama', name: 'Ollama', kind: 'openai', url: 'http://localhost:11434/v1', category: 'local', desc: 'Local Ollama server', localPorts: ['11434'], tag: 'OpenAI API' },
   { id: 'lmstudio', name: 'LM Studio', kind: 'openai', url: 'http://localhost:1234/v1', category: 'local', desc: 'Local LM Studio', localPorts: ['1234'], tag: 'OpenAI API' },
   // Paid / API Key
@@ -72,7 +73,7 @@ export const COMPATIBLE_PRESETS: Record<'anthropic' | 'openai' | 'gemini', Provi
 const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i;
 
 export function matchPreset(p: Pick<Provider, 'name' | 'kind' | 'base_url'>): string | null {
-  if (p.kind === 'llamacpp') return 'llamacpp';
+  if (p.kind === 'llamacpp' || p.kind === 'sdcpp') return p.kind;
   try {
     const u = new URL(p.base_url);
     const host = u.hostname.toLowerCase();

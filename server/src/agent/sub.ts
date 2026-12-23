@@ -160,7 +160,7 @@ export type SubRound = (
   text: string;
   thought?: object;
   usage?: Omit<SubUsage, 'last'>;
-  providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp';
+  providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | 'sdcpp';
 }>; // thought: sent back with the calls (history.ts thoughtOf)
 
 // A helper that reported is kept in memory and SQLite, so follow-ups (`continue`) survive restarts until closed or cleaned up.
@@ -173,7 +173,7 @@ interface Kept {
   allowedScopes: string[];
   usage: SubUsage;
   lastHit?: number;
-  providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp';
+  providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | 'sdcpp';
 }
 interface PersistedTarget {
   providerId?: string;
@@ -191,7 +191,7 @@ interface PersistedKept {
   allowedScopes: string[];
   usage: SubUsage;
   lastHit?: number;
-  providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp';
+  providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | 'sdcpp';
 }
 const KEEP = 8; // per chat: the oldest goes first
 const kept = new Map<string, Map<string, Kept>>(); // chat id → helper id → its conversation
@@ -676,8 +676,8 @@ export function subAgentTool(o: {
         let lastShot: string | undefined;
         let lastPicture: Uint8Array | undefined;
         const capturedImages: ChatCompletionContentPartImage[] = [];
-        let subProviderKind: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | undefined =
-          before?.providerKind ?? ((target?.provider as { kind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' } | undefined)?.kind);
+        let subProviderKind: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | 'sdcpp' | undefined =
+          before?.providerKind ?? ((target?.provider as { kind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | 'sdcpp' } | undefined)?.kind);
         const show = () =>
           update?.({
             ...(lastShot ? { shot: lastShot } : {}),
@@ -720,7 +720,7 @@ export function subAgentTool(o: {
         const subTs: Toolset = { ...ts, entries: new Map(allowed), defs: allowed.map(([, e]) => e.def) };
         const names = new Set(allowed.map(([name]) => name));
         const defs = [...subTs.defs, REPORT];
-        const targetProv = target?.provider as { kind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp'; base_url?: string; location?: 'local' | 'cloud' } | undefined;
+        const targetProv = target?.provider as { kind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | 'sdcpp'; base_url?: string; location?: 'local' | 'cloud' } | undefined;
         const subCloud = targetProv?.kind ? providerCapabilities({ kind: targetProv.kind, base_url: targetProv.base_url ?? '', location: targetProv.location }).isCloud : !!o.cloud;
         const messages: ChatCompletionMessageParam[] = before
           ? [...before.messages, { role: 'user', content: task }]

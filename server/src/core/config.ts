@@ -17,6 +17,7 @@ export const DEFAULT_DATA_DIR = path.resolve(process.env.TREV_DEFAULT_DATA || pa
 
 // dataDir: the folder chosen; moveFrom: the data to copy there at the next start (set when the user asked to move it).
 // llamaDir, llamaMoveFrom: the same for llama.cpp's folder (its build in bin/, its preset files), else <data>/llama.
+// installSd: the box ticked on the desktop app's first start, done and cleared by the server (models/sd-install.ts).
 // leftBehind: folders a move copied from, kept as they were until Settings → Storage → Clean up deletes them.
 // port, appPort: the free port the desktop app (main.rs) or pnpm app (scripts/start.mjs) moved to when another program
 // held its own; read and written only by them.
@@ -27,6 +28,7 @@ export interface Config {
   moveFrom?: string;
   llamaDir?: string;
   llamaMoveFrom?: string;
+  installSd?: boolean;
   leftBehind?: string[];
 }
 

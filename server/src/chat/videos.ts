@@ -3,6 +3,7 @@ import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
 import { apiOf, asSaved, choiceProvider, resolveChoice, geminiModels, ModelChoice } from '../models/endpoint.ts';
 import { googleBase } from '../models/gemini.ts';
+import { sdClip, sdModels } from '../models/sd.ts';
 import { modelId } from '../models/vendors.ts';
 import type { Entry } from '../tools/index.ts';
 import { pictureName, type Picture, type PictureStore } from './images.ts';
@@ -12,7 +13,7 @@ import { fn } from './projects.ts';
 
 // Making videos: the model picked on the Roles page's Video view makes a short clip when a chat, a Trev or an agent
 // run asks video_create for one. Google's Gemini Omni through its Interactions API (one request, the clip in the
-// answer); everything else through the xAI-style API 9Router and xAI speak (POST /videos/generations, then poll
+// answer); stable-diffusion.cpp run by this app (models/sd.ts); everything else through the xAI-style API 9Router and xAI speak (POST /videos/generations, then poll
 // GET /videos/{request_id} until it is done, then download video.url). OpenAI's Sora API was shut down in 2026.
 export const VideoChoice = ModelChoice;
 export type VideoChoice = ModelChoice;
@@ -64,6 +65,7 @@ export function videoCost(providerId: string, model: string, gemini: boolean, re
 // What can be picked: Google's Omni models; other providers list none (9Router keeps its video models off its lists):
 // the name is typed under the list.
 export async function videoModels(p: ProviderRow, c?: Pick<ModelChoice, 'custom'>): Promise<string[]> {
+  if (p.kind === 'sdcpp') return sdModels('video');
   return apiOf(p, c) === 'gemini' ? (await geminiModels(p, 'video')) : [];
 }
 
@@ -140,7 +142,7 @@ export async function makeVideo(c: VideoChoice, o: Clip & { conv?: Pick<Conversa
   assertMayUse(p, o.conv);
   checkPaidRequest(p, { kind: 'video', conversationId: o.conv?.id, isExplicit: true, consumeBypass: true });
   const gemini = apiOf(p, c) === 'gemini';
-  const bytes = gemini ? await googleVideo(p, modelId(c.model), o, signal) : await polledVideo(p, c.model, o, signal);
+  const bytes = p.kind === 'sdcpp' ? await sdClip(c.model, o, signal) : gemini ? await googleVideo(p, modelId(c.model), o, signal) : await polledVideo(p, c.model, o, signal);
   if (bytes.length > MAX_BYTES) throw new Error(`The video is too big (${(bytes.length / 1024 / 1024).toFixed(0)} MB)`);
   const mime = videoType(bytes);
   if (!mime) throw new Error('The model sent something that is not an MP4 or WebM video');

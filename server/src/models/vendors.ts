@@ -1,4 +1,5 @@
 import type { ProviderRow } from '../core/db.ts';
+import { isBuiltIn } from '../core/location.ts';
 
 // AI companies used directly with their own API key, through their OpenAI-compatible endpoints. They are told apart by
 // address (no setting to get wrong), and their small differences from OpenAI are smoothed over here.
@@ -20,7 +21,7 @@ export function vendorOf(p: Pick<ProviderRow, 'kind' | 'base_url'>): Vendor | nu
 }
 
 export function apiHostOf(p: Pick<ProviderRow, 'kind' | 'base_url'>): string | null {
-  if (p.kind === 'llamacpp') return null;
+  if (isBuiltIn(p.kind)) return null;
   try {
     return new URL(p.base_url).hostname.toLowerCase();
   } catch {

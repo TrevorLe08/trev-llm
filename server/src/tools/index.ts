@@ -27,7 +27,7 @@ export interface ToolCall {
   sub?: {
     id?: string;
     model: string;
-    providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp';
+    providerKind?: 'openai' | 'anthropic' | 'gemini' | 'llamacpp' | 'sdcpp';
     mode?: 'read' | 'write' | 'browser';
     steps: ToolCall[];
     usage?: { prompt: number; cached: number; out: number; usd: number; savedUsd?: number; last?: number };

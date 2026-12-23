@@ -10,6 +10,7 @@ import type { GenerateContentResponse, ThinkingLevel } from '@google/genai';
 import { apiOf, asSaved, choiceProvider, resolveChoice, geminiModels, ModelChoice } from '../models/endpoint.ts';
 import { googleClient } from '../models/gemini.ts';
 import { openaiClient } from '../models/providers.ts';
+import { sdModels, sdPicture } from '../models/sd.ts';
 import { modelId, vendorOf } from '../models/vendors.ts';
 import type { Entry } from '../tools/index.ts';
 import { assertMayUse } from './privacy.ts';
@@ -19,7 +20,8 @@ import { allMessages, attachmentIdsOf } from './store.ts';
 
 // Making pictures: the model picked on the Roles page's Image view draws what a chat, a Trev or an agent run asks
 // image_create for. Google's models through its own API and SDK (its OpenAI-compatible one cannot make pictures with
-// these models), everything else (9Router, OpenAI, a local image server) through the OpenAI images API.
+// these models), stable-diffusion.cpp run by this app (models/sd.ts), everything else (9Router, OpenAI, a local image
+// server) through the OpenAI images API.
 export const ImageChoice = ModelChoice; // a provider's model, or one at an endpoint typed on the tab (models/endpoint.ts)
 export type ImageChoice = ModelChoice;
 
@@ -90,8 +92,9 @@ export const wordsOnly = (model: string) => WORDS_ONLY.test(model);
 export const wordsOnlyError = (model: string) => `${model} only draws from words and would ignore the picture. Pick a model that edits pictures, such as a Gemini image model`;
 
 // What can be picked: 9Router's own list of image models (its usual list leaves them out), else the provider's models
-// named like one. llama.cpp makes no pictures: a local image server is added as an OpenAI-compatible provider.
+// named like one. llama.cpp makes no pictures; stable-diffusion.cpp has its own list.
 export async function imageModels(p: ProviderRow, c?: Pick<ModelChoice, 'custom'>): Promise<string[]> {
+  if (p.kind === 'sdcpp') return sdModels('image');
   if (p.kind === 'llamacpp' || vendorOf(p) === 'anthropic') return [];
   if (apiOf(p, c) === 'gemini') return geminiModels(p, 'image');
   if (!vendorOf(p)) {
@@ -151,7 +154,10 @@ export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: As
   const use = { kind: 'image' as const, conversationId: o.conv?.id, studioId: o.studioId };
   let bytes: Uint8Array;
   const vendor = vendorOf(p);
-  if (apiOf(p, c) === 'gemini') {
+  if (p.kind === 'sdcpp') {
+    bytes = await sdPicture(c.model, { prompt: o.prompt, aspect, inputs }, signal);
+    logUsage(use, p.id, c.model, { input: 0, output: 0 });
+  } else if (apiOf(p, c) === 'gemini') {
     const r = await googlePicture(p, modelId(c.model), o.prompt, aspect, o.size ?? '1K', inputs, o.studioId ? undefined : pictureThinking(c.model, true), signal);
     logUsage(use, p.id, c.model, { input: r.input, cached: r.cached, output: r.output, picture: r.picture });
     bytes = r.bytes;

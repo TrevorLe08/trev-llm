@@ -20,6 +20,9 @@ import { providers } from './routes/providers.ts';
 import { mcpOAuth, tools } from './routes/tools.ts';
 import { modelSettings } from './routes/model-settings.ts';
 import { llama } from './routes/llama.ts';
+import { sd } from './routes/sd.ts';
+import { stopSd } from './models/sd.ts';
+import { installSdIfAsked } from './models/sd-install.ts';
 import { uploads } from './routes/uploads.ts';
 import { boards } from './routes/boards.ts';
 import { markInterruptedItems } from './chat/boards.ts';
@@ -67,6 +70,7 @@ app.use('/api', chat);
 app.use('/api', tools);
 app.use('/api', modelSettings);
 app.use('/api', llama);
+app.use('/api', sd);
 app.use('/api/settings', settings);
 app.use('/api/usage', usage);
 app.get('/api/network', async (_req, res) => void res.json({ online: await internetUp() }));
@@ -103,6 +107,7 @@ resumeOcr(); // scans left unread when the app stopped, and sources with garbled
 startImages(); // pictures of the sources not looked through yet
 startSummaries(); // summaries left unfinished
 seedBuiltinSkills(); // the skills that come with the app, each once
+installSdIfAsked(stopSd); // stable-diffusion.cpp, when its box was ticked on the first start
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`API: http://127.0.0.1:${PORT}`);
   warmMcp();

@@ -5,6 +5,7 @@ import { matchPreset } from '../../src/lib/provider-presets.ts';
 test('matchPreset maps built-in cloud, local, and paid providers while keeping custom proxies separate', () => {
   // llamacpp always maps to llama.cpp even if renamed
   assert.equal(matchPreset({ name: 'Ollama', kind: 'llamacpp', base_url: '' }), 'llamacpp');
+  assert.equal(matchPreset({ name: 'Draw', kind: 'sdcpp', base_url: '' }), 'sdcpp');
 
   // Local loopback ports
   assert.equal(matchPreset({ name: 'Local', kind: 'openai', base_url: 'http://localhost:11434/v1' }), 'ollama');

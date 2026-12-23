@@ -250,8 +250,8 @@ export function embedPreset(model = laneModel('embedding'), models = scanModels(
 }
 
 // A router left behind by a previous run of this app (killed hard) would keep its model in VRAM: stop it,
-// but only if that PID is still a llama-server.
-function killStale(pidFile: string) {
+// but only if that PID is still a llama-server (or `name`).
+export function killStale(pidFile: string, name = 'llama-server') {
   if (!existsSync(pidFile)) return;
   const pid = Number(readFileSync(pidFile, 'utf8'));
   try {
@@ -260,7 +260,7 @@ function killStale(pidFile: string) {
         process.platform === 'win32'
           ? execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })
           : execFileSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8' });
-      if (/llama-server/i.test(out)) process.kill(pid);
+      if (out.toLowerCase().includes(name)) process.kill(pid);
     }
   } catch {
     // already gone
@@ -274,7 +274,7 @@ const remember = (chunk: Buffer) => {
 };
 export const recentLog = () => logTail.slice(-60);
 
-const freePort = () =>
+export const freePort = () =>
   new Promise<number>((resolve, reject) => {
     const s = createServer();
     s.unref();

@@ -7,6 +7,7 @@ import type {
   EmbedStatus,
   LlamaLoadConfig,
   LlamaStatus,
+  SdStatus,
   McpServer,
   ModelInfo,
   ModelPrice,
@@ -105,6 +106,7 @@ export const usageQuery = (range: string, page = 0, f?: UsageFilter) =>
   });
 
 export const llamaQuery = queryOptions({ queryKey: ['llama'], queryFn: () => api<LlamaStatus>('/llama') });
+export const sdQuery = queryOptions({ queryKey: ['sd'], queryFn: () => api<SdStatus>('/sd') });
 export const llamaConfigQuery = queryOptions({ queryKey: ['llama-config'], queryFn: () => api<Record<string, LlamaLoadConfig>>('/llama/config') });
 
 export const setConversation = (v: ConvView) => queryClient.setQueryData(conversationQuery(v.conversation.id).queryKey, v);

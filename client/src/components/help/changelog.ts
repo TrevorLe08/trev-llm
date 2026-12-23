@@ -17,9 +17,30 @@ export interface ChangelogRelease {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = '1.10.0';
+export const APP_VERSION = '1.10.1';
 
 export const CHANGELOG: ChangelogRelease[] = [
+  {
+    "version": "1.10.1",
+    "date": "2026-12-23",
+    "summary": {
+      "vi": "Tạo ảnh và video ngay trên máy bằng **stable-diffusion.cpp**.",
+      "en": "Make pictures and videos on your own computer with **stable-diffusion.cpp**."
+    },
+    "items": [
+      {
+        "tag": "new",
+        "title": {
+          "vi": "stable-diffusion.cpp",
+          "en": "stable-diffusion.cpp"
+        },
+        "text": {
+          "vi": "bấm **Install** ở **Settings → Providers** (hoặc chọn lúc mở app lần đầu), chọn các file model bạn đã tải, app tự bật tắt server khi cần. Vẽ ảnh, sửa từ ảnh gốc, làm clip, dùng LoRA; chọn model ở **Roles → Image** hoặc **Video**.",
+          "en": "press **Install** under **Settings → Providers** (or tick it on the first start), pick the model files you downloaded, and the app starts and stops the server itself. Draw, edit from the original, make clips, use a LoRA; choose the model under **Roles → Image** or **Video**."
+        }
+      }
+    ]
+  },
   {
     "version": "1.10.0",
     "date": "2026-12-23",

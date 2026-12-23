@@ -2,6 +2,9 @@
 export type Location = 'local' | 'cloud';
 export type ProviderCategory = 'local' | 'cloud' | 'paid';
 
+// The engines this app runs itself: always there, always local, no address or key.
+export const isBuiltIn = (kind: string) => kind === 'llamacpp' || kind === 'sdcpp';
+
 const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i;
 const PAID_HOSTS = new Set([
   'api.openai.com',
@@ -22,7 +25,7 @@ const PAID_HOSTS = new Set([
 // A guess from the kind and address; the user can correct it in Settings. Gateways on localhost such as 9router forward
 // prompts to the internet, so only servers known to run models themselves (llama.cpp, Ollama) count as local.
 export function defaultLocation(kind: string, baseUrl: string): Location {
-  if (kind === 'llamacpp') return 'local';
+  if (isBuiltIn(kind)) return 'local';
   let url: URL;
   try {
     url = new URL(baseUrl);
@@ -34,7 +37,7 @@ export function defaultLocation(kind: string, baseUrl: string): Location {
 }
 
 export function defaultCategory(kind: string, baseUrl: string, location: Location = defaultLocation(kind, baseUrl)): ProviderCategory {
-  if (kind === 'llamacpp' || location === 'local') return 'local';
+  if (isBuiltIn(kind) || location === 'local') return 'local';
   if (kind === 'gemini' || kind === 'anthropic') return 'paid';
   try {
     if (PAID_HOSTS.has(new URL(baseUrl).hostname.toLowerCase())) return 'paid';

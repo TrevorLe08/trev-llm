@@ -17,6 +17,7 @@ export function getProvider(id: string): ProviderRow {
 
 // For llama.cpp the app's own router is started if needed; its address and key are only known at run time.
 export async function openaiClient(p: ProviderRow) {
+  if (p.kind === 'sdcpp') throw new HttpError(400, 'stable-diffusion.cpp only makes pictures and videos: pick it under Roles → Image or Video');
   const { baseURL, apiKey } = p.kind === 'llamacpp' ? await routerKey() : { baseURL: p.base_url, apiKey: p.api_key || 'none' };
   return new OpenAI({ baseURL, apiKey, maxRetries: 0, defaultHeaders: vendorHeaders(vendorOf(p), p.api_key) });
 }
@@ -84,6 +85,7 @@ export function clearModelListCache(providerId?: string): void {
 }
 
 export async function listModels(p: ProviderRow, opts?: { refresh?: boolean }): Promise<ModelInfo[]> {
+  if (p.kind === 'sdcpp') return []; // none to chat with; the Image and Video roles list its own (models/sd.ts)
   if (p.kind === 'llamacpp') {
     const files = new Map(scanModels().map((m) => [m.id, m]));
     const { data } = await routerApi<{ data: RouterModel[] }>('/models');

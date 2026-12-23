@@ -108,6 +108,8 @@ export function ProviderSelect({ value, label, onChange, tab }: { value: string;
   const { data: providers = [] } = useQuery(providersQuery);
   const { data: privacy } = useQuery(privacyQuery);
   const { data: subs = [] } = useQuery({ ...subProvidersQuery, enabled: !!tab });
+  // stable-diffusion.cpp only makes pictures and videos
+  const list = providers.filter((p) => p.kind !== 'sdcpp' || tab === 'image' || tab === 'video');
   const shown = subs.filter((e) => !tab || fitsTab(e.api, tab));
   return (
     <Select value={value} onValueChange={onChange}>
@@ -115,7 +117,7 @@ export function ProviderSelect({ value, label, onChange, tab }: { value: string;
         <SelectValue placeholder="Provider" />
       </SelectTrigger>
       <SelectContent>
-        {providers.map((p) => (
+        {list.map((p) => (
           <SelectItem key={p.id} value={p.id} disabled={privacy?.localOnly && p.location === 'cloud'}>
             <ProviderIcon provider={p} className="size-4" />
             {p.name}

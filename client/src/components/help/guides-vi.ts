@@ -15,7 +15,7 @@ AI có thể sai. Dùng trích dẫn để kiểm lại, nhất là trước khi
 App không tự mang model. Bạn nối nó với một **provider** (nơi model chạy):
 
 - **API key của hãng:** OpenAI, Google Gemini, Anthropic Claude, OpenRouter. Nhanh nhất, trả theo lượng dùng.
-- **Model trên máy:** llama.cpp (app tự bật khi cần) hoặc server có sẵn như Ollama. Chạy offline.
+- **Model trên máy:** llama.cpp để chat, stable-diffusion.cpp để tạo ảnh và video (app tự bật khi cần), hoặc server có sẵn như Ollama. Chạy offline.
 - **Cổng trung gian** như 9Router: một địa chỉ gom nhiều model.
 
 Vào **Settings → Providers**. Trang này là một danh mục chia ba nhóm (các tab **All / Cloud / Local / Paid** để lọc):
@@ -23,7 +23,7 @@ Vào **Settings → Providers**. Trang này là một danh mục chia ba nhóm (
 ![Trang Providers](help:providers)
 
 - **Cloud Providers:** cổng trung gian, tunnel và Colab (9Router…).
-- **Local Providers:** chạy trên máy này (llama.cpp có sẵn, Ollama, LM Studio).
+- **Local Providers:** chạy trên máy này (llama.cpp và stable-diffusion.cpp có sẵn, Ollama, LM Studio).
 - **API Key Providers** (*Paid*): key thương mại (OpenAI, Gemini, Claude, OpenRouter, DeepSeek, Groq, xAI, Mistral, NVIDIA NIM).
 
 Bấm thẻ của một hãng (thẻ ghi *No connections*) thì app tự điền tên, loại API và địa chỉ; bạn chỉ dán API key. Server không có trong danh sách: dùng **Add OpenAI Compatible**, **Add Anthropic Compatible** hoặc **Add Google Compatible** ở trên cùng.
@@ -147,7 +147,7 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 
 ## Tạo ảnh và video
 
-1. Chọn model vẽ ở **Roles → Image** (9Router, Google Gemini, hoặc server ảnh kiểu OpenAI trên máy), bấm **Use** ở dòng của nó. **⋯ → Test** vẽ thử một ảnh, không lưu; với Google bạn chọn luôn độ phân giải ở đó (1K, 2K, 4K, 8K).
+1. Chọn model vẽ ở **Roles → Image** (9Router, Google Gemini, hoặc [stable-diffusion.cpp trên máy](/help/models)), bấm **Use** ở dòng của nó. **⋯ → Test** vẽ thử một ảnh, không lưu; với Google bạn chọn luôn độ phân giải ở đó (1K, 2K, 4K, 8K).
 2. Nhờ trong chat: "vẽ con cáo trong tuyết". AI gọi \`image_create\`; lần đầu app hỏi vì mỗi ảnh có thể tốn tiền.
 3. Sửa ảnh: nói ảnh nào và sửa gì ("đổi nền ảnh fox.png thành màu xanh"). Chỉ model nhận ảnh đầu vào mới sửa đúng ảnh cũ; model chỉ vẽ từ chữ sẽ vẽ ảnh mới.
 
@@ -906,6 +906,21 @@ Chọn provider **llama.cpp** để chạy file \`.gguf\`. App tự bật \`llam
 5. Card NVIDIA thì dùng bản CUDA cho nhanh.
 
 Nhóm tham số **llama.cpp only** (Top K, Min P, Repeat penalty) chỉ llama.cpp dùng.
+
+## stable-diffusion.cpp: ảnh và video trên máy
+
+Vẽ ảnh, sửa ảnh từ chính ảnh gốc và làm clip bằng file model bạn tự tải. Không gì rời khỏi máy, không tốn tiền cho từng ảnh.
+
+1. Settings → Providers → **stable-diffusion.cpp** → **Install**. App tự chọn bản hợp với card (khoảng 1 GB với NVIDIA, 33 MB với card khác) và để trong thư mục dữ liệu của app. Lần đầu mở bản desktop cũng có ô để chọn cài.
+2. Muốn dùng bản tự tải: mở **Use a build of my own** rồi chọn \`sd-server.exe\`. Trên macOS và Linux thì chỉ có cách này.
+3. **Add a model** rồi chọn các file, thường là ba: model, text encoder và VAE. Trang model trên Hugging Face ghi cần file nào. Với model app nhận ra qua tên file (FLUX.2 và FLUX.3 Klein, Qwen-Image, Z-Image, Wan, FastWan, LTX, MiniMax-H3), số bước, CFG và sampler được điền sẵn; bạn nên đối chiếu với trang model.
+4. Chọn nó ở **Roles → Image** hoặc **Video**, rồi bấm **Test**.
+
+- **LoRA:** mỗi model một cái, ví dụ bản turbo; đặt số bước, CFG và **Sigmas** theo trang của nó.
+- **Sửa ảnh** cần model biết sửa; Qwen-Image cần thêm file **Vision part of the encoder (mmproj)** (**Add a file…**).
+- Mỗi lúc chỉ chạy một model, đổi model thì phải nạp lại file. Bộ nhớ được trả lại sau 5 phút không có việc, hoặc khi bấm **Stop**.
+- Ảnh cỡ khoảng 1 megapixel. Làm clip với card 8 GB thì nên bắt đầu ở 480p và vài giây.
+- **Bị lỗi?** Mở **sd-server log** ngay trên trang đó. Thường là do thiếu bộ nhớ, hoặc chọn sai text encoder hay VAE.
 
 ## Mẹo
 

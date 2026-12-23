@@ -36,6 +36,7 @@ giao việc học nhiều bước cho agent, bằng model chạy trên máy ho�
 - [Cách dùng](#cách-dùng)
   - [Nối với model](#nối-với-model)
   - [Model chạy trên máy bằng llama.cpp](#model-chạy-trên-máy-bằng-llamacpp)
+  - [Ảnh và video bằng stable-diffusion.cpp](#ảnh-và-video-bằng-stable-diffusioncpp)
   - [Notebooks](#notebooks)
   - [Agent](#agent)
   - [Trevs (project)](#trevs-project)
@@ -89,14 +90,18 @@ Trev LLM ban đầu ra đời từ một nhu cầu học tập cá nhân khá đ
 | 🗂️ **Trevs** | Project có hướng dẫn và file nguồn riêng, nơi AI tạo file Word, Excel, PowerPoint, PDF, slide HTML và web app nhỏ; file có phiên bản, mở cạnh chat và sửa được ngay tại chỗ (văn bản, ô, slide `.deck.html` trực quan với 8 tay nắm đổi cỡ & đường gióng căn hàng) hoặc nhờ AI |
 | 🧩 **Giao diện thông minh** | Biểu đồ, máy tính, checklist, mốc thời gian, so sánh, form, bộ flashcard và quiz theo cấp độ, vẽ ngay trong chat |
 | 🖼️ **Tạo ảnh và clip** | AI vẽ, sửa ảnh và làm clip ngắn trong chat, Trev và Agent; trang **Generation** giữ chúng trên các bảng có phiên bản, nhân vật, thư mục và một agent viết prompt giúp |
-| 🔌 **Mọi loại model** | Provider OpenAI-compatible, Anthropic-compatible (Messages API, có prompt caching) và Google SDK (Gemini); llama.cpp do app tự bật; Auto chọn model cho từng tin nhắn |
+| 🔌 **Mọi loại model** | Provider OpenAI-compatible, Anthropic-compatible (Messages API, có prompt caching) và Google SDK (Gemini); llama.cpp và stable-diffusion.cpp do app tự bật; Auto chọn model cho từng tin nhắn |
 | 📝 **Ghi chú** | Trình soạn ghi chú trong notebook: menu `/`, phím tắt Markdown, thanh công cụ khi bôi đen, trích dẫn dạng nhãn bấm mở đoạn nguồn, chế độ xem Markdown gốc và tự lưu |
 | 🔒 **Riêng tư** | Mỗi provider gắn nhãn Local, Cloud hay Paid, chế độ **Local only** chặn cloud, chat bằng model local tự động giữ các tác vụ phụ (`Title`, `Decision`, viết commit, rerank) ở local, kèm khoá app tuỳ chọn và dòng dưới ô chat báo nơi gửi tin nhắn |
 | 💸 **Chi phí và giới hạn** | Mọi lần gọi model kèm token, tỉ lệ prompt-cache hit, tiền tiết kiệm ước tính và chi phí, biểu đồ theo thời gian, tách theo model, provider, việc hay chế độ chat; chỉ báo độ ấm cache trực tiếp trên lượt chạy và subagent; giá gõ thẳng trong bảng model của provider; API key trả phí có hạn mức token mỗi ngày, giới hạn cho agent, hỏi trước prompt lớn và chặn vòng lặp |
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; kèm bé mèo chuối động tuỳ chọn ngồi trên thanh chat; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình và modal **Changelog** (`v1.2.3`+) bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới ở 1.10.0
+## Có gì mới ở 1.10.1
+
+- **Tạo ảnh và video ngay trên máy** bằng stable-diffusion.cpp: chọn file model bạn đã tải, app tự chạy server. Xem [bên dưới](#ảnh-và-video-bằng-stable-diffusioncpp).
+
+Từ 1.10.0:
 
 - **Generation:** trang tạo ảnh và clip, có phiên bản, nhân vật gọi lại bằng `@tên`, thư mục và ghi chú Markdown. **Agent** ngay cạnh bảng ảnh suy nghĩ kỹ ý của bạn, viết prompt tiếng Anh rồi vẽ, sửa và dựng clip. Xem [Ảnh và giọng đọc](#ảnh-và-giọng-đọc).
 - **Lệnh chạy lâu không giữ chân agent:** sau 1 phút có nút **Run in background**, quá 2 phút thì lệnh tự sang nền. Agent làm tiếp, chat hiện số task đang chạy, và nó tự quay lại báo kết quả.
@@ -197,6 +202,12 @@ Bấm một provider ở đó để mở tab **Models**: các model chat của n
 3. App tự bật `llama-server` ở chế độ router khi cần (chỉ nghe 127.0.0.1, có API key ngẫu nhiên) và tắt cùng app. Model được nạp khi chat hoặc bấm **Load**, có hiện % tiến độ.
 4. **Load settings** của từng model (context, GPU offload, batch, Flash Attention, KV cache, mmap/mlock, giới hạn suy nghĩ) được ghi vào `server/data/llama/models.ini`.
 5. **Card NVIDIA:** bản CUDA đọc prompt nhanh hơn rõ rệt so với Vulkan hay CPU. Tải `llama-<bản>-bin-win-cuda-13.4-x64.zip` và `cudart-llama-bin-win-cuda-13.4-x64.zip` từ [release llama.cpp](https://github.com/ggml-org/llama.cpp/releases), giải nén chung một thư mục, chọn `llama-server.exe` trong đó bằng nút **Browse…**, rồi chọn GPU `CUDA0`. Chỉ cần driver NVIDIA mới, không cần CUDA Toolkit.
+
+### Ảnh và video bằng stable-diffusion.cpp
+
+1. **Settings → Providers → stable-diffusion.cpp → Install** tải bản Windows hợp với card từ GitHub release của họ (khoảng 1 GB với NVIDIA, 33 MB với card khác), kiểm tra rồi để trong thư mục dữ liệu. Bạn cũng có thể dùng bản tự tải; trên macOS và Linux thì chỉ có cách này.
+2. **Add a model** từ các file của nó (thường là model, text encoder và VAE).
+3. Chọn model ở **Roles → Image** hoặc **Video**. App tự bật `sd-server` khi cần (chỉ nghe 127.0.0.1, có API key ngẫu nhiên), mỗi lúc một model, và tắt cùng app.
 
 ### Notebooks
 
@@ -358,6 +369,7 @@ Logo các model lấy từ [LobeHub Icons](https://github.com/lobehub/lobe-icons
 
 - **Claude Opus 5.5+**, **Claude Fable 5.2** và **Gemini 4 Neon**, vì đã hỗ trợ lập trình xuyên suốt quá trình phát triển dự án
 - [llama.cpp](https://github.com/ggml-org/llama.cpp), chạy model `.gguf` trên GPU ở nhà
+- [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), tạo ảnh và video trên GPU đó
 - [9Router](https://github.com/decolua/9router), một cổng chung cho nhiều model cloud
 - [Gemini Notebook](https://notebook.google/) (trước đây là NotebookLM), nguồn cảm hứng cho Notebooks và Studio
 - [Tauri](https://v2.tauri.app), cho bộ cài desktop Windows và webview gốc

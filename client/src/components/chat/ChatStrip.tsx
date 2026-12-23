@@ -59,7 +59,7 @@ export default function ChatStrip({ lockedProviderId, projectId, children }: { l
           {checked && online && <span className="size-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden />}
         </SelectTrigger>
         <SelectContent>
-          {providers.map((p) => {
+          {providers.filter((p) => p.kind !== 'sdcpp').map((p) => {
             const wrongClass = lockedLocal !== null && isLocal(p) !== lockedLocal;
             return (
               <SelectItem

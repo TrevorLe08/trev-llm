@@ -15,7 +15,7 @@ AI can be wrong. Use the citations to check, especially before an exam.
 The app brings no model of its own. You connect it to a **provider** (where models run):
 
 - **A company's API key:** OpenAI, Google Gemini, Anthropic Claude, OpenRouter. Quickest; pay for what you use.
-- **Models on your computer:** llama.cpp (the app starts it when needed) or a running server like Ollama. Works offline.
+- **Models on your computer:** llama.cpp for chat and stable-diffusion.cpp for pictures and videos (the app starts them when needed), or a running server like Ollama. Works offline.
 - **A gateway** like 9Router: one address for many models.
 
 Go to **Settings → Providers**. The page is a catalog in three groups (the **All / Cloud / Local / Paid** tabs filter them):
@@ -23,7 +23,7 @@ Go to **Settings → Providers**. The page is a catalog in three groups (the **A
 ![The Providers page](help:providers)
 
 - **Cloud Providers:** gateways, tunnels and Colab (9Router…).
-- **Local Providers:** runs on this computer (llama.cpp built in, Ollama, LM Studio).
+- **Local Providers:** runs on this computer (llama.cpp and stable-diffusion.cpp built in, Ollama, LM Studio).
 - **API Key Providers** (*Paid*): commercial keys (OpenAI, Gemini, Claude, OpenRouter, DeepSeek, Groq, xAI, Mistral, NVIDIA NIM).
 
 Click a company's card (one marked *No connections*) and the app fills in the name, API type and address; you only paste the key. A server not in the list: **Add OpenAI Compatible**, **Add Anthropic Compatible** or **Add Google Compatible** at the top.
@@ -147,7 +147,7 @@ The top-right button shows or hides it: **Context** (tokens used), **Skills used
 
 ## Making pictures and videos
 
-1. Pick a drawing model under **Roles → Image** (9Router, Google Gemini, or an OpenAI-style picture server on your computer) and click **Use** on its row. **⋯ → Test** draws a test picture that is not kept; with Google you also pick its size there (1K, 2K, 4K, 8K).
+1. Pick a drawing model under **Roles → Image** (9Router, Google Gemini, or [stable-diffusion.cpp on your computer](/help/models)) and click **Use** on its row. **⋯ → Test** draws a test picture that is not kept; with Google you also pick its size there (1K, 2K, 4K, 8K).
 2. Ask in the chat: "draw a fox in the snow". The AI calls \`image_create\`; the first time the app asks, as each picture may cost money.
 3. To edit, say which picture and what to change ("make the background of fox.png blue"). Only models that take a picture as input edit the same picture; text-only models draw a new one.
 
@@ -906,6 +906,21 @@ Pick the **llama.cpp** provider to run \`.gguf\` files. The app starts \`llama-s
 5. With an NVIDIA card, use the CUDA build for speed.
 
 The **llama.cpp only** parameters (Top K, Min P, Repeat penalty) are used by llama.cpp alone.
+
+## stable-diffusion.cpp: pictures and videos on your computer
+
+Draws, edits pictures from the original and makes clips with model files you download. Nothing leaves the computer and no picture costs money.
+
+1. Settings → Providers → **stable-diffusion.cpp** → **Install**. The app picks the build for your card (about 1 GB with NVIDIA, 33 MB with others) and keeps it in its data folder. The desktop app's first start offers it too.
+2. A build of your own instead: open **Use a build of my own** and pick its \`sd-server.exe\`. On macOS and Linux this is the only way.
+3. **Add a model** and pick its files, usually three: the model, its text encoder and its VAE. The model's page on Hugging Face says which ones. Steps, CFG and sampler are filled in from the file name for models the app knows (FLUX.2 and FLUX.3 Klein, Qwen-Image, Z-Image, Wan, FastWan, LTX, MiniMax-H3); check them against the model's page.
+4. Choose it under **Roles → Image** or **Video**, then **Test**.
+
+- **LoRA:** one per model, e.g. a turbo one; set its steps, CFG and **Sigmas** as its page says.
+- **Editing pictures** needs a model that can edit; Qwen-Image also needs the **Vision part of the encoder (mmproj)** file (**Add a file…**).
+- One model runs at a time, and changing between them loads files again. Memory is freed after 5 minutes without work, or with **Stop**.
+- Pictures are about 1 megapixel. For clips on an 8 GB card, start with 480p and a few seconds.
+- **It fails?** Open **sd-server log** on the same page. The usual reasons are too little memory or a wrong text encoder or VAE.
 
 ## Tips
 

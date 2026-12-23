@@ -1,3 +1,4 @@
+import { isBuiltIn } from './location.ts';
 import { LOBE, type LobeGroup } from './lobe-icon-list.ts';
 
 // The logos the app ships: LobeHub Icons (lib/lobe-icon-list.ts, drawn by components/models/ModelIcon.tsx), in groups
@@ -95,7 +96,7 @@ const HOSTS: [RegExp, LogoKey][] = [
 // A provider's icon: the picked one, else from its name and address (a host above, or the company: "Google Gemini",
 // api.openai.com); null = the robot.
 export function providerIconFor(p: { name: string; base_url: string; kind: string }, picked?: string | null): Icon | null {
-  if (p.kind === 'llamacpp') return pickedIcon(picked);
+  if (isBuiltIn(p.kind)) return pickedIcon(picked);
   const text = `${p.name} ${p.base_url}`.toLowerCase();
   const host = HOSTS.find(([re]) => re.test(text));
   return pickedIcon(picked) ?? (host ? { logo: host[1] } : null) ?? guess(text);

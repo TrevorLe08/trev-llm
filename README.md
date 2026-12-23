@@ -37,6 +37,7 @@ and hand multi-step study work to an agent, with local models or the cloud model
 - [Usage](#usage)
   - [Connecting models](#connecting-models)
   - [Local models with llama.cpp](#local-models-with-llamacpp)
+  - [Pictures and videos with stable-diffusion.cpp](#pictures-and-videos-with-stable-diffusioncpp)
   - [Notebooks](#notebooks)
   - [Agent](#agent)
   - [Trevs (projects)](#trevs-projects)
@@ -90,14 +91,18 @@ Trev LLM started from a simple personal need: having a local-first **Chat & Note
 | 🗂️ **Trevs** | Projects with their own instructions and source files, where the AI creates Word, Excel, PowerPoint, PDF, HTML slides and small web apps that keep versions, open beside the chat and are edited in place (rich text, cells, visual `.deck.html` slides with 8 resize handles & snap guides) or with the AI |
 | 🧩 **Interactive answers** | Charts, calculators, checklists, timelines, comparisons, forms and level-based flashcard and quiz sets drawn right in the chat |
 | 🖼️ **Pictures and clips** | The AI draws and edits pictures and makes short clips in chats, Trevs and agent runs; the **Generation** page keeps them on boards with versions, characters, folders and an agent that writes the prompts |
-| 🔌 **Any model** | OpenAI-compatible, Anthropic-compatible (Messages API with prompt caching) and Google SDK (Gemini) providers; llama.cpp run by the app; Auto picks a model per message |
+| 🔌 **Any model** | OpenAI-compatible, Anthropic-compatible (Messages API with prompt caching) and Google SDK (Gemini) providers; llama.cpp and stable-diffusion.cpp run by the app; Auto picks a model per message |
 | 📝 **Notes** | A rich note editor in notebooks: slash menu, Markdown shortcuts, a selection toolbar, citation pills that open the passage, a Markdown source view and autosave |
 | 🔒 **Privacy** | Every provider is labelled Local, Cloud or Paid, **Local only mode** refuses the cloud, local chats keep helper calls (`Title`, `Decision`, commit drafting, rerank) off cloud models, plus an optional app lock and a line under the chat box that says where each message goes |
 | 💸 **Usage and guardrails** | Every model call with its tokens, prompt-cache hit rate, estimated savings and cost, charted over time and split by model, provider, use or chat mode; a live cache warmth indicator on runs and subagents; prices you type right in a provider's model table; paid API keys get a daily token limit, agent limits, a large-prompt check and a loop guard |
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; an optional animated banana cat mascot pet on the chat bar; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides and an in-app **Changelog** modal (`v1.2.3`+) in Vietnamese and English |
 
-## What's new in 1.10.0
+## What's new in 1.10.1
+
+- **Pictures and videos on your own computer** with stable-diffusion.cpp: pick the model files you downloaded and the app runs the server. See [below](#pictures-and-videos-with-stable-diffusioncpp).
+
+From 1.10.0:
 
 - **Generation:** a page for pictures and clips with versions, characters you call with `@name`, folders and Markdown notes. An **Agent** beside the board thinks your idea through, writes the English prompt, then draws, edits and films. See [Pictures and voices](#pictures-and-voices).
 - **Long commands do not hold the agent up:** **Run in background** appears after 1 minute, and a command moves there by itself after 2. The agent goes on, the chat shows how many tasks run, and it comes back with the result.
@@ -198,6 +203,12 @@ Click a provider there for its **Models** tab: its chat models with star, contex
 3. The app starts `llama-server` in router mode when needed (listening on 127.0.0.1 only, with a random API key) and stops it with the app. A model loads when you chat or press **Load**, with a progress percentage.
 4. Each model's **Load settings** (context, GPU offload, batch, Flash Attention, KV cache, mmap/mlock, thinking budget) are saved in `server/data/llama/models.ini`.
 5. **NVIDIA GPU:** the CUDA build reads prompts noticeably faster than Vulkan or CPU. Download `llama-<version>-bin-win-cuda-13.4-x64.zip` and `cudart-llama-bin-win-cuda-13.4-x64.zip` from the [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases), unzip both into one folder, then pick its `llama-server.exe` with **Browse…** and choose GPU `CUDA0`. Only a recent NVIDIA driver is needed, not the CUDA Toolkit.
+
+### Pictures and videos with stable-diffusion.cpp
+
+1. **Settings → Providers → stable-diffusion.cpp → Install** downloads the Windows build for your card from its GitHub releases (about 1 GB with NVIDIA, 33 MB with others), checks it and keeps it in the data folder. You can also use a build of your own; on macOS and Linux that is the only way.
+2. **Add a model** from its files (usually the model, its text encoder and its VAE).
+3. Choose it under **Roles → Image** or **Video**. The app starts `sd-server` when needed (127.0.0.1 only, with a random API key), one model at a time, and stops it with the app.
 
 ### Notebooks
 
@@ -360,6 +371,7 @@ Model logos come from [LobeHub Icons](https://github.com/lobehub/lobe-icons) (MI
 
 - **Claude Opus 5.5+**, **Claude Fable 5.2**, and **Gemini 4 Neon**, for AI development assistance throughout the project
 - [llama.cpp](https://github.com/ggml-org/llama.cpp), for running local `.gguf` models on a home GPU
+- [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), for making pictures and videos on it
 - [9Router](https://github.com/decolua/9router), one gateway for multiple cloud models
 - [Gemini Notebook](https://notebook.google/) (formerly NotebookLM), the inspiration behind Notebooks and Studio
 - [Tauri](https://v2.tauri.app), for the Windows desktop installer and native webview
