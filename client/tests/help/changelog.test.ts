@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import { APP_VERSION, CHANGELOG } from '@/components/help/changelog.ts';
 
@@ -31,6 +32,7 @@ test('changelog entries are valid, bilingual, complete, and cover 1.10.0-dev dow
       assert.ok(item.text.en.trim().length > 0 || (item.title?.en.trim().length ?? 0) > 0);
       assert.equal(rawHtmlRe.test(item.text.vi), false);
       assert.equal(rawHtmlRe.test(item.text.en), false);
+      if (item.shot) for (const theme of ['light', 'dark']) assert.ok(existsSync(new URL(`../../public/help-img/${item.shot}-${theme}.png`, import.meta.url)), item.shot);
       if (item.details) {
         assert.equal(item.details.vi.length, item.details.en.length);
         for (const d of [...item.details.vi, ...item.details.en]) {

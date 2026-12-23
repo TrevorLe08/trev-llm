@@ -51,7 +51,7 @@ In the chat box: the **provider** is in the strip above it (with **reload** besi
 - **Auto** picks a model for each message: starred ⭐ models first; strong models first for hard work, cheaper ones for everyday work.
 - The green **Online** dot: the computer is connected. Offline, cloud providers are locked.
 - The model's menu has a search box: type part of a name ("flash").
-- A model's test and its own settings (system prompt, parameters) are on the **Models** page.
+- A model's test and its own settings (system prompt, parameters) are in its provider's **Models** tab (**Settings → Providers**).
 - The button at the right of the strip shows or hides the **right panel**.
 
 > A chat always uses one provider. A lock in the provider box means this chat is tied to it; start a new chat to switch.
@@ -67,7 +67,7 @@ Type in the box at the bottom, **Enter** to send, **Shift + Enter** for a new li
 ![The sidebar](help:sidebar)
 
 - Top row: the logo, the **Chat / Code (Agent)** mode switch (**Alt + 1** / **Alt + 2**; shows an animation when the other mode is at work, and a yellow dot on **Code** when a run is waiting for you), and the **collapse** button (shrinks to a strip of icons; in Agent mode it hides completely and reopens from the strip over the chat box or **Ctrl + B**).
-- **New chat** opens a new chat (or **New task** in Code). **Search** (or **Ctrl + K**) finds chats, agent runs, Trevs, notebooks, Help guides and pages.
+- **New chat** opens a new chat (or **New task** in Code). **Search** (or **Ctrl + K**) finds chats, agent runs, Trevs, notebooks, generations, Help guides and pages. **Generation** opens your boards of pictures and clips.
 - **Trevs**, **Notebooks** and **Chats**: Trevs and Notebooks each show their 5 newest chats; click the arrow or icon to fold or unfold, and the button beside the heading makes a new one. Folded sections (and collapsed icons) show an animation while the AI is replying inside them. Each ordinary chat's **…** menu has **Rename**, **Move to Trev**, **Delete**.
 - At the bottom: **Help** (the Help home page also has a **Changelog** button beside the \`Tiếng Việt | English\` toggle to inspect release history from \`v1.2.3\` with New / Improved / Fixed filters), **Manage** (Models, Usage, Tools, Settings, Theme) and your profile. **Tools** holds **Skills** and **MCP** as two tabs.
 - **Narrow windows** (1024 px or less): the sidebar slides over the page. Click outside, press **Esc** or open a chat to close it. The right panel does the same.
@@ -165,6 +165,8 @@ Pictures appear under the answer (ordinary chats), in the Trev's **Files** (Trev
 
 **Generation** in the sidebar makes pictures and clips straight from a description, or through an **Agent** you chat with. It uses the same **Image** and **Video** models, so a local picture server works too (one picture at a time). Everything is kept in **generations**; **New generation** starts one: give it a name. **Search** (Ctrl+K) finds them too.
 
+![A generation: pictures and a clip on the board, with the agent that made them](help:generation)
+
 - One button beside **Make** says how it will be made: model, shape, how many. Click it to change them: picture or video, shape, the model, size or resolution, how long it thinks first, a clip's length in seconds and up to 4 at once, with the rough cost at the bottom. Only what the picked model takes is shown, so Google's Nano Banana models list more shapes and sizes than others. How long it thinks is one setting, also used by the agent and in chats (click the picture model's name to change it there); it adds a little to the cost shown.
 - While something is made, light drifts over its card with the time so far, or *Waiting its turn*; then the picture spreads out from the middle. Chats show the same.
 - Point at a card for its buttons: reuse the prompt, download, delete, **Make video**. Click it to open it large: type what to change and the result is a new version (V2, V3…) at the side. **Use as reference** (up to 4) is at the top.
@@ -176,6 +178,8 @@ Pictures appear under the answer (ordinary chats), in the Trev's **Files** (Trev
 - A picture that fails says why in red, in its own frame, in chats too. Models that only draw from words (Lucid Origin, Flux 1 Schnell, Imagen…) cannot edit a picture: the box says so and **Make** stays off.
 - **Characters:** **+ → New character** draws someone from four sides. Write \`@name\` in a later prompt and that sheet is sent along, so they look the same. **Keep as a character** does it for any picture. The model must accept pictures as input.
 - **Esc** closes an open picture. Making goes on when you leave the page. Deleting one that is being made stops it; the provider may still bill it.
+
+![A picture open: its versions at the side, and the box to change it](help:generation-item)
 
 ## Tips
 
@@ -517,7 +521,7 @@ The page is laid out like a new chat: a greeting in the middle, the message box 
 
 1. **Where it works** (the first card): your 2 latest projects (the chosen one is always there) and **Conversation (No project)**, which works in the app. Click one to choose it; the pencil beside a project edits its name and folders. All your projects are also in the picker on the strip above the message box. **New project** names a project and adds **one or more local folders** on this computer. The agent only reads and changes files **inside** those folders (never \`.git\`, never the app's data folder).
 2. **The card's last row:** **Notebooks** (switch): on a folder run, keep this **off** when coding to omit notebook tools, save tokens and keep prompt caching warm; turn it **on** when the agent should read or change notebooks (notes, ticks, Studio, new notebooks). Runs with **Conversation (No project)** still have notebook access whenever you have notebooks. The **Trev** picker lets it also read a Trev's files and Instructions. **Settings** opens **Run settings** (below); a dot on it means something differs from the defaults.
-3. **Study** (the second card): three study jobs, see below.
+3. **The second card:** jobs to start from. With a project picked they are **Code** jobs (explain it, teach it, add a feature tests first, find a bug, review changes); without one, three **Study** jobs, see below.
 4. Type the job in the box and press **Enter**. Each job becomes a run in the sidebar, under its project; open a run to follow, answer or undo it.
 
 The page remembers the last project and choices.
@@ -583,7 +587,10 @@ The panel's top row keeps **Plan**, **Files**, **Terminal** and **Browser**; the
 
 ## Background commands, web and documents
 
-- **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. Any command still running after 2 minutes moves to the background too, instead of being stopped (unless the agent gave it a time limit). Up to 5 per folder; job IDs (\`bg1\`, \`bg2\`, …) keep counting monotonically across app restarts. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
+- **Background commands:** programs that keep running (\`npm run dev\`, file watchers) start in the background while the agent goes on: it reads new output, screenshots the running page to check it, and stops it when done. A command that runs for a minute shows **Run in background** under it, and one still running after 2 minutes moves there by itself (a time limit the agent gave it still ends it). The agent goes on, the reply shows how many tasks are running, and when the command ends the agent comes back by itself to tell you how it went. Up to 5 per folder; job IDs (\`bg1\`, \`bg2\`, …) keep counting monotonically across app restarts. They stop when the agent stops them, when you click **Stop** in the run that started them, or when the app closes. The final answer lists any still running.
+
+  ![A command running for over a minute, with Run in background under it](help:agent-background)
+
 - **Shared live browser (and \`browser\` subagent):** it opens only when you use **/browser**; UI, web, and game checks then delegate by default to a dedicated \`browser\` subagent (\`mode: "browser"\`, optionally pinned under **Roles → Agent → Browser**, else falling back directly to the run's active **execution model**) running in an isolated context while sharing the live browser panel with you — streaming every step, note, and screenshot thumbnail both into the **Browser** panel and inline in the chat reply. The agent opens a page on this computer (a dev server on \`localhost\`, or an \`.html\` / \`.svg\` file of the folder) or a page of the web in a browser shared with you, reads it in order (headings, lists, tables) with a number on every button, link and field where it stands (\`browser_find\` finds a word and the numbers beside it), then clicks and types by number, presses keys (shortcuts, Escape, or a game's W held down), drags the mouse (turn a 3D view, move a slider), clicks a point of a canvas, scrolls, and sets the window size to try what it built; several of these steps (a form filled and sent) go in one call, so a run takes fewer rounds. A model that can see images may also look at the page as a picture (a canvas, a 3D scene); text-only models can use it too. Opening and reading pages of this computer don't ask; each click and each typing asks first, except under **Never ask**. **Each site of the web is asked for first**, also under **Ask only for commands** (only **Never ask** lets it through), with the same **Always allow** as \`web_fetch\` for that site; a link to another site is stopped and the page stays where it was, while an address you type in the browser view goes through. A tab or window a page opens (a sign-in popup) becomes a tab the agent goes on in; one on a site not asked for is closed before it loads. **Local only** mode keeps the browser on this computer. The app's own page cannot be opened. The browser is the app's own Chromium (about 200 MB, downloaded once when you agree, or from **Settings → Storage**). Click **Browser** over the chat box (or the globe button on an \`.html\` / \`.svg\` file in **Files**) to open the browser view beside the chat — it never pops open by itself, and when the agent uses it unseen the **Browser** button shows a pulsing red dot. The view has **tabs** (**+** for a new tab; closing the last tab shuts the browser), **Back / Forward / Reload**, and an **address bar** (\`localhost:5173\` works without \`http://\`, or a folder file like \`index.html\`). Between runs you can click, type, paste, scroll and navigate right in the live page, and the agent's next step is told what you did meanwhile; while a run is going your hands are off it and you watch **Live**, the gliding pointer, click ring, current step or **Thinking** banner, and **Stop**. In the **desktop app** each tab is a real native webview; in the web app and \`pnpm dev\` it streams live frames fitted to the panel. Drag its edge to resize; the hide button keeps the browser open in the background. Collapsing the left sidebar in Agent mode hides it completely (reopen from the top-left corner or with Ctrl + B).
 - **Long runs and finishing:** when a run gets long, old tool results are removed from what the model reads; the agent runs the tool again (reads the file again) when it needs one. Before it may finish, the agent is sent back once if steps of its plan are not ticked, if code it changed was never run, or (after 3 failed calls) to write what it learned into the folder's rules file under "Lessons". A JSON or YAML file that no longer parses is said at once with the write.
 - **Web:** \`web_search\` searches with the engines of **Manage → Tools → Web search**, in their order (DuckDuckGo when you have added none), \`web_fetch\` reads a page (HTML, text, JSON, PDF). Except under **Never ask**, each search and each page asks first; **Always allow** remembers searching, or that one **domain**. A redirect to another domain must be asked again. \`localhost\` pages don't ask. **Local only mode** or a local-only Trev means no web.
@@ -698,7 +705,7 @@ There is no switch: just ask. The passages sent with a question and the \`source
 
 ![Embedding .gguf files in the model list](help:embedding-local)
 
-- Put embedding .gguf files in **the same folder** as chat models. The app recognises them, so the Embedding tab lists only them; on Chat models they carry an \`embedding\` label.
+- Put embedding .gguf files in **the same folder** as chat models. The app recognises them, so the Embedding tab lists only them; in llama.cpp's **Models** tab they carry an \`embedding\` label.
 - The embedding model runs in **its own llama-server**, without pushing the chat model out of memory.
 - To keep the GPU for chat: the embedding model's **Load settings** → **GPU offload** → **Layer count…** = **0** → **Save**. Or keep the GPU, run **Embed all sources now** when idle, then set 0.
 

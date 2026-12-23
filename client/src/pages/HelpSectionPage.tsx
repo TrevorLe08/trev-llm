@@ -68,7 +68,7 @@ export default function HelpSectionPage() {
             </div>
           </div>
 
-          <div lang={lang} data-selectable onClick={onClick} className="[&_img]:max-h-[28rem] [&_img]:max-w-full [&_img]:border [&_img]:shadow-sm [&_img]:rounded-lg">
+          <div lang={lang} data-selectable onClick={onClick} className="[&_button:has(>img)]:max-w-full [&_button:has(>img)]:items-start [&_img]:max-h-[28rem] [&_img]:max-w-full [&_img]:border [&_img]:shadow-sm [&_img]:rounded-lg">
             {/* {{studio:<kind>}} splits the guide: a sample Studio item drawn by the real view sits there */}
             {/* the shortcuts guide: its tables drawn as keys (its text form is for the agent's app_help) */}
             {s.id === 'shortcuts' ? (

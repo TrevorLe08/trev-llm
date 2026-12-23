@@ -7,6 +7,7 @@ export interface ChangelogItem {
   title?: Record<HelpLang, string>;
   text: Record<HelpLang, string>;
   details?: Record<HelpLang, string[]>;
+  shot?: string; // a Help screenshot (public/help-img/<shot>-light.png and -dark.png)
 }
 
 export interface ChangelogRelease {
@@ -21,10 +22,10 @@ export const APP_VERSION = '1.10.0-dev';
 export const CHANGELOG: ChangelogRelease[] = [
   {
     "version": "1.10.0-dev",
-    "date": "2026-12-22",
+    "date": "2026-12-23",
     "summary": {
-      "vi": "Bản thử: `/first-test` viết test trước khi viết code, trình duyệt của agent chỉ mở bằng `/browser`, notebook đọc được trang dựng bằng JavaScript và số liệu trong bảng, hình của PDF.",
-      "en": "Development build: `/first-test` writes the tests before the code, the agent's browser opens only with `/browser`, and notebooks read pages built by JavaScript and figures in PDF tables and pictures."
+      "vi": "Bản thử: trang **Generation** tạo ảnh và clip cùng một agent, lệnh chạy lâu tự sang nền, `/first-test` viết test trước khi viết code, trình duyệt của agent chỉ mở bằng `/browser`, notebook đọc được trang dựng bằng JavaScript và số liệu trong bảng, hình của PDF.",
+      "en": "Development build: the **Generation** page makes pictures and clips with an agent, long commands move to the background, `/first-test` writes the tests before the code, the agent's browser opens only with `/browser`, and notebooks read pages built by JavaScript and figures in PDF tables and pictures."
     },
     "items": [
       {
@@ -36,7 +37,8 @@ export const CHANGELOG: ChangelogRelease[] = [
         "text": {
           "vi": "tạo ảnh và clip thẳng từ mô tả; sửa ảnh thành phiên bản mới, làm video từ ảnh, giữ nhân vật để gọi lại bằng `@tên`, xếp vào thư mục. Bật **Agent** để nói bằng lời của bạn: AI suy nghĩ, viết prompt tiếng Anh rồi vẽ, sửa và dựng clip ngay cạnh bảng ảnh; nó tra web được và giữ ghi chú Markdown cho cả project.",
           "en": "make pictures and clips straight from a description; edit a picture into a new version, turn it into a video, keep characters to call back with `@name`, sort things into folders. Turn on **Agent** to say it in your own words: an AI thinks it through, writes the English prompt, then draws, edits and films right beside the board; it can look things up on the web and keeps Markdown notes for the project."
-        }
+        },
+        "shot": "generation"
       },
       {
         "tag": "new",
@@ -47,6 +49,40 @@ export const CHANGELOG: ChangelogRelease[] = [
         "text": {
           "vi": "các tool lớn của app chỉ gửi tên và một dòng, AI đọc tham số khi cần dùng nên tốn ít token hơn. Tắt ở **Settings → Tool permissions** nếu model nhỏ chạy trên máy bị rối.",
           "en": "the app's large tools are sent as a name and one line, and the AI reads their arguments when it needs one, which takes fewer tokens. Turn it off in **Settings → Tool permissions** if a small local model gets confused."
+        }
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Lệnh chạy lâu",
+          "en": "Long commands"
+        },
+        "text": {
+          "vi": "lệnh của agent chạy quá 1 phút có nút **Run in background**, quá 2 phút thì tự sang nền. Agent làm tiếp và tự báo lại khi lệnh xong.",
+          "en": "an agent's command gets a **Run in background** button after 1 minute, and moves there by itself after 2. The agent goes on and tells you when it ends."
+        },
+        "shot": "agent-background"
+      },
+      {
+        "tag": "improved",
+        "title": {
+          "vi": "Từ chối kèm lý do",
+          "en": "Deny with a reason"
+        },
+        "text": {
+          "vi": "khi AI xin phép tạo ảnh hay chạy tool, bạn từ chối và nói luôn vì sao, nó sửa theo ý đó.",
+          "en": "when the AI asks to make a picture or run a tool, you can deny it and say why, and it changes course."
+        }
+      },
+      {
+        "tag": "fixed",
+        "title": {
+          "vi": "App desktop mở nhanh hơn",
+          "en": "The desktop app opens faster"
+        },
+        "text": {
+          "vi": "lần mở đầu tiên sau khi cài hoặc cập nhật không còn chờ hơn một phút.",
+          "en": "the first start after an install or update no longer takes over a minute."
         }
       },
       {

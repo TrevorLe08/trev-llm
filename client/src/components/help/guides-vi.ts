@@ -51,7 +51,7 @@ Trong khung chat: **provider** ở dải phía trên (có nút **reload** bên c
 - **Auto** tự chọn model cho từng tin nhắn: model gắn sao ⭐ trước; việc khó thì model mạnh trước, việc thường thì model rẻ trước.
 - Chấm xanh **Online**: máy đang có internet. Mất mạng thì provider cloud bị khóa.
 - Menu model có ô tìm kiếm: gõ một phần tên ("flash").
-- Thử model và cài đặt riêng của model (system prompt, tham số) nằm ở trang **Models**.
+- Thử model và cài đặt riêng của model (system prompt, tham số) nằm ở tab **Models** của provider (**Settings → Providers**).
 - Nút ở góc phải của dải: bật tắt **panel bên phải**.
 
 > Một chat luôn dùng một provider. Ô provider có ổ khóa nghĩa là chat đã gắn với provider đó; muốn đổi thì mở chat mới.
@@ -67,7 +67,7 @@ Gõ ở ô dưới cùng, **Enter** để gửi, **Shift + Enter** để xuống
 ![Thanh bên](help:sidebar)
 
 - Dòng trên cùng: logo, công tắc chuyển **Chat / Code (Agent)** (**Alt + 1** / **Alt + 2**; hiện chuyển động khi chế độ kia đang chạy và chấm vàng trên **Code** khi một lượt đang chờ bạn), cùng nút **thu gọn** thanh bên (thu thành dải icon; ở chế độ Agent thì ẩn hẳn, mở lại từ dải trên khung chat hoặc **Ctrl + B**).
-- **New chat** mở chat mới (hoặc **New task** ở Code). **Search** (hoặc **Ctrl + K**) tìm chat, lượt agent, Trev, notebook, bài Help và trang.
+- **New chat** mở chat mới (hoặc **New task** ở Code). **Search** (hoặc **Ctrl + K**) tìm chat, lượt agent, Trev, notebook, generation, bài Help và trang. **Generation** mở các bảng ảnh và clip của bạn.
 - **Trevs**, **Notebooks** và **Chats**: Trevs và Notebooks mỗi mục hiện 5 chat mới nhất; bấm mũi tên hoặc icon để gập/mở, nút bên phải tiêu đề để tạo mới. Mục đang gập (và icon khi thu gọn) vẫn hiện chuyển động khi AI đang trả lời bên trong. Menu **…** của chat thường có **Rename**, **Move to Trev**, **Delete**.
 - Dưới cùng: **Help** (trang chủ Help có thêm nút **Changelog** ngay cạnh nút đổi ngôn ngữ \`Tiếng Việt | English\` để xem lịch sử cập nhật từ \`v1.2.3\` theo bộ lọc Mới / Cải thiện / Sửa lỗi), **Manage** (Models, Usage, Tools, Settings, Theme) và hồ sơ của bạn. **Tools** gồm hai tab **Skills** và **MCP**.
 - **Cửa sổ hẹp** (từ 1024 px trở xuống): thanh bên trượt đè lên trang. Bấm ra ngoài, nhấn **Esc** hoặc mở một chat để đóng. Panel bên phải cũng vậy.
@@ -165,6 +165,8 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 
 **Generation** ở sidebar tạo ảnh và clip thẳng từ mô tả, hoặc qua một **Agent** để bạn trò chuyện. Trang này dùng chung model **Image** và **Video**, nên server ảnh chạy trên máy cũng được (vẽ từng ảnh một). Mọi thứ được lưu theo từng **generation**; bấm **New generation** và đặt tên để mở cái mới. **Search** (Ctrl+K) cũng tìm được generation.
 
+![Một generation: ảnh và clip trên bảng, cạnh agent đã làm ra chúng](help:generation)
+
 - Một nút cạnh **Make** cho biết sẽ tạo thế nào: model, tỷ lệ, số lượng. Bấm vào để đổi: ảnh hay video, tỷ lệ, model, kích thước hoặc độ phân giải, mức suy nghĩ trước khi vẽ, độ dài clip (gõ số giây) và tối đa 4 cái một lần, dưới cùng là giá ước tính. Bảng chỉ hiện những gì model đang chọn nhận được, nên các model Nano Banana của Google có nhiều tỷ lệ và kích thước hơn. Mức suy nghĩ là một cài đặt chung, agent và chat cũng dùng (trong khung agent, bấm tên model ảnh để đổi); nó tốn thêm một ít so với giá hiển thị.
 - Trong lúc tạo, thẻ có ánh sáng trôi kèm thời gian đã chạy, hoặc *Waiting its turn* nếu đang chờ; xong thì ảnh lan ra từ giữa. Trong chat cũng vậy.
 - Rê chuột lên thẻ để thấy các nút: dùng lại mô tả, tải về, xoá, **Make video**. Bấm vào để xem lớn: gõ điều muốn sửa, kết quả là phiên bản mới (V2, V3…) ở bên cạnh. **Use as reference** (tối đa 4 ảnh) nằm phía trên.
@@ -176,6 +178,8 @@ Nút góc trên phải bật tắt panel: **Context** (token đã dùng), **Skil
 - Ảnh tạo lỗi thì lý do hiện chữ đỏ ngay trong khung ảnh, trong chat cũng vậy. Model chỉ vẽ từ chữ (Lucid Origin, Flux 1 Schnell, Imagen…) không sửa được ảnh: ô nhập sẽ báo và nút **Make** bị tắt.
 - **Nhân vật:** **+ → New character** vẽ một nhân vật từ bốn góc. Sau đó viết \`@tên\` trong mô tả, ảnh nhân vật được gửi kèm để giữ đúng ngoại hình. **Keep as a character** biến ảnh bất kỳ thành nhân vật. Model phải nhận được ảnh đầu vào.
 - **Esc** đóng ảnh đang mở. Rời trang thì việc tạo vẫn chạy tiếp. Xoá ảnh đang tạo là dừng nó, nhưng nhà cung cấp có thể vẫn tính tiền.
+
+![Một ảnh đang mở: các phiên bản ở bên cạnh và ô để sửa tiếp](help:generation-item)
 
 ## Mẹo
 
@@ -517,7 +521,7 @@ Trang bày như một chat mới: lời chào ở giữa, ô nhập ở dưới 
 
 1. **Nơi làm việc** (thẻ đầu): 2 project gần nhất (project đang chọn luôn có mặt) và **Conversation (No project)** để làm trong app. Bấm để chọn; cây bút cạnh project để sửa tên và thư mục. Mọi project cũng có trong ô chọn ở dải trên ô nhập. **New project** đặt tên project và chọn **một hoặc nhiều thư mục trên máy**. Agent chỉ đọc và sửa **trong** các thư mục đó (không đụng \`.git\`, không đụng folder dữ liệu của app).
 2. **Hàng cuối của thẻ:** **Notebooks** (công tắc): ở lượt chạy có folder, giữ nút này **tắt** khi code để bỏ bớt tool notebook, tiết kiệm token và giữ prompt cache ấm; bật **lên** khi cần agent đọc hoặc sửa notebook (ghi chú, tick nguồn, Studio, notebook mới). Lượt **Conversation (No project)** vẫn dùng được notebook khi bạn có notebook. Ô chọn **Trev** cho agent đọc thêm file và Instructions của một Trev. **Settings** mở **Run settings** (dưới đây); có chấm trên nút nghĩa là có mục khác mặc định.
-3. **Study** (thẻ thứ hai): ba việc học, xem dưới.
+3. **Thẻ thứ hai:** việc gợi ý để bắt đầu. Đã chọn project thì là việc **Code** (giải thích, dạy code, thêm tính năng viết test trước, tìm lỗi, xem lại thay đổi); chưa chọn thì là ba việc **Study**, xem dưới.
 4. Gõ việc vào ô rồi **Enter**. Mỗi việc thành một lượt ở thanh bên, nằm dưới project của nó; mở một lượt để theo dõi, trả lời hoặc Undo.
 
 Trang nhớ project và lựa chọn của lần trước.
@@ -583,7 +587,10 @@ Hàng trên cùng của panel giữ **Plan**, **Files**, **Terminal** và **Brow
 
 ## Lệnh nền, web và tài liệu
 
-- **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Lệnh nào chạy quá 2 phút cũng chuyển sang nền thay vì bị dừng (trừ khi agent đặt giới hạn thời gian cho nó). Tối đa 5 lệnh nền mỗi folder; mã ID (\`bg1\`, \`bg2\`, …) tiếp tục tăng đều qua các lần khởi động lại app. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
+- **Lệnh chạy nền:** chương trình chạy mãi (\`npm run dev\`, trình theo dõi file) được khởi động ở nền rồi agent làm tiếp: đọc output mới, chụp trang đang chạy để kiểm, tắt khi xong. Lệnh chạy được 1 phút sẽ hiện nút **Run in background** ngay dưới nó, quá 2 phút thì tự chuyển sang nền (giới hạn thời gian agent đặt cho lệnh vẫn còn hiệu lực). Agent làm tiếp, câu trả lời hiện số task đang chạy, và khi lệnh xong agent tự quay lại báo kết quả. Tối đa 5 lệnh nền mỗi folder; mã ID (\`bg1\`, \`bg2\`, …) tiếp tục tăng đều qua các lần khởi động lại app. Lệnh nền tắt khi agent tắt nó, khi bạn bấm **Stop** trong lượt đã khởi động nó, hoặc khi đóng app. Câu trả lời cuối ghi lệnh nào còn chạy.
+
+  ![Lệnh đã chạy hơn một phút, có nút Run in background ngay dưới](help:agent-background)
+
 - **Trình duyệt trực tiếp dùng chung (và subagent \`browser\`):** chỉ mở khi bạn dùng **/browser**; khi đó việc kiểm tra web, UI hay game mặc định được giao cho subagent \`browser\` (\`mode: "browser"\`, có thể ghim model riêng ở **Roles → Agent → Browser**, nếu không ghim sẽ fallback thẳng về **model thực thi** đang chạy) chạy trong context cô lập nhưng vẫn dùng chung trình duyệt live với bạn — mọi thao tác, ghi chú và ảnh thu nhỏ đều hiện trực tiếp cả trong khung **Browser** lẫn ngay dưới câu trả lời chat. Agent mở một trang trên máy này (dev server ở \`localhost\`, hoặc file \`.html\` / \`.svg\` trong folder) hoặc một trang web trong trình duyệt dùng chung với bạn, đọc trang theo đúng thứ tự (tiêu đề, danh sách, bảng) và đánh số từng nút, link, ô nhập ngay tại chỗ của nó (\`browser_find\` tìm một từ cùng các số bên cạnh), rồi bấm và gõ theo số, nhấn phím (phím tắt, Escape, hay giữ W trong game), kéo chuột (xoay cảnh 3D, kéo thanh trượt), bấm một điểm trên canvas, cuộn trang và đổi cỡ cửa sổ để thử thứ nó vừa làm; nhiều bước như vậy (điền rồi gửi một form) gộp được vào một lần gọi, nên lượt chạy tốn ít vòng hơn. Model xem được ảnh còn có thể nhìn trang dưới dạng ảnh (canvas, cảnh 3D); model chỉ có chữ cũng dùng được. Mở và đọc trang trên máy này thì không hỏi; mỗi lần bấm và gõ đều hỏi trước, trừ **Never ask**. **Mỗi trang web đều được hỏi trước**, kể cả ở **Ask only for commands** (chỉ **Never ask** mới không hỏi), dùng chung **Always allow** với \`web_fetch\` cho trang đó; link dẫn sang trang khác bị chặn và trang ở yên chỗ cũ, còn địa chỉ bạn tự gõ vào khung trình duyệt thì được đi. Tab hay cửa sổ do trang mở ra (popup đăng nhập) thành một tab để agent làm tiếp; tab của trang chưa được hỏi thì bị đóng trước khi tải. Chế độ **Local only** giữ trình duyệt trong máy này. Không mở được trang của chính app. Trình duyệt là Chromium riêng của app (khoảng 200 MB, chỉ tải một lần khi bạn đồng ý, hoặc ở **Settings → Storage**). Bấm nút **Browser** trên dải trên khung chat (hoặc nút quả cầu ở file \`.html\` / \`.svg\` trong tab **Files**) để mở khung trình duyệt cạnh chat — khung không tự bật lên; khi agent đang dùng trình duyệt lúc khung đóng, nút **Browser** có chấm đỏ nhấp nháy. Khung có **nhiều tab** (**+** mở tab mới; đóng tab cuối sẽ tắt trình duyệt), **Back / Forward / Reload** và **thanh địa chỉ** (gõ \`localhost:5173\` không cần \`http://\`, hoặc file trong folder như \`index.html\`). Giữa các lượt chạy bạn có thể bấm, gõ, dán, cuộn và đi lại trực tiếp trên trang, và lượt kế tiếp của agent sẽ biết bạn vừa thao tác gì; trong lúc agent đang chạy thì bạn không chạm vào trang được, chỉ theo dõi nhãn **Live**, con trỏ lướt, vòng bấm chuột, bước hiện tại hoặc dòng **Thinking** và nút **Stop**. Ở **app desktop**, mỗi tab là một webview thật của hệ thống; ở bản web và \`pnpm dev\`, trang được phát trực tiếp khớp cỡ khung. Kéo mép để đổi độ rộng; nút ẩn chỉ giấu khung đi còn trình duyệt vẫn mở ngầm. Thu gọn sidebar trái ở chế độ Agent sẽ ẩn hẳn nó để lấy chỗ (mở lại từ góc trên bên trái hoặc Ctrl + B).
 - **Lượt chạy dài và lúc kết thúc:** khi lượt chạy dài, kết quả tool cũ bị bỏ khỏi phần model đọc; khi cần, agent gọi lại tool đó (đọc lại file). Trước khi được kết thúc, agent bị trả về một lần nếu plan còn bước chưa tick, nếu code nó sửa chưa từng được chạy, hoặc (sau 3 lần gọi tool lỗi) để ghi điều đã học vào file rules của folder, dưới mục "Lessons". File JSON hay YAML không còn parse được thì được báo ngay khi ghi.
 - **Web:** \`web_search\` tìm bằng các engine trong **Manage → Tools → Web search**, theo thứ tự đã xếp (DuckDuckGo nếu bạn chưa thêm engine nào), \`web_fetch\` đọc một trang (HTML, text, JSON, PDF). Trừ **Never ask**, mỗi lần tìm và mỗi trang đều hỏi trước; **Always allow** nhớ việc tìm kiếm, hoặc riêng **tên miền** đó. Chuyển hướng sang tên miền khác thì phải xin lại. Trang \`localhost\` không hỏi. **Local only mode** hoặc Trev local only thì không có web.
@@ -698,7 +705,7 @@ Model **chỉ biết tiếng Anh** gần như vô dụng khi bạn hỏi tiếng
 
 ![Các file .gguf embedding trong danh sách model](help:embedding-local)
 
-- File .gguf embedding để **chung thư mục** với model chat. App tự nhận ra nên tab Embedding chỉ liệt kê chúng; ở Chat models chúng có nhãn \`embedding\`.
+- File .gguf embedding để **chung thư mục** với model chat. App tự nhận ra nên tab Embedding chỉ liệt kê chúng; ở tab **Models** của llama.cpp chúng có nhãn \`embedding\`.
 - Model embedding chạy trong **llama-server riêng**, không đẩy model chat ra khỏi bộ nhớ.
 - Để GPU cho model chat: **Load settings** của model embedding → **GPU offload** → **Layer count…** = **0** → **Save**. Hoặc để GPU, bấm **Embed all sources now** lúc rảnh, xong thì về 0.
 

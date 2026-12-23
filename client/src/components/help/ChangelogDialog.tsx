@@ -3,6 +3,7 @@ import { ChevronRight, History } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { useStore } from '@/state/store.ts';
 import type { HelpLang } from './sections.ts';
 import { APP_VERSION, CHANGELOG, type ChangelogTag } from './changelog.ts';
 
@@ -76,6 +77,7 @@ export default function ChangelogDialog({
   onOpenChange: (open: boolean) => void;
   lang: HelpLang;
 }) {
+  const dark = useStore((st) => st.dark);
   const [filter, setFilter] = useState<Filter>('all');
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([APP_VERSION]));
   const vi = lang === 'vi';
@@ -197,7 +199,7 @@ export default function ChangelogDialog({
                         )}
                       </span>
                     </div>
-                    <p className="text-sm leading-relaxed text-muted-foreground">{rel.summary[lang]}</p>
+                    <p className="text-sm leading-relaxed text-muted-foreground">{renderInline(rel.summary[lang])}</p>
                   </button>
 
                   {isOpen && (
@@ -231,6 +233,7 @@ export default function ChangelogDialog({
                                   ))}
                                 </ul>
                               ) : null}
+                              {item.shot && <img src={`/help-img/${item.shot}-${dark ? 'dark' : 'light'}.png`} alt={item.title?.[lang] ?? ''} loading="lazy" className="mt-2 w-full rounded-lg border" />}
                             </div>
                           </li>
                         );
