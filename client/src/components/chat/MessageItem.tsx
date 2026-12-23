@@ -5,7 +5,8 @@ import { askQuestions, planOf, proceedText, splitAnswers, type AskPlan, type Ask
 import { helperName } from '@/lib/helpers.ts';
 import { PlanCard, PlanChip } from '@/components/chat/PlanCard.tsx';
 import { WAIT_LEAD, WaitLine, WaitNote } from '@/components/chat/WaitLine.tsx';
-import { toggleParams, useStore } from '@/state/store.ts';
+import { guard, toggleParams, useStore } from '@/state/store.ts';
+import { useNow } from '@/lib/use-now';
 import { deleteMessage, editAndSend, editInPlace, folderKey, regenerate, send, switchBranch, roundsText } from '@/state/chat.ts';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client.ts';
@@ -36,6 +37,33 @@ import { PointedAt } from '@/components/generation/Mentions.tsx';
 import MakingInChat from '@/components/generation/MakingInChat.tsx';
 import CreatedFiles, { ReplyFiles } from '@/components/projects/CreatedFiles.tsx';
 import { Spinner } from '@/components/loaders/Spinner.tsx';
+
+// A command of an agent's reply that has run for a while: the user can let it go on in the background, so the agent works
+// on. The server does it by itself after 2 minutes (server agent/tools.ts RUN_MS).
+const LONG_MS = 60_000;
+function LongCommands({ conversationId, calls }: { conversationId: string; calls: ToolCall[] }) {
+  const now = useNow(calls.length > 0);
+  const [moving, setMoving] = useState('');
+  return calls
+    .filter((c) => now - c.startedAt! >= LONG_MS)
+    .map((c) => {
+      const command = String(argsOf(c).command ?? '');
+      const move = () => {
+        setMoving(c.id);
+        void guard(() => api(`/conversations/${conversationId}/background`, 'POST', { command })).finally(() => setMoving(''));
+      };
+      return (
+        <div key={c.id} role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 truncate" title={command}>
+            Still running: <span className="font-mono">{command}</span>
+          </span>
+          <Button variant="outline" size="sm" className="h-7 shrink-0" disabled={moving === c.id} onClick={move} title="The agent goes on with other work and hears when it ends">
+            Run in background
+          </Button>
+        </div>
+      );
+    });
+}
 
 // Shown under an answer that did not end normally (stats.finishReason, set by the server).
 const CUT: Record<string, string> = {
@@ -136,7 +164,8 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
   const runningSubs = live ? live.rounds.flatMap((r) => r.calls).filter((c) => c.name === 'sub_agent' && c.status === 'running') : [];
   const subWaitPhase = live?.phase?.key === 'sub_wait' ? live.phase : null;
   const isBgWaiting = subWaitPhase?.waiting === 'bg';
-  const showSubStatus = runningSubs.length > 0 || !!subWaitPhase;
+  const showSubStatus = runningSubs.length + runningBg.length > 0 || !!subWaitPhase;
+  const longCalls = agent && live ? live.rounds.flatMap((r) => r.calls.flatMap((c) => [c, ...(c.sub?.steps ?? [])])).filter((c) => c.name === 'run_command' && c.status === 'running' && c.startedAt) : [];
   const runningTasks =
     bgQuery.data !== undefined
       ? Math.max(runningSubs.length + runningBg.length, isBgWaiting ? 1 : 0)
@@ -336,12 +365,13 @@ export default memo(function MessageItem({ m, isLast, asked, askedPlan, agent = 
                   <Elapsed start={live.phase.at} />
                 </div>
               )}
+              {longCalls.length > 0 && <LongCommands conversationId={m.conversation_id} calls={longCalls} />}
               {showSubStatus && (
                 <button
                   type="button"
                   onClick={() => {
                     if (!useStore.getState().showParams) toggleParams();
-                    setParams((p) => (p.set('tab', isBgWaiting && runningSubs.length === 0 ? 'commands' : 'helpers'), p));
+                    setParams((p) => (p.set('tab', runningSubs.length === 0 ? 'commands' : 'helpers'), p));
                   }}
                   title={
                     [

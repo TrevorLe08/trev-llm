@@ -28,6 +28,7 @@ interface Bg {
   endedAt?: number;
   lastOutAt: number; // when it last printed something
   wake: Set<() => void>; // reads waiting for output or the end
+  chat?: string; // moved here from a running call of this conversation: its agent is told when it ends, unless it read that itself
 }
 const jobs = new Map<string, Bg>();
 let last: number | null = null;
@@ -118,7 +119,7 @@ function pruneFinishedJobs() {
   for (const [id, j] of jobs) {
     if (j.code === null) continue;
     const age = now - (j.endedAt ?? j.startedAt);
-    if ((j.seen >= j.out.length && age > 60_000) || age > FINISHED_TTL_MS) jobs.delete(id);
+    if ((j.seen >= j.out.length && !j.chat && age > 60_000) || age > FINISHED_TTL_MS) jobs.delete(id);
   }
 }
 
@@ -126,7 +127,7 @@ function makeRoom(dir: string) {
   pruneFinishedJobs();
   const running = mine(dir).filter((j) => j.code === null);
   if (running.length >= MAX_RUNNING) throw new Error(`${MAX_RUNNING} background commands already run in this folder (${running.map((j) => j.id).join(', ')}): stop one with command_stop first.`);
-  for (const j of mine(dir)) if (j.code !== null && j.seen >= j.out.length) jobs.delete(j.id); // ended and read to its end
+  for (const j of mine(dir)) if (j.code !== null && j.seen >= j.out.length && !j.chat) jobs.delete(j.id); // ended and read to its end
 }
 
 // Starts `command` (already wrapped for the shell as cmd + args) in `cwd` and returns its id; `signal`: the reply's
@@ -140,12 +141,23 @@ export function startBackground(cwd: string, command: string, cmd: string, args:
 // A command run_command started in the foreground that outran its time limit, kept running as a background one
 // instead of being killed. `shown`: what it printed so far, which the model gets with the move (marked as read).
 // Throws when the folder already runs the most it may: the caller then stops it as before.
-export function adoptBackground(dir: string, command: string, child: ChildProcess, shown: string, since: number, signal?: AbortSignal) { // dir: the owning working folder
+export function adoptBackground(dir: string, command: string, child: ChildProcess, shown: string, since: number, signal?: AbortSignal, o: { chat?: string; limitMs?: number } = {}) { // dir: the owning working folder
   makeRoom(dir);
-  return track(dir, command, child, shown, signal, since);
+  const id = track(dir, command, child, shown, signal, since, o.limitMs);
+  jobs.get(id)!.chat = o.chat;
+  return id;
 }
 
-function track(dir: string, command: string, child: ChildProcess, shown: string, signal?: AbortSignal, since = Date.now()) {
+// The commands a conversation's agent waits for in the call itself (run_command), for the user's Run in background.
+export const foreground = new Set<{ chat: string; command: string; move: () => string }>();
+
+const movedBy = (chat: string) => [...jobs.values()].filter((j) => j.chat === chat);
+export const movedEnded = (chat: string) => movedBy(chat).filter((j) => j.code !== null).map((j) => j.id);
+// One that serves on this computer is meant to stay: nobody waits for its end.
+export const movedRunning = (chat: string) => movedBy(chat).filter((j) => j.code === null && !serverUrl(j.out)).map((j) => j.id);
+export const forgetMoved = (chat: string) => movedBy(chat).forEach((j) => (j.chat = undefined));
+
+function track(dir: string, command: string, child: ChildProcess, shown: string, signal?: AbortSignal, since = Date.now(), limitMs = LIMIT_MS) {
   const out = noAnsi(shown).slice(-KEEP);
   const job: Bg = { id: nextJobId(), dir, command, child, out, seen: out.length, code: null, startedAt: since, lastOutAt: Date.now(), wake: new Set() };
   const woke = () => job.wake.forEach((w) => w());
@@ -160,7 +172,7 @@ function track(dir: string, command: string, child: ChildProcess, shown: string,
     woke();
   };
   const stop = () => kill(child);
-  const limit = setTimeout(() => (add(`\n[Stopped by the app: it ran ${span(LIMIT_MS)}, the most a background command may]\n`), stop()), LIMIT_MS);
+  const limit = setTimeout(() => (add(`\n[Stopped by the app: it reached its time limit]\n`), stop()), limitMs);
   limit.unref(); // never what keeps the app (or a test) from exiting
   const ended = (code: number | string) => {
     if (job.code !== null) return;
@@ -248,6 +260,7 @@ export async function readBackground(
   }
   const fresh = j.out.slice(j.seen);
   j.seen = j.out.length;
+  if (j.code !== null) j.chat = undefined; // told now
   const shown = fresh.length > SHOWN ? `…[earlier output cut]\n${fresh.slice(-SHOWN)}` : fresh;
   const stalled = j.code === null && quiet(j) >= STALL_MS;
   const nothing = j.code === null ? '(nothing new: read again later, with wait_s to wait for it, or command_wait for a long wait)' : '(no more output)';

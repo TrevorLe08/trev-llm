@@ -26,7 +26,7 @@ import { checkPaidRequest, guardOf } from './paid-guard.ts';
 import { Params, apiParams, type Settings } from './schema.ts';
 import { allMessages, attachmentsOf, collectConversationCommands, collectConversationHelpers, getConversation, insertUser, keepOnlySummary, loadAttachments, setLeaf, updateAgentHidden, view } from './store.ts';
 import { WAIT_LEAD, cancelWait, parkRun } from '../agent/waits.ts';
-import { jobsIn, readBackground, runningIn } from '../agent/background.ts';
+import { jobsIn, movedEnded, movedRunning, readBackground, runningIn } from '../agent/background.ts';
 import { cutOff, streamRound, type StreamedRound } from './stream.ts';
 import { afterSummary, pathTo } from './tree.ts';
 import { studioTool } from './studio.ts';
@@ -760,6 +760,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               listCommands: () => collectConversationCommands(conv.id, { bgJobs: hasFolders ? jobsIn(dirs) : [], excludeReplyId: assistantId, extraCalls: liveCalls() }),
               hideCommands: (ids) => void updateAgentHidden(conv.id, 'hiddenCommands', ids),
               cloud: isCloud,
+              chat: conv.id,
               wake: inboxWake,
               onCommandWait: (waiting, info) => {
                 if (!waiting) return;
@@ -1148,6 +1149,14 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
       });
     let genMs = 0; // time spent streaming, excluding time waiting on tools/approvals
     let finish: string | null = null;
+    // The agent is done. A command that outran its call and has not been heard of since: the run waits for it as after
+    // command_wait, and goes on to tell the user how it went.
+    const ended = () => {
+      const id = hasFolders ? (movedEnded(conv.id)[0] ?? movedRunning(conv.id)[0]) : undefined;
+      if (!id) return 'stop';
+      parked = { id, minutes: 24 * 60 };
+      return 'wait';
+    };
     let cut: ReturnType<typeof cutOff>; // how the last round ended, when not normally
     let resumes = 0;
     let resumeAt: number | undefined; // apiMessages length before the first "carry on" request
@@ -1517,7 +1526,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
           if (heard) await splitOnMidRun(job.inbox.splice(0));
           // reports of subagents that worked in the background while it went on
           const { texts: reports, images: reportImages } = subJobs.takeReports();
-          const subParts = [...reports, ...(pendingWaitNote ? [pendingWaitNote] : [])];
+          const subParts = [...reports, ...(agent ? ((await check.moved?.()) ?? []) : []), ...(pendingWaitNote ? [pendingWaitNote] : [])];
           pendingWaitNote = '';
           if (subParts.length) apiMessages.push({ role: 'user', content: subParts.join('\n\n') });
           if (reportImages.length && info?.vision !== false) {
@@ -1757,7 +1766,7 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               const extra = gate.text.startsWith(said) ? gate.text.slice(said.length) : '';
               if (extra) add(extra, '');
               preserveDraft(rounds.at(-1)!.content.trim(), 'replace-last');
-              finish = 'stop';
+              finish = ended();
               break;
             } else if (nudges < MAX_NUDGES) {
               nudges++;
@@ -1993,8 +2002,8 @@ export async function generate(res: Response | null, conv: ConversationRow, pare
               draftAnswerIdx = -1;
               add(summary, '');
             }
-            finish = done.name === 'ask_user' ? 'ask' : done.name === 'command_wait' ? 'wait' : 'stop';
-            if (finish === 'wait') parked = JSON.parse(done.args || '{}');
+            finish = done.name === 'ask_user' ? 'ask' : done.name === 'command_wait' ? 'wait' : ended();
+            if (done.name === 'command_wait') parked = JSON.parse(done.args || '{}');
             break;
           }
           // a run's steps are kept as it goes, so a server restart loses none of them (markInterruptedRuns)

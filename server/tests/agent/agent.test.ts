@@ -1597,6 +1597,42 @@ test('command_wait parks a run; it goes on by itself when the command prints wha
   await post(`/conversations/${conv.id}/background/${job}/stop`, {});
 });
 
+test('Run in background: the agent goes on, and comes back by itself with how the command went', async () => {
+  const conv = await newRun({ agent: { approval: 'all' } });
+  const last = (b: Body, role: string) => String(b.messages.findLast((m) => m.role === role)?.content ?? '');
+  const view = async () => (await fetch(`${base}/conversations/${conv.id}`)).json();
+  const go = path.join(work, 'go2');
+  rmSync(go, { force: true });
+  const command = 'node -e "setInterval(() => { if (require(\'fs\').existsSync(\'go2\')) { console.log(6 * 7); process.exit(); } }, 100)"';
+  reply = (b) => {
+    if (last(b, 'user').startsWith('[Background update]')) return { call: { name: 'finish', args: { summary: `It said ${/\n(42)/.exec(last(b, 'user'))?.[1]}.` } } };
+    if (/background as bg\d+/.test(last(b, 'tool'))) return { call: { name: 'finish', args: { summary: 'It runs on.' } } };
+    return { call: { name: 'run_command', args: { command } } };
+  };
+  const asked = ask(conv.id, 'Build it');
+  let moved = { status: 409 };
+  for (let i = 0; i < 100 && moved.status !== 200; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    moved = await fetch(`${base}/conversations/${conv.id}/background`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ command }) });
+  }
+  assert.equal(moved.status, 200);
+  await asked;
+  const parked = await view();
+  assert.match(parked.messages.at(-1).content, /^It runs on\./);
+  assert.equal(parked.messages.at(-1).stats.finishReason, 'wait');
+  assert.equal(parked.waiting.command, command);
+  writeFileSync(go, '');
+  let after = parked;
+  for (let i = 0; i < 100 && (after.active || !after.messages.at(-1).content.startsWith('It said')); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    after = await view();
+  }
+  assert.equal(after.messages.at(-1).content, 'It said 42.');
+  assert.equal(after.messages.at(-1).stats.finishReason, 'stop');
+  assert.equal(after.waiting, null);
+  rmSync(go, { force: true });
+});
+
 test("agent commands do not get the app's own PORT, but keep one the user set", async (t) => {
   const { PAGE } = await import('../../src/chat/video-render.ts');
   const was = process.env.PORT;

@@ -18,7 +18,7 @@ import { conversationDirs, getAgentProject, parseAgentProject, projectDirs } fro
 import { hookStatus, setHookTrust } from '../agent/hooks.ts';
 import { awaitsDecision } from '../tools/index.ts';
 import { dropSnapshots, hasGit, replySteps, review, stepTag, undo } from '../agent/snapshot.ts';
-import { jobsIn, pruneBackground, removeBackground, stopBackground } from '../agent/background.ts';
+import { foreground, forgetMoved, jobsIn, pruneBackground, removeBackground, stopBackground } from '../agent/background.ts';
 import { readPlan } from '../agent/plans.ts';
 import { cancelWait, waitOf } from '../agent/waits.ts';
 import { removeHelpers } from '../agent/sub.ts';
@@ -319,8 +319,10 @@ conversations.post('/:id/hooks/trust', (req, res) => {
 
 // Cancel wait: a run parked on a background command (command_wait) no longer goes on by itself; the command runs on.
 conversations.delete('/:id/wait', (req, res) => {
-  cancelWait(getConversation(req.params.id).id);
-  res.json(view(req.params.id));
+  const { id } = getConversation(req.params.id);
+  cancelWait(id);
+  forgetMoved(id);
+  res.json(view(id));
 });
 
 // A plan an agent showed for an OK (agent/plans.ts); 404 once Clean up deleted its file.
@@ -454,6 +456,14 @@ function activeJobCalls(conversationId: string): { replyId?: string; calls: Stor
 // The commands the agent left running in the folder (run_command with background), and Stop/Delete for them.
 conversations.get('/:id/background', (req, res) => {
   res.json(jobsIn(foldersOf(req.params.id).dirs));
+});
+// Run in background: the command the agent waits for in its call goes on without it (run_command's own move, sooner).
+conversations.post('/:id/background', (req, res) => {
+  const { command } = z.object({ command: z.string() }).parse(req.body);
+  const c = [...foreground].find((x) => x.chat === getConversation(req.params.id).id && x.command === command.trim());
+  const why = c ? c.move() : 'It has already ended';
+  if (why) throw new HttpError(409, why);
+  res.json({ ok: true });
 });
 conversations.post('/:id/background/:job/stop', async (req, res) => {
   const { dirs } = foldersOf(req.params.id);

@@ -292,6 +292,8 @@ export const noAnsi = (s: string) => s.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\]
 // which killing the child alone leaves running.
 // `slow`: at the time limit, hand the still running program and what it printed so far to this (agent/background.ts
 // adoptBackground) instead of ending it; the result is then its text. When it throws, the program is ended as before.
+// `hard`: the time limit ends it all the same, and only `mover` hands it on. `mover` gets the function that moves it now
+// (the user's Run in background); that gives '' or why it could not, and the program then runs on as it was.
 // shortcut: execFile still holds the output, so a moved program that prints over 10 MB is ended; spawn it if that bites
 // The server's environment without the variables named like keys, tokens or passwords, for what a model runs (agent
 // commands, skill scripts): their output goes to the model, a cloud one too, and `env` or a debug print would show
@@ -303,7 +305,7 @@ export const withoutSecrets = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => Obj
 export function runProcess(
   cmd: string,
   args: string[],
-  o: { cwd: string; env?: NodeJS.ProcessEnv; timeout: number; max: number; signal?: AbortSignal; slow?: (child: ChildProcess, soFar: string) => string },
+  o: { cwd: string; env?: NodeJS.ProcessEnv; timeout: number; max: number; signal?: AbortSignal; slow?: (child: ChildProcess, soFar: string, asked: boolean) => string; hard?: boolean; mover?: (move: () => string) => void },
 ): Promise<{ ok: boolean; text: string; moved?: boolean }> {
   if (o.signal?.aborted) return Promise.resolve({ ok: false, text: 'Stopped by the user before it ran' });
   return new Promise((resolve) => {
@@ -376,22 +378,31 @@ export function runProcess(
       const why = stopped ? 'stopped by the user' : timedOut ? `timeout sau ${o.timeout / 1000}s` : (code ?? sig ?? 1);
       finish(ok, why);
     });
+    const move = (asked: boolean) => {
+      if (settled || child.exitCode !== null || child.signalCode !== null) return 'It has already ended';
+      try {
+        const msg = o.slow!(child, noAnsi(soFar), asked);
+        moved = true;
+        settled = true;
+        clearTimeout(timer);
+        o.signal?.removeEventListener('abort', stop);
+        child.stdout?.off('data', onOut);
+        child.stderr?.off('data', onErr);
+        resolve({ ok: true, text: msg, moved: true }); // its later end is the job's
+        return '';
+      } catch (err) {
+        return (err as Error).message;
+      }
+    };
     const timer = setTimeout(() => {
-      if (o.slow)
-        try {
-          const msg = o.slow(child, noAnsi(soFar));
-          moved = true;
-          settled = true;
-          o.signal?.removeEventListener('abort', stop);
-          child.stdout?.off('data', onOut);
-          child.stderr?.off('data', onErr);
-          return resolve({ ok: true, text: msg, moved: true }); // its later end is the job's
-        } catch (err) {
-          refused = (err as Error).message;
-        }
+      if (o.slow && !o.hard) {
+        refused = move(false);
+        if (!refused) return;
+      }
       timedOut = true;
       stop();
     }, o.timeout);
+    if (o.slow) o.mover?.(() => move(true));
     o.signal?.addEventListener('abort', stop, { once: true });
   });
 }

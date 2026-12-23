@@ -10,12 +10,12 @@ import { fn } from '../chat/projects.ts';
 import { estTokens } from '../chat/context.ts';
 import { runProcess, withoutSecrets } from '../tools/skills.ts';
 import { officeText, pdfText } from '../core/documents.ts';
-import { adoptBackground, listBackground, pruneBackground, readBackground, removeBackground, runningIn, startBackground, stopBackground, untilOf, type BgWaitInfo, type Wake } from './background.ts';
+import { adoptBackground, foreground, listBackground, movedEnded, pruneBackground, readBackground, removeBackground, runningIn, startBackground, stopBackground, untilOf, type BgWaitInfo, type Wake } from './background.ts';
 import { runPreFinishHooks } from './hooks.ts';
 import type { ChildProcess } from 'node:child_process';
 import { ownApp } from './screenshot.ts';
 import { smokeRun } from './smoke.ts';
-import { waitMinutes } from './waits.ts';
+import { WAIT_LEAD, waitMinutes } from './waits.ts';
 import { z } from 'zod';
 import YAML from 'yaml';
 
@@ -335,6 +335,7 @@ export const RUN_ENV = () => {
   return env;
 };
 const MAX_WAIT_S = 600; // the longest command_output waits for new output; longer is command_wait's (the run parks)
+const WARM_WAIT_S = 240; // the same with a cloud model: a provider's prompt cache goes cold after about 5 minutes without a request
 export const LONG_WAIT_S = 120; // wait_s >= 120s puts the UI into waiting mode until output arrives or the user writes
 const START_MS = 3000; // what a background command prints at once (or its failing at once) comes with its start
 
@@ -695,7 +696,7 @@ export function agentParts(folders: string | string[] | null, attached = '', not
     hasFolder && '- Never delete many files, reset or force-push git, commit or push, unless the user asked for exactly that.',
     // Codex's and Muse Code's prompts: a dirty folder is the user's work, and an install rewrites files no one named
     hasFolder && "- Changes in the folder that you did not make (edits not committed, files git does not track) are the user's work: never delete, revert or overwrite them to tidy up. After a command that installs packages or generates files, see what it changed (git status, when the folder uses git) and undo what the task does not need, such as a package-lock.json made in a pnpm or yarn project.",
-    hasFolder && '- A program that keeps running (a dev server, a watcher) is started with run_command and background set: read it with command_output, and end it with command_stop once you have what you need, unless the user wants it left running. To wait for one: command_output with wait_s (and until) for up to 10 minutes; longer (a big build, a long test run), command_wait, which ends your reply and goes on by itself when it is done. A command that prints nothing for long may be stuck waiting for input it never gets: read what command_output says about it.',
+    hasFolder && '- A program that keeps running (a dev server, a watcher) is started with run_command and background set: read it with command_output, and end it with command_stop once you have what you need, unless the user wants it left running. To wait for one: command_output with wait_s (and until), again when it still runs, for up to 10 minutes; longer (a big build, a long test run), command_wait, which ends your reply and goes on by itself when it is done. A command that prints nothing for long may be stuck waiting for input it never gets: read what command_output says about it.',
     hasFolder && '- Never stop or restart a program you did not start, such as a dev server the user runs: when its port is taken, start yours on another port. Before you start a dev server, see with command_output (no id) whether one of yours already runs.',
     hasFolder && `- When the user tells you to remember something for later runs in this folder (how to build, a rule to keep), add it to ${rules}: that file is read at the start of every run.`,
     '- Say that something works only when a tool result showed it; otherwise say what you could not check.',
@@ -734,7 +735,7 @@ export function agentParts(folders: string | string[] | null, attached = '', not
 // `todo`: the task's checklist as todo_write last left it, so a call with only "advance" resolves against it.
 // `tried`: browser calls that worked so far (generate.ts), so a page opened after a change counts as checking it.
 // `testFirst`: a /first-test task's state (agent/test-first.ts).
-export type SelfCheck = { testFirst?: TestFirst; note: string; fails?: number; todoLeft?: number; todo?: Todo[]; known?: Set<string>; tried?: number; rejects?: number; maxRejects?: number };
+export type SelfCheck = { testFirst?: TestFirst; note: string; fails?: number; todoLeft?: number; todo?: Todo[]; known?: Set<string>; tried?: number; rejects?: number; maxRejects?: number; moved?: () => Promise<string[]> }; // moved: news of commands that outran their call and ended
 
 // todo_write's checklist, as Claude Code desktop's update_plan keeps one: the whole list once, then small moves.
 // waiting: paused on something that takes long (a background build, a subagent), with `note` saying what; the run goes
@@ -837,6 +838,7 @@ export interface AgentToolHooks {
   listCommands?: () => { id: string; job?: string; running: boolean; failed: boolean }[];
   hideCommands?: (ids: string[]) => void;
   cloud?: boolean;
+  chat?: string; // the conversation, told when a command that outran its call ends
   wake?: Wake;
   onCommandWait?: (waiting: boolean, info: BgWaitInfo) => void;
 }
@@ -892,6 +894,17 @@ export function agentTools(folders: string | string[] | null, approval: Approval
       failedCheck = '';
     } else if (names.length) failedCheck = command;
   };
+  check.moved = async () => {
+    const news: string[] = [];
+    for (const id of hooks.chat ? movedEnded(hooks.chat) : []) {
+      const out = await readBackground(dirs, id).catch(() => '');
+      const ended = endedInBackground(out);
+      if (ended) ran(ended.command, ended.passed, out);
+      if (out) news.push(`${WAIT_LEAD} ${id} has ended.\n${out}`);
+    }
+    return news;
+  };
+  const maxWait = hooks.cloud ? WARM_WAIT_S : MAX_WAIT_S;
   let triedAtChange = check.tried ?? 0; // pages opened when code last changed: one opened since is a check of it
   let noteReminded = ''; // the note finish last sent the model back for: a new one is asked about again
   let todoLeft = check.todoLeft ?? 0; // steps of the plan not ticked, as todo_write last had them
@@ -1313,12 +1326,12 @@ export function agentTools(folders: string | string[] | null, approval: Approval
       {
         def: fn(
           'run_command',
-          `Run a command in the working folder (${process.platform === 'win32' ? 'Windows PowerShell; "a && b" runs b only if a worked' : 'sh'}), e.g. "g++ main.cpp -o main.exe && ./main.exe" or "python test.py". Returns the exit code and output. Use it to build, run and test what you changed. A command gets no keyboard input. One still running after ${RUN_MS / 1000} s goes on in the background (read it with command_output); with timeout_s it is stopped at that limit instead (up to ${MAX_RUN_S} s). A program that keeps running (a dev server, a watcher) needs background: it starts and you go on, reading it with command_output and ending it with command_stop. Environment variables named like keys, tokens or passwords are not passed on: a project reads those from its own .env file.`,
+          `Run a command in the working folder (${process.platform === 'win32' ? 'Windows PowerShell; "a && b" runs b only if a worked' : 'sh'}), e.g. "g++ main.cpp -o main.exe && ./main.exe" or "python test.py". Returns the exit code and output. Use it to build, run and test what you changed. A command gets no keyboard input. One still running after ${RUN_MS / 1000} s goes on in the background (read it with command_output); with timeout_s it is stopped at that limit (up to ${MAX_RUN_S} s). A program that keeps running (a dev server, a watcher) needs background: it starts and you go on, reading it with command_output and ending it with command_stop. Environment variables named like keys, tokens or passwords are not passed on: a project reads those from its own .env file.`,
           {
             command: { type: 'string' },
             folder: { type: 'string', description: 'Which project folder to run in (optional; default: primary folder)' },
             description: { type: 'string', description: 'What it does in 3 to 8 words, shown to the user, e.g. "Build the client" or "Start the dev server"' },
-            timeout_s: { type: 'number', description: `Stop it after this many seconds (at most ${MAX_RUN_S}); without it, a command still running after ${RUN_MS / 1000} s moves to the background` },
+            timeout_s: { type: 'number', description: `Stop it after this many seconds (at most ${MAX_RUN_S}); one still running after ${RUN_MS / 1000} s moves to the background either way` },
             background: { type: 'boolean', description: 'Start it and return at once, with no time limit: for a program that keeps running, e.g. "npm run dev" (default false)' },
           },
           ['command'],
@@ -1345,16 +1358,19 @@ export function agentTools(folders: string | string[] | null, approval: Approval
             if (ended) ran(ended.command, ended.passed, out);
             return ok(`Started in the background as ${id}. Read what it prints with command_output, end it with command_stop.\n${out}`);
           }
-          const timeout = Math.min(MAX_RUN_S, Math.max(1, Number(a.timeout_s) || RUN_MS / 1000)) * 1000;
-          // past the default limit it goes on in the background (Claude Code, Cursor) rather than losing a long build or
-          // test run; a limit the model set is one it wants kept, so that one still ends it
-          const slow = a.timeout_s
-            ? undefined
-            : (child: ChildProcess, soFar: string) => {
-                const id = adoptBackground(owner, command, child, soFar, Date.now() - timeout, signal);
-                return `Still running after ${timeout / 1000} s, so it goes on in the background as ${id}: read it with command_output (wait_s to wait for more), wait for its end with command_wait, or end it with command_stop.\n${soFar.trim() ? `So far:\n${soFar.trim()}` : '(nothing printed yet)'}`;
-              };
-          const res = await runProcess(cmd, args, { cwd, env: RUN_ENV(), timeout, max: maxOut, signal, slow });
+          // past RUN_MS it goes on in the background (Claude Code, Cursor) rather than holding the run, whose prompt cache
+          // would go cold; a limit the model set still ends it, here or there
+          const limit = a.timeout_s ? Math.min(MAX_RUN_S, Math.max(1, Number(a.timeout_s) || RUN_MS / 1000)) * 1000 : undefined;
+          const hard = limit !== undefined && limit <= RUN_MS;
+          const since = Date.now();
+          const slow = (child: ChildProcess, soFar: string, asked: boolean) => {
+            const id = adoptBackground(owner, command, child, soFar, since, signal, { chat: hooks.chat, limitMs: limit && !asked ? limit - RUN_MS : undefined });
+            const why = asked ? `The user moved it after ${Math.round((Date.now() - since) / 1000)} s` : `Still running after ${RUN_MS / 1000} s`;
+            return `${why}, so it goes on in the background as ${id}. Tell the user so in one short line, then go on with work that does not need it. When you need its result: command_output (wait_s to wait for more); command_stop ends it. If you finish first, you go on by yourself when it ends, to tell the user how it went.\n${soFar.trim() ? `So far:\n${soFar.trim()}` : '(nothing printed yet)'}`;
+          };
+          let waiting: { chat: string; command: string; move: () => string } | undefined;
+          const mover = (move: () => string) => hooks.chat && foreground.add((waiting = { chat: hooks.chat, command, move }));
+          const res = await runProcess(cmd, args, { cwd, env: RUN_ENV(), timeout: hard ? limit : RUN_MS, max: maxOut, signal, slow, hard, mover }).finally(() => waiting && foreground.delete(waiting));
           if (!res.moved) ran(command, res.ok && !signal.aborted, res.text);
           return res;
         },
@@ -1423,7 +1439,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
           'What a background command (run_command with background) printed since you last read it, and whether it still runs. Without id: the background commands of this folder.',
           {
             id: { type: 'string', description: 'As run_command gave it, e.g. bg1' },
-            wait_s: { type: 'number', description: `Wait up to this many seconds for new output (or "until") or its end, e.g. while a server starts or tests run (default 0, at most ${MAX_WAIT_S}). For waits of ${LONG_WAIT_S} s or more, first write a short line telling the user what you are waiting for (the UI enters waiting mode until output arrives or the user writes). Longer: command_wait` },
+            wait_s: { type: 'number', description: `Wait up to this many seconds for new output (or "until") or its end, e.g. while a server starts or tests run (default 0, at most ${maxWait}; still running then: call it again). For waits of ${LONG_WAIT_S} s or more, first write a short line telling the user what you are waiting for (the UI enters waiting mode until output arrives or the user writes). Longer: command_wait` },
             until: { type: 'string', description: 'With wait_s: wait for output matching this regular expression, not just any line, e.g. "Compiled|ERROR|failed"' },
           },
           [],
@@ -1431,7 +1447,7 @@ export function agentTools(folders: string | string[] | null, approval: Approval
         approvalKey: () => null, // it only reads what a command the user let run has printed
         run: async (a, signal) => {
           if (!a.id) return ok(listBackground(dirs));
-          const waitS = Math.min(MAX_WAIT_S, Math.max(0, Number(a.wait_s) || 0));
+          const waitS = Math.min(maxWait, Math.max(0, Number(a.wait_s) || 0));
           const out = await readBackground(
             dirs,
             a.id,
