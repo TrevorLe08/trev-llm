@@ -9,7 +9,7 @@ import { defaultAspect, imageChoice, makeImage, pictureCaps, pictureName, pictur
 import { imagePart } from './history.ts';
 import { fn } from './projects.ts';
 import { dropUnusedAttachments } from './store.ts';
-import { makeVideo, RESOLUTIONS, secondsOf, VIDEO_ASPECTS, videoChoice, videoCost, type Resolution, type VideoAspect } from './videos.ts';
+import { clipTakesRefs, makeVideo, RESOLUTIONS, secondsOf, VIDEO_ASPECTS, videoChoice, videoCost, type Resolution, type VideoAspect } from './videos.ts';
 
 // The Generation page: boards of pictures and clips, made straight from a prompt or by the board's agent (a chat of its
 // own: boardPrompt, boardTools). They use the same image and video models as image_create and video_create (Roles page).
@@ -110,9 +110,12 @@ export function make(boardId: string, m: Make, folder = openFolder(boardId)): Bo
   if (m.edit && !edited) throw new HttpError(400, 'The picture to edit is no longer there');
   const names = mentioned(m.prompt, items);
   const refs = [...new Set([...(edited ? [edited.id] : []), ...m.refs, ...names.map((n) => n.id)])];
-  if (m.kind === 'video' && refs.length > 1) throw new HttpError(400, 'A clip starts from one picture: remove the others, or make a picture with all of them first');
+  const cast = m.kind === 'video' && clipTakesRefs(provider, choice);
+  if (m.kind === 'video' && refs.length > 1 && !cast) throw new HttpError(400, 'A clip of this model starts from one picture: remove the others, or make a picture with all of them first');
   if (refs.length > MAX_REFS) throw new HttpError(400, `Up to ${MAX_REFS} reference pictures at a time, characters included`);
   if (m.kind === 'image' && refs.length && wordsOnly(choice.model)) throw new HttpError(400, wordsOnlyError(choice.model));
+  // one picture is where a clip starts; several, or a character's sheet, are who is in it
+  const first = m.kind === 'video' && !(cast && (refs.length > 1 || items.find((i) => i.id === refs[0])?.character));
   const inputs = refs.map((id) => {
     const i = items.find((x) => x.id === id);
     if (!i || i.kind !== 'image') throw new HttpError(400, 'A reference picture is no longer there');
@@ -132,7 +135,7 @@ export function make(boardId: string, m: Make, folder = openFolder(boardId)): Bo
   const prompt = fullPrompt(m, names, refs);
   // a model on this machine draws one at a time: more at once run out of graphics memory
   for (const id of ids) {
-    const job = () => one(id, choice, m, prompt, inputs);
+    const job = () => one(id, choice, m, prompt, inputs, first);
     const done = provider.location === 'local' ? (local = local.then(job)) : job();
     making.set(id, done.finally(() => making.delete(id)));
   }
@@ -140,7 +143,7 @@ export function make(boardId: string, m: Make, folder = openFolder(boardId)): Bo
 }
 let local: Promise<void> = Promise.resolve();
 
-async function one(id: string, choice: ModelChoice, m: Make, prompt: string, inputs: Picture[]) {
+async function one(id: string, choice: ModelChoice, m: Make, prompt: string, inputs: Picture[], first: boolean) {
   const stop = running.get(id);
   if (!stop || stop.signal.aborted) return void running.delete(id); // removed while it waited its turn
   started.set(id, Date.now());
@@ -150,7 +153,7 @@ async function one(id: string, choice: ModelChoice, m: Make, prompt: string, inp
     const p =
       m.kind === 'image'
         ? await makeImage(choice, { prompt, aspect: aspect as Aspect, size: size as PictureSize, inputs }, signal)
-        : await makeVideo(choice, { prompt, aspect: aspect as VideoAspect, resolution: (resolution ?? '720p') as Resolution, seconds: seconds ?? 5, from: inputs[0] }, signal);
+        : await makeVideo(choice, { prompt, aspect: aspect as VideoAspect, resolution: (resolution ?? '720p') as Resolution, seconds: seconds ?? 5, ...(first ? { from: inputs[0] } : { refs: inputs }) }, signal);
     // the item goes when its board is deleted meanwhile: nothing is kept then
     if (!get('SELECT 1 FROM board_items WHERE id = ?', id)) return;
     const file = saveUpload(pictureName(m.prompt.replaceAll(/[\\/.]/g, ' ').slice(0, 50), p.mime), p);
@@ -181,7 +184,7 @@ export function makers() {
     if (!c) return null;
     try {
       const p = choiceProvider(c);
-      return { model: c.model, provider: p.name, providerId: c.providerId, local: p.location === 'local', p, google: apiOf(p, c) === 'gemini' };
+      return { model: c.model, provider: p.name, providerId: c.providerId, local: p.location === 'local', p, c, google: apiOf(p, c) === 'gemini' };
     } catch {
       return null; // its provider was removed
     }
@@ -208,6 +211,7 @@ export function makers() {
       providerId: video.providerId,
       local: video.local,
       seconds: secondsOf(video.model),
+      refs: clipTakesRefs(video.p, video.c),
       perSecond: Object.fromEntries(RESOLUTIONS.map((r) => [r, videoCost(video.p.id, video.model, video.google, r, 1)])),
     },
     aspects: { image: caps.aspects, video: video?.google ? VIDEO_ASPECTS.slice(0, 2) : VIDEO_ASPECTS }, // Google makes no square clips
@@ -237,7 +241,7 @@ Think it through before you make anything; the prompt decides how good the pictu
 - One call makes one picture. For several, call the tool several times in the same turn, each with its own idea rather than the same words.
 - NOTES.md, below when there is one, is what holds for every picture here: follow it, and what the user says now comes first. Keep it with board_note once something is settled that later pictures need: the style and colours, how a character or place looks, the list of scenes and which #id each one became. Short Markdown under headings. Nothing for a single picture nobody will build on.
 - Folders keep a big project in order. Move things with board_move when the user asks or agrees to it: by scene, by character, or drafts apart from what they chose.
-- A clip takes long and costs far more than a picture: make one only when the user asks for a video. To start it from a picture, give the picture's id in "from".
+- A clip takes long and costs far more than a picture: make one only when the user asks for a video. To start it from a picture, give the picture's id in "from"; the tool says whether this model also takes several.
 - The message lists everything on the board. Go through it before you make anything, and use what is there rather than making it again. The words are the prompt it was made from, or the file's name for the user's own pictures, so they may not say what is really in it.
 - When the user denies a call and says why, do what they say and call again. With no reason, do not make it again: ask in one short question what to change.
 - When a call fails, read why. Fix what you can and try once more; else tell the user what to change.
@@ -360,7 +364,9 @@ export function boardTools(boardId: string, vision: () => boolean): [string, Ent
             seconds: { type: 'integer', minimum: min, maximum: max, description: 'Length (5 when left out); longer only when the user asks' },
             resolution: { type: 'string', enum: [...RESOLUTIONS], description: '720p when left out; higher costs more: only when the user asks' },
             aspect: { type: 'string', enum: [...makers().aspects.video], description: '16:9 when left out' },
-            from: { type: 'string', description: 'The #id of the one picture it starts from' },
+            from: makers().video?.refs
+              ? { type: 'array', items: { type: 'string' }, description: `#ids of pictures. One: the clip starts from it. Several (up to ${MAX_REFS}): the people, places and things in the clip. Characters need no id: write @Name` }
+              : { type: 'string', description: 'The #id of the one picture it starts from. For several characters, draw one picture with all of them first' },
           },
           ['prompt'],
         ),

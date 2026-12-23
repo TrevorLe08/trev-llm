@@ -17,15 +17,15 @@ export interface ChangelogRelease {
   items: ChangelogItem[];
 }
 
-export const APP_VERSION = '1.10.1';
+export const APP_VERSION = '1.11.0';
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
-    "version": "1.10.1",
+    "version": "1.11.0",
     "date": "2026-12-23",
     "summary": {
-      "vi": "Tạo ảnh và video ngay trên máy bằng **stable-diffusion.cpp**.",
-      "en": "Make pictures and videos on your own computer with **stable-diffusion.cpp**."
+      "vi": "Tạo ảnh và video ngay trên máy bằng **stable-diffusion.cpp**, và quay clip có nhiều nhân vật cùng lúc.",
+      "en": "Make pictures and videos on your own computer with **stable-diffusion.cpp**, and clips with several characters at once."
     },
     "items": [
       {
@@ -37,6 +37,24 @@ export const CHANGELOG: ChangelogRelease[] = [
         "text": {
           "vi": "bấm **Install** ở **Settings → Providers** (hoặc chọn lúc mở app lần đầu), chọn các file model bạn đã tải, app tự bật tắt server khi cần. Vẽ ảnh, sửa từ ảnh gốc, làm clip, dùng LoRA; chọn model ở **Roles → Image** hoặc **Video**.",
           "en": "press **Install** under **Settings → Providers** (or tick it on the first start), pick the model files you downloaded, and the app starts and stops the server itself. Draw, edit from the original, make clips, use a LoRA; choose the model under **Roles → Image** or **Video**."
+        }
+      },
+      {
+        "tag": "new",
+        "title": {
+          "vi": "Clip có nhiều nhân vật",
+          "en": "Clips with several characters"
+        },
+        "text": {
+          "vi": "trong **Generation**, kéo nhiều ảnh vào ô nhập hoặc gọi `@tên`: Gemini Omni, Grok Imagine Video và MiniMax-H3 Ref2VA quay các nhân vật đó trong một clip. Model chỉ bắt đầu từ một ảnh thì ô nhập báo rõ và có nút **Draw them together** để vẽ chung trước.",
+          "en": "in **Generation**, drag several pictures into the box or name them with `@name`: Gemini Omni, Grok Imagine Video and MiniMax-H3 Ref2VA film those characters in one clip. When the model starts from one picture only, the box says so and offers **Draw them together** first."
+        }
+      },
+      {
+        "tag": "fixed",
+        "text": {
+          "vi": "Tấm vẽ nhân vật bốn góc không còn thành khung hình mở đầu của clip, với những model nhận ảnh mẫu.",
+          "en": "A character's four-view sheet is no longer the first frame of a clip, with models that take reference pictures."
         }
       }
     ]

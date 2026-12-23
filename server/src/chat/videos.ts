@@ -3,7 +3,7 @@ import { getSetting, setSetting } from '../core/settings.ts';
 import { logUsage } from '../core/usage.ts';
 import { apiOf, asSaved, choiceProvider, resolveChoice, geminiModels, ModelChoice } from '../models/endpoint.ts';
 import { googleBase } from '../models/gemini.ts';
-import { sdClip, sdModels } from '../models/sd.ts';
+import { sdClip, sdModels, sdTakesRefs } from '../models/sd.ts';
 import { modelId } from '../models/vendors.ts';
 import type { Entry } from '../tools/index.ts';
 import { pictureName, type Picture, type PictureStore } from './images.ts';
@@ -69,7 +69,11 @@ export async function videoModels(p: ProviderRow, c?: Pick<ModelChoice, 'custom'
   return apiOf(p, c) === 'gemini' ? (await geminiModels(p, 'video')) : [];
 }
 
-type Clip = { prompt: string; seconds: number; resolution: Resolution; aspect: VideoAspect; from?: Picture };
+type Clip = { prompt: string; seconds: number; resolution: Resolution; aspect: VideoAspect; from?: Picture; refs?: Picture[] }; // from: the first frame; refs: who and what appears in it, none of them a frame
+
+// Whether a model can film the people and things of several pictures; the others only start from one.
+export const clipTakesRefs = (p: ProviderRow, c: ModelChoice) =>
+  p.kind === 'sdcpp' ? sdTakesRefs(c.model) : apiOf(p, c) === 'gemini' ? /omni/i.test(c.model) : /grok-imagine/i.test(c.model);
 
 async function failure(r: Response, what: string) {
   const body = await r.text().catch(() => '');
@@ -85,10 +89,12 @@ async function failure(r: Response, what: string) {
 
 // Google: POST /v1beta/interactions; the clip comes back in the model_output step as base64 MP4.
 export function omniBody(model: string, o: Clip) {
-  const text = o.prompt;
+  // it tells a first frame from a reference by the words
+  const text = o.refs?.length ? `${o.prompt}\n\nThe pictures are references for how the characters and things in the video look, in the order given. None of them is a frame of the video.` : o.prompt;
+  const pictures = o.from ? [o.from] : (o.refs ?? []);
   return {
     model,
-    input: o.from ? [{ type: 'image', data: Buffer.from(o.from.bytes).toString('base64'), mime_type: o.from.mime }, { type: 'text', text }] : text,
+    input: pictures.length ? [...pictures.map((p) => ({ type: 'image', data: Buffer.from(p.bytes).toString('base64'), mime_type: p.mime })), { type: 'text', text }] : text,
     response_format: { type: 'video', duration: `${o.seconds}s`, resolution: o.resolution, ...(!o.from && { aspect_ratio: o.aspect }) },
   };
 }
@@ -109,7 +115,10 @@ const FAILED = new Set(['failed', 'error', 'expired', 'cancelled']);
 async function polledVideo(p: ProviderRow, model: string, o: Clip, signal?: AbortSignal): Promise<Uint8Array> {
   const base = p.base_url.replace(/\/+$/, '');
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${p.api_key || 'none'}` };
-  const body = { model, prompt: o.prompt, duration: o.seconds, resolution: o.resolution, aspect_ratio: o.aspect, ...(o.from && { image: { url: `data:${o.from.mime};base64,${Buffer.from(o.from.bytes).toString('base64')}` } }) };
+  const url = (x: Picture) => ({ url: `data:${x.mime};base64,${Buffer.from(x.bytes).toString('base64')}` });
+  // xAI's prompts name a reference by its place, from 0 (docs.x.ai, reference-to-video)
+  const prompt = o.refs?.length ? o.prompt.replace(/reference picture (\d+)/g, (_, n) => `<IMAGE_${Number(n) - 1}>`) : o.prompt;
+  const body = { model, prompt, duration: o.seconds, resolution: o.resolution, aspect_ratio: o.aspect, ...(o.from && { image: url(o.from) }), ...(o.refs?.length && { reference_images: o.refs.map(url) }) };
   const made = await fetch(`${base}/videos/generations`, { method: 'POST', headers, body: JSON.stringify(body), signal });
   if (!made.ok) throw await failure(made, `${model} made no video`);
   const { request_id: id1, id: id2 } = (await made.json()) as { request_id?: string; id?: string };

@@ -98,9 +98,10 @@ Trev LLM started from a simple personal need: having a local-first **Chat & Note
 | 🎨 **Look** | A calm graphite theme with one accent colour and the Geist font, light and dark, frosted side panels; your own palette, font and background picture or looping video; an optional animated banana cat mascot pet on the chat bar; **Lite mode** for slower computers |
 | 🌐 **Two languages** | A built-in Help of 17 illustrated guides and an in-app **Changelog** modal (`v1.2.3`+) in Vietnamese and English |
 
-## What's new in 1.10.1
+## What's new in 1.11.0
 
 - **Pictures and videos on your own computer** with stable-diffusion.cpp: pick the model files you downloaded and the app runs the server. See [below](#pictures-and-videos-with-stable-diffusioncpp).
+- **Clips with several characters:** drag their pictures into the **Generation** box or write `@name`, and Gemini Omni, Grok Imagine Video or MiniMax-H3 Ref2VA films them together. For models that start from one picture, **Draw them together** makes that picture first.
 
 From 1.10.0:
 
@@ -210,6 +211,8 @@ Click a provider there for its **Models** tab: its chat models with star, contex
 2. **Add a model** from its files (usually the model, its text encoder and its VAE).
 3. Choose it under **Roles → Image** or **Video**. The app starts `sd-server` when needed (127.0.0.1 only, with a random API key), one model at a time, and stops it with the app.
 
+Clips on an 8 GB card are short and well below what cloud models make. Wan 2.2 5B and FastWan are made for 720p; use 480p only to try a prompt.
+
 ### Notebooks
 
 A notebook holds **sources** (up to 300, notes included) and the chats about them, apart from Trevs.
@@ -278,7 +281,7 @@ A **Trev** (a project) has **instructions** and **sources**: single files or who
 </picture>
 
 - **Pictures:** in ordinary chats, Trevs and agent runs, the AI draws or edits pictures with `image_create`, using the **Image** model (Roles; 9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebooks have no picture tool.
-- **Generation page:** pictures and clips on boards, straight from a prompt or through an **Agent** chat beside the board that writes the English prompts and makes them. Each change is a new version, characters come back with `@name`, folders keep a big board tidy, and Markdown notes hold the style and list of scenes the agent follows.
+- **Generation page:** pictures and clips on boards, straight from a prompt or through an **Agent** chat beside the board that writes the English prompts and makes them. Each change is a new version, characters come back with `@name` (several in one clip, where the video model takes them), folders keep a big board tidy, and Markdown notes hold the style and list of scenes the agent follows.
 - **Voices:** only notebooks speak, for podcasts. 9router's **edge-tts** is free and has Vietnamese voices (Hoài My, Nam Minh); Gemini's TTS models have 30 voices.
 
 ### MCP, skills and /compact

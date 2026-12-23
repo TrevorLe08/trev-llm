@@ -15,6 +15,7 @@ const { HttpError } = await import('../../src/core/http.ts');
 const { boards } = await import('../../src/routes/boards.ts');
 const { boardPrompt, boardTools, fullPrompt, markInterruptedItems, mentioned } = await import('../../src/chat/boards.ts');
 const { saveUpload, setImageChoice } = await import('../../src/chat/images.ts');
+const { setVideoChoice } = await import('../../src/chat/videos.ts');
 const { conversations } = await import('../../src/routes/conversations.ts');
 const { sweepUnsentUploads } = await import('../../src/chat/store.ts');
 
@@ -64,6 +65,34 @@ async function settled(id: string) {
   }
   throw new Error('still running');
 }
+
+test('a clip of two characters: a model that takes references gets both, another refuses; one picture is the first frame', async () => {
+  const id = await newBoard();
+  const upload = () => saveUpload('a.png', { bytes: PNG, mime: 'image/png' });
+  const items = (await call('POST', `/${id}/pictures`, { ids: [upload(), upload()] })).data as { id: string }[];
+  const refs = items.map((i) => i.id);
+  run("UPDATE board_items SET character = 'Lan' WHERE id = ?", refs[0]);
+  const film = async (over: object) => {
+    const r = await call('POST', `/${id}/make`, { kind: 'video', prompt: 'they dance', count: 1, options: { aspect: '16:9', resolution: '480p', seconds: 5 }, ...over });
+    await settled(id); // the mock makes no clip: only what it was sent matters here
+    return { ...r, sent: drawn.at(-1) as unknown as { prompt: string; image?: object; reference_images?: object[] } };
+  };
+  setVideoChoice({ providerId: 'lm', model: 'wan-2.2' });
+  assert.equal((await call('GET', '/makers')).data.video.refs, false);
+  assert.match((await film({ refs })).data.error, /starts from one picture/);
+
+  setVideoChoice({ providerId: 'lm', model: 'xai/grok-imagine-video' });
+  assert.equal((await call('GET', '/makers')).data.video.refs, true);
+  const two = await film({ refs: [refs[1]], prompt: '@Lan dances' });
+  assert.equal(two.status, 200, JSON.stringify(two.data));
+  assert.deepEqual([two.sent.reference_images?.length, two.sent.image], [2, undefined]);
+  assert.equal(two.sent.prompt, 'Lan (the character in <IMAGE_1>) dances');
+  const sheet = await film({ refs: [refs[0]] }); // a character's sheet is no first frame
+  assert.deepEqual([sheet.sent.reference_images?.length, sheet.sent.image], [1, undefined]);
+  const one = await film({ refs: [refs[1]] });
+  assert.ok(one.sent.image && !one.sent.reference_images);
+  setVideoChoice(null);
+});
 
 test('no model picked: refused, nothing on the board', async () => {
   const id = await newBoard();

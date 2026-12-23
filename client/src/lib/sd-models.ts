@@ -19,7 +19,7 @@ type Sampling = Pick<SdModel, 'steps' | 'cfg'> & Partial<Pick<SdModel, 'kind' | 
 // How well-known models want to be sampled (their pages and stable-diffusion.cpp's docs, Dec 2026), by file name;
 // the first that fits. Only a start: everything can be changed.
 const KNOWN: [RegExp, Sampling][] = [
-  [/fastwan/i, { kind: 'video', steps: 3, cfg: 1, sampler: 'lcm', sigmas: [1, 0.757, 0.522, 0], fps: 16 }],
+  [/fastwan/i, { kind: 'video', steps: 3, cfg: 1, sampler: 'lcm', sigmas: [1, 0.757, 0.522, 0], fps: 24 }], // trained at 1280x704, 24 fps (its model card)
   [/wan.?2.*5b/i, { kind: 'video', steps: 20, cfg: 6, sampler: 'euler', fps: 24 }],
   [/wan.?2/i, { kind: 'video', steps: 20, cfg: 6, sampler: 'euler', fps: 16 }],
   [/minimax.?h3/i, { kind: 'video', steps: 20, cfg: 1, fps: 24 }],

@@ -7,7 +7,7 @@ const EMPTY: SdModel = { name: '', kind: 'image', files: { vae: 'D:\\v.gguf' }, 
 
 test('picking the main file names the model and fills in how a known one is sampled', () => {
   const wan = withMainFile(EMPTY, 'diffusion-model', 'D:\\m\\FastWan2.2-TI2V-5B-Q4_K_M.gguf');
-  assert.deepEqual([wan.name, wan.kind, wan.steps, wan.cfg, wan.sampler, wan.sigmas, wan.fps], ['FastWan2.2-TI2V-5B', 'video', 3, 1, 'lcm', [1, 0.757, 0.522, 0], 16]);
+  assert.deepEqual([wan.name, wan.kind, wan.steps, wan.cfg, wan.sampler, wan.sigmas, wan.fps], ['FastWan2.2-TI2V-5B', 'video', 3, 1, 'lcm', [1, 0.757, 0.522, 0], 24]);
   assert.deepEqual(wan.files, { vae: 'D:\\v.gguf', 'diffusion-model': 'D:\\m\\FastWan2.2-TI2V-5B-Q4_K_M.gguf' });
   // another file after it: its own way, nothing left of the one before; the name typed stays
   const flux = withMainFile({ ...wan, name: 'Mine' }, 'diffusion-model', '/m/flux-3-image-klein-Q4_K.gguf');

@@ -97,9 +97,10 @@ Trev LLM ban đầu ra đời từ một nhu cầu học tập cá nhân khá đ
 | 🎨 **Giao diện** | Theme graphite dịu mắt với một màu nhấn và font Geist, sáng và tối, panel bên mờ kiểu kính; tự chọn bảng màu, font và ảnh hoặc video nền chạy lặp; kèm bé mèo chuối động tuỳ chọn ngồi trên thanh chat; **Lite mode** cho máy yếu |
 | 🌐 **Hai ngôn ngữ** | Trang Help có sẵn trong app, 17 hướng dẫn kèm hình và modal **Changelog** (`v1.2.3`+) bằng tiếng Việt và tiếng Anh |
 
-## Có gì mới ở 1.10.1
+## Có gì mới ở 1.11.0
 
 - **Tạo ảnh và video ngay trên máy** bằng stable-diffusion.cpp: chọn file model bạn đã tải, app tự chạy server. Xem [bên dưới](#ảnh-và-video-bằng-stable-diffusioncpp).
+- **Clip có nhiều nhân vật:** kéo ảnh của họ vào ô nhập ở **Generation** hoặc gọi `@tên`, rồi Gemini Omni, Grok Imagine Video hay MiniMax-H3 Ref2VA quay họ trong cùng một clip. Với model chỉ bắt đầu từ một ảnh, nút **Draw them together** vẽ ảnh chung đó trước.
 
 Từ 1.10.0:
 
@@ -209,6 +210,8 @@ Bấm một provider ở đó để mở tab **Models**: các model chat của n
 2. **Add a model** từ các file của nó (thường là model, text encoder và VAE).
 3. Chọn model ở **Roles → Image** hoặc **Video**. App tự bật `sd-server` khi cần (chỉ nghe 127.0.0.1, có API key ngẫu nhiên), mỗi lúc một model, và tắt cùng app.
 
+Clip làm trên card 8 GB ngắn và kém xa model cloud. Wan 2.2 5B và FastWan được làm cho 720p; 480p chỉ nên dùng để thử mô tả.
+
 ### Notebooks
 
 Một notebook gồm các **nguồn** (tối đa 300, tính cả ghi chú) và các chat hỏi đáp về chúng, tách riêng khỏi Trev.
@@ -277,7 +280,7 @@ Một **Trev** (project) có **Instructions** và **Sources**: từng file hoặ
 </picture>
 
 - **Ảnh:** trong chat thường, Trev và Agent, AI vẽ hoặc sửa ảnh bằng `image_create`, dùng model **Image** (Roles; 9router `/v1/images/generations`, Gemini, Imagen, OpenAI). Notebook không có công cụ tạo ảnh.
-- **Trang Generation:** ảnh và clip xếp trên bảng, tạo thẳng từ mô tả hoặc qua khung chat **Agent** cạnh bảng, agent tự viết prompt tiếng Anh rồi tạo. Mỗi lần sửa là một phiên bản mới, nhân vật gọi lại bằng `@tên`, thư mục giữ bảng lớn gọn gàng, và ghi chú Markdown giữ phong cách cùng danh sách cảnh để agent làm theo.
+- **Trang Generation:** ảnh và clip xếp trên bảng, tạo thẳng từ mô tả hoặc qua khung chat **Agent** cạnh bảng, agent tự viết prompt tiếng Anh rồi tạo. Mỗi lần sửa là một phiên bản mới, nhân vật gọi lại bằng `@tên` (nhiều người trong một clip nếu model video nhận được), thư mục giữ bảng lớn gọn gàng, và ghi chú Markdown giữ phong cách cùng danh sách cảnh để agent làm theo.
 - **Giọng đọc:** chỉ notebook mới có, dùng cho podcast. **edge-tts** của 9router miễn phí, có giọng tiếng Việt (Hoài My, Nam Minh); model TTS của Gemini có 30 giọng.
 
 ### MCP, skill và /compact

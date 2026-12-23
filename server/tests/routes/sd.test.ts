@@ -56,7 +56,7 @@ syncBuiltinESMExports();
 const { db, get } = await import('../../src/core/db.ts');
 const { HttpError } = await import('../../src/core/http.ts');
 const { sd } = await import('../../src/routes/sd.ts');
-const { stopSd, pictureSize, clipSize } = await import('../../src/models/sd.ts');
+const { sdTakesRefs, stopSd, pictureSize, clipSize } = await import('../../src/models/sd.ts');
 const { imageModels, makeImage } = await import('../../src/chat/images.ts');
 const { makeVideo, videoModels } = await import('../../src/chat/videos.ts');
 const { listModels } = await import('../../src/models/providers.ts');
@@ -143,6 +143,19 @@ test('a clip: another model restarts the server; its length is in frames, and it
   await call('POST', '/sd/stop');
   assert.equal((await call('GET', '/sd')).data.running, null);
   assert.ok(!existsSync(at('sd/server.pid')));
+});
+
+test('only a Ref2VA model films from several pictures, and it takes no first frame', async () => {
+  const cast = { ...film, name: 'Cast', files: { 'diffusion-model': file('minimax_h3_ref2va-Q4.gguf') } };
+  await call('PUT', '/sd/settings', { binary, models: [draw, film, broken, cast] });
+  assert.deepEqual(['Film', 'Cast'].map(sdTakesRefs), [false, true]);
+  const pics = ['a', 'b'].map((s) => ({ bytes: Buffer.from(s), mime: 'image/png' }));
+  await makeVideo({ providerId: 'sdcpp', model: 'Cast' }, { prompt: 'Lan (the character in reference picture 2) waves', aspect: '16:9', resolution: '480p', seconds: 2, refs: pics } as never);
+  const body = sent('/vid_gen');
+  assert.deepEqual([body.ref_images, body.init_image], [['YQ==', 'Yg=='], undefined]);
+  assert.equal(body.prompt, 'Lan (the character in <Picture 2>) waves');
+  await call('POST', '/sd/stop');
+  await call('PUT', '/sd/settings', { binary, models: [draw, film, broken] });
 });
 
 test('what goes wrong is said, and stopping cancels the job', async () => {

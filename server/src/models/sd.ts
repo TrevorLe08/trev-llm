@@ -239,17 +239,22 @@ export const sdPicture = (name: string, o: { prompt: string; aspect: string; inp
     return Buffer.from(data, 'base64');
   }, signal);
 
-export const sdClip = (name: string, o: { prompt: string; aspect: string; resolution: string; seconds: number; from?: Input }, signal?: AbortSignal) =>
+// Only MiniMax-H3's Ref2VA model films from reference pictures; sd-server drops them for every other (its api.md).
+const ref2va = (m?: SdModel) => /ref2va/i.test(path.basename(m?.files['diffusion-model'] ?? ''));
+export const sdTakesRefs = (name: string) => ref2va(sdSettings().models.find((m) => m.name === name && m.kind === 'video'));
+
+export const sdClip = (name: string, o: { prompt: string; aspect: string; resolution: string; seconds: number; from?: Input; refs?: Input[] }, signal?: AbortSignal) =>
   inTurn(async () => {
     const m = findModel(name, 'video');
     const s = await ensure(m, signal);
     // mp4 keeps a clip's sound but takes FFmpeg; sd-server writes webm itself, without sound
     const can = await call<{ output_formats_by_mode?: { vid_gen?: string[] } }>(s, '/sdcpp/v1/capabilities', undefined, signal);
+    const refs = ref2va(m) ? (o.from ? [o.from] : (o.refs ?? [])) : []; // that model takes no first frame
     const body = {
-      ...sdBody(m, o.prompt, clipSize(o.aspect, o.resolution)),
+      ...sdBody(m, refs.length ? o.prompt.replace(/reference picture (\d+)/g, '<Picture $1>') : o.prompt, clipSize(o.aspect, o.resolution)),
       video_frames: Math.round(o.seconds * m.fps) + 1,
       fps: m.fps,
-      ...(o.from && { init_image: b64(o.from) }),
+      ...(refs.length ? { ref_images: refs.map(b64) } : o.from && { init_image: b64(o.from) }),
       vae_tiling_params: { enabled: true }, // a whole clip decoded at once does not fit a small GPU
       output_format: can.output_formats_by_mode?.vid_gen?.includes('mp4') ? 'mp4' : 'webm',
     };

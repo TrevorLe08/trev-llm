@@ -83,6 +83,11 @@ test('a clip is known by its bytes; the Omni request carries length, resolution 
   assert.deepEqual(b, { model: 'gemini-omni-1.2-flash', input: 'a fox', response_format: { type: 'video', duration: '4s', resolution: '1080p', aspect_ratio: '9:16' } });
   const fromPic = omniBody('m', { prompt: 'move', seconds: 5, resolution: '720p', aspect: '16:9', from: { bytes: Buffer.from('p'), mime: 'image/png' } });
   assert.deepEqual(fromPic.input, [{ type: 'image', data: 'cA==', mime_type: 'image/png' }, { type: 'text', text: 'move' }]);
+  const pic = (s: string) => ({ bytes: Buffer.from(s), mime: 'image/png' });
+  const cast = omniBody('m', { prompt: 'they dance', seconds: 5, resolution: '720p', aspect: '16:9', refs: [pic('a'), pic('b')] });
+  assert.deepEqual((cast.input as { type: string; data?: string }[]).map((x) => x.data ?? x.type), ['YQ==', 'Yg==', 'text']);
+  assert.match((cast.input as { text?: string }[])[2].text!, /^they dance\n\n.*None of them is a frame/);
+  assert.equal(cast.response_format.aspect_ratio, '16:9'); // no frame to take the shape from
 });
 
 test("the Video tab: Google's Omni films in one request, priced by Google's rate for its resolution", async () => {

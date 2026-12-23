@@ -46,14 +46,18 @@ export default function MakeBox({ items = [], draft, setDraft, options: saved, s
   const characters = charactersOf(items);
   const starts = [...new Set([...(draft.edit ? [draft.edit] : []), ...draft.refs])].map((id) => items.find((i) => i.id === id)).filter((i) => !!i);
 
-  const ignored = !video && !!makers?.image?.wordsOnly && (starts.length > 0 || characters.some((c) => draft.prompt.toLowerCase().includes(`@${c.character!.toLowerCase()}`)));
+  const named = characters.filter((c) => draft.prompt.toLowerCase().includes(`@${c.character!.toLowerCase()}`));
+  const ignored = !video && !!makers?.image?.wordsOnly && (starts.length > 0 || named.length > 0);
+  // most video models start from one picture; some film who is in several (server boards.ts make)
+  const several = new Set([...starts, ...named]).size > 1;
+  const tooMany = video && !agent && several && !makers?.video?.refs;
 
   const mentions = useMentions({ text: draft.prompt, caret, items: onAdd && items, area: text, onChange: (prompt, at) => (setDraft({ ...draft, prompt }), setCaret(at)) });
-  const canGo = !busy && !!draft.prompt.trim() && (agent || (!!maker && !ignored));
+  const canGo = !busy && !!draft.prompt.trim() && (agent || (!!maker && !ignored && !tooMany));
 
   const setKind = (kind: Options['kind']) => {
     setOptions({ ...options, kind, count: kind === 'video' ? 1 : options.count, aspect: fitAspect(options.aspect, makers?.aspects[kind] ?? [options.aspect]) }); // several clips cost the most: asked for, never carried over
-    if (kind === 'video') setDraft({ prompt: draft.prompt, refs: [...new Set([...(draft.edit ? [draft.edit] : []), ...draft.refs])].slice(0, 1) });
+    if (kind === 'video') setDraft({ prompt: draft.prompt, refs: [...new Set([...(draft.edit ? [draft.edit] : []), ...draft.refs])] });
   };
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -65,7 +69,7 @@ export default function MakeBox({ items = [], draft, setDraft, options: saved, s
       setBusy(false);
     }
   };
-  const startFrom = (ids: string[]) => setDraft({ ...draft, refs: video ? ids.slice(0, 1) : [...new Set([...draft.refs, ...ids])].slice(0, 4) });
+  const startFrom = (ids: string[]) => setDraft({ ...draft, refs: [...new Set([...draft.refs, ...ids])].slice(0, 4) });
   const drop = (e: React.DragEvent) => {
     e.preventDefault();
     setOver(false);
@@ -112,7 +116,7 @@ export default function MakeBox({ items = [], draft, setDraft, options: saved, s
               </button>
             </span>
           ))}
-          <span className="text-xs text-muted-foreground">{draft.character ? `New character: ${draft.character}` : draft.edit ? 'Say what to change: it becomes a new version' : video ? 'The clip starts from this picture' : 'Drawn from these'}</span>
+          <span className="text-xs text-muted-foreground">{draft.character ? `New character: ${draft.character}` : draft.edit ? 'Say what to change: it becomes a new version' : tooMany ? '' : video && !(makers?.video?.refs && (several || starts[0]?.character)) ? 'The clip starts from this picture' : video ? 'They will be in the clip' : 'Drawn from these'}</span>
           {draft.character && (
             <Button type="button" variant="ghost" size="icon-xs" onClick={() => setDraft({ ...draft, character: undefined })} aria-label="Not a character">
               <X />
@@ -121,6 +125,14 @@ export default function MakeBox({ items = [], draft, setDraft, options: saved, s
         </div>
       )}
       {ignored && <p className="px-2 pb-1 text-xs text-amber-600 dark:text-amber-400">{modelLabel(makers!.image!.model)} only draws from words, so it cannot use this picture. Choose another model, such as a Gemini image model.</p>}
+      {tooMany && (
+        <div className="flex flex-wrap items-center gap-2 px-2 pb-1 text-xs text-amber-600 dark:text-amber-400">
+          <p className="min-w-0 flex-1 basis-60">{makers?.video ? modelLabel(makers.video.model) : 'This model'} starts a clip from one picture. Draw everyone in one picture first, then press Make video on it; or keep only one here.</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => setKind('image')}>
+            <ImagePlus /> Draw them together
+          </Button>
+        </div>
+      )}
       <textarea
         ref={text}
         value={draft.prompt}
@@ -172,7 +184,7 @@ export default function MakeBox({ items = [], draft, setDraft, options: saved, s
         <span className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {!agent && <MakeOptions options={options} setOptions={setOptions} setKind={setKind} makers={makers} one={!!draft.character} />}
           <AgentSwitch on={agent} onChange={() => onAgent([...starts.map(shortId), draft.prompt].join(' ').trimStart())} />
-          <Button type="submit" size="sm" className="rounded-full" disabled={!canGo} title={agent ? 'Send to the agent (Enter)' : !maker ? 'Choose a model first' : ignored ? 'This model cannot use a picture' : !draft.prompt.trim() ? 'Describe it first' : 'Make (Enter)'}>
+          <Button type="submit" size="sm" className="rounded-full" disabled={!canGo} title={agent ? 'Send to the agent (Enter)' : !maker ? 'Choose a model first' : ignored ? 'This model cannot use a picture' : tooMany ? 'A clip starts from one picture' : !draft.prompt.trim() ? 'Describe it first' : 'Make (Enter)'}>
             {busy ? <Spinner /> : <ArrowUp />} {agent ? 'Send' : 'Make'}
           </Button>
         </span>

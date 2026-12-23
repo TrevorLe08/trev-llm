@@ -35,7 +35,7 @@ type Maker = { model: string; provider: string; providerId: string; local: boole
 export type PictureThinking = 'minimal' | 'medium' | 'high';
 export interface Makers {
   image: (Maker & { sizes: string[]; thinking: PictureThinking[]; thinkingLevel?: PictureThinking; wordsOnly: boolean; perPicture: Record<string, number> }) | null; // sizes, thinking: [] for a model that has none to choose; wordsOnly: it cannot use a picture; perPicture: USD by size, where known
-  video: (Maker & { seconds: { min: number; max: number }; perSecond: Record<string, number | null> }) | null;
+  video: (Maker & { seconds: { min: number; max: number }; perSecond: Record<string, number | null>; refs: boolean }) | null; // refs: films who is in several pictures, not only on from one
   aspects: { image: string[]; video: string[] };
   resolutions: string[];
 }
