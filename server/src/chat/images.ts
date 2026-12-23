@@ -172,10 +172,17 @@ export async function makeImage(c: ImageChoice, o: { prompt: string; aspect?: As
       );
     // Some models take a shape but no size: Cloudflare's Flux 1 through 9Router refuses the width and height it becomes
     const sizeRefused = (err: unknown) => (err as { status?: number }).status === 400 && /width|height|size/i.test((err as Error).message);
+    // 9Router (0.6.1) loses the prompt on its way to Cloudflare's FLUX.2: it sends the text "[object FormData]" instead
+    const promptLost = (err: unknown) => (err as { status?: number }).status === 400 && /prompt is required/i.test((err as Error).message);
     const r =
       vendor === 'openai' && inputs.length
         ? await client.images.edit({ model: c.model, prompt: o.prompt, image: await Promise.all(inputs.map((x, i) => toFile(x.bytes, `input-${i}${EXT[x.mime]}`, { type: x.mime }))), size }, { signal })
-        : await generate(true).catch((err) => (vendor !== 'openai' && sizeRefused(err) ? generate(false) : Promise.reject(err)));
+        : await generate(true).catch((err) => {
+            if (vendor === 'openai') throw err;
+            if (promptLost(err)) throw new Error(`${p.name} did not pass the prompt on to ${c.model}, so trying again fails too. Pick another picture model, such as Lucid Origin or FLUX.1 Schnell, or update ${p.name}`);
+            if (sizeRefused(err)) return generate(false);
+            throw err;
+          });
     const u = r.usage as {
       input_tokens?: number;
       prompt_tokens?: number;

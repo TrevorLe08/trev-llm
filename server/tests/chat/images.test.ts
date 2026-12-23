@@ -42,6 +42,8 @@ const mock = http.createServer((req, res) => {
     if (req.url!.endsWith('/images/generations')) {
       const b = JSON.parse(raw);
       drawn.push(b);
+      // like Cloudflare's FLUX.2 through 9Router 0.6.1, which loses the prompt
+      if (b.model === 'no-prompt') return void res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'AiError: prompt is required' } }));
       // like Cloudflare's Flux 1 through 9Router: a size becomes a width and height it refuses
       if (b.model === 'no-size' && b.size) return void res.writeHead(400, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: "Additional properties '/width, /height' not allowed" } }));
       return json({ created: 0, data: [{ b64_json: picture.toString('base64') }] });
@@ -114,6 +116,7 @@ test('the Image tab: 9Router-style list, pick, try; a cloud provider is refused 
   // a model that takes no size: asked again with the shape only
   assert.ok((await call('POST', '/settings/image/test', { choice: { providerId: 'lm', model: 'no-size' }, prompt: 'a fox' })).data.url);
   assert.deepEqual(drawn.slice(-2).map((b) => [b.size, b.aspect_ratio]), [['1024x1024', '1:1'], [undefined, '1:1']]);
+  assert.match((await call('POST', '/settings/image/test', { choice: { providerId: 'lm', model: 'no-prompt' }, prompt: 'a fox' })).data.error, /did not pass the prompt on to no-prompt.*Pick another/);
 
   setLocalOnlyMode(true);
   assert.match((await call('PUT', '/settings/image', { choice: { providerId: 'far', model: 'x' } })).data.error, /Local only mode is on/);
